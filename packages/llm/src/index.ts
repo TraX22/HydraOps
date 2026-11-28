@@ -321,14 +321,24 @@ export const INLINE_TOOLS_BETA = 'inline-tools-2026-09-15';
 export const takesInlineTools = (model: unknown): boolean => /^claude-(opus-(5|4-8)|sonnet-5-5|haiku-5-5|fable-5|mythos-5)(-|$)/.test(String(model ?? ''));
 
 export interface InlineToolsState {
-  /** The tool list of the task's first request, sent unchanged on every later one. */
+  /** The tool list kept for the whole task, sent unchanged on every request. */
   frozen: any[] | null;
-  /** A tool that joined later → its definition, and the tool result it follows. */
+  /** A tool that joined → its definition, and the tool result it follows (START: where the task's own tools go). */
   added: Map<string, { definition: any; after: string }>;
+  /**
+   * The tools every task of this agent starts with. Given, the first request keeps only these
+   * in its list, and the ones a task starts with for its own reasons (what the previous task
+   * used, what the request names) travel inside the conversation too: the list is then the same
+   * from one task to the next, and so is the start of the prompt.
+   */
+  stable: Set<string> | null;
+  /** The message the task's own tools follow (see inlineLoadedTools). */
+  start: number;
   /** Set when the conversation is not what this expects, or the provider refused: the list is sent as before. */
   off: boolean;
 }
-export const newInlineToolsState = (): InlineToolsState => ({ frozen: null, added: new Map(), off: false });
+const START = '\u0000start';
+export const newInlineToolsState = (stable?: string[] | null): InlineToolsState => ({ frozen: null, added: new Map(), stable: stable?.length ? new Set(stable) : null, start: -1, off: false });
 
 const toolResultIds = (message: any): string[] =>
   message?.role === 'user' && Array.isArray(message.content)
@@ -341,8 +351,20 @@ const toolResultIds = (message: any): string[] =>
  */
 export function inlineLoadedTools(state: InlineToolsState, body: any): any | null {
   if (state.off || !body || !Array.isArray(body.tools) || !body.tools.length || !Array.isArray(body.messages)) return null;
-  if (!state.frozen) { state.frozen = body.tools; return null; }
-  const frozenNames = new Set(state.frozen.map((t: any) => t?.name));
+  if (!state.frozen) {
+    const early = state.stable ? body.tools.filter((t: any) => typeof t?.name === 'string' && !state.stable!.has(t.name)) : [];
+    const lastIndex = body.messages.length - 1;
+    // Where the task's own tools go: after the first message of the conversation when an answer
+    // follows it (two tasks in a row that start with the same tools then send the same prompt as
+    // far as the conversation they share), else after the task's request. Either is a user's turn.
+    const place = body.messages.length > 1 && body.messages[0]?.role === 'user' && body.messages[1]?.role === 'assistant' ? 0 : lastIndex;
+    if (!early.length || body.messages[place]?.role !== 'user' || early.length === body.tools.length) { state.frozen = body.tools; return null; }
+    state.frozen = body.tools.filter((t: any) => !early.includes(t));
+    state.start = place;
+    for (const t of early) state.added.set(t.name, { definition: t, after: START });
+  }
+  const frozen: any[] = state.frozen ?? [];
+  const frozenNames = new Set(frozen.map((t: any) => t?.name));
   const fresh = body.tools.filter((t: any) => typeof t?.name === 'string' && !frozenNames.has(t.name) && !state.added.has(t.name));
   if (fresh.length) {
     // A tool joins after a round of tool calls: the results of that round end the conversation.
@@ -355,9 +377,10 @@ export function inlineLoadedTools(state: InlineToolsState, body: any): any | nul
   for (const { definition, after } of state.added.values()) byPlace.set(after, [...(byPlace.get(after) ?? []), definition]);
   const messages: any[] = [];
   let placed = 0;
-  for (const m of body.messages) {
+  for (const [i, m] of body.messages.entries()) {
+    const starts = i === state.start && m?.role === 'user' && byPlace.has(START);
     messages.push(m);
-    const definitions = toolResultIds(m).flatMap((id) => byPlace.get(id) ?? []);
+    const definitions = [...(starts ? byPlace.get(START) ?? [] : []), ...toolResultIds(m).flatMap((id) => byPlace.get(id) ?? [])];
     if (definitions.length) {
       placed += definitions.length;
       messages.push({ role: 'system', content: definitions.map((definition) => ({ type: 'tool_addition', tool: { type: 'tool_definition', definition } })) });
@@ -365,37 +388,82 @@ export function inlineLoadedTools(state: InlineToolsState, body: any): any | nul
   }
   // A place that is no longer in the conversation (it was rewritten): nothing to hold on to.
   if (placed !== state.added.size) { state.off = true; return null; }
-  return { ...body, tools: state.frozen, messages };
+  return { ...body, tools: frozen, messages };
 }
 
-export function withPromptCache(baseFetch: typeof fetch = fetch, opts: { inlineTools?: boolean } = {}): typeof fetch {
+/**
+ * A system prompt may end with a part that changes from one task to the next (which tools the
+ * task starts with), after this mark. Everything before it is the same for every task of the
+ * agent. The mark is written by @hydraops/addons (tools-on-demand.ts carries the same text).
+ */
+export const SYSTEM_VOLATILE_MARK = '\n<<<hydraops:what-follows-changes-between-tasks>>>\n';
+export function splitVolatileSystem(text: string): { stable: string; volatile: string } {
+  const at = text.indexOf(SYSTEM_VOLATILE_MARK);
+  return at < 0 ? { stable: text, volatile: '' } : { stable: text.slice(0, at), volatile: text.slice(at + SYSTEM_VOLATILE_MARK.length).split(SYSTEM_VOLATILE_MARK).join('\n') };
+}
+
+/** The system prompt of a request to Anthropic as one piece of text, or null when it is not plain text. */
+function systemText(system: any): string | null {
+  if (typeof system === 'string') return system;
+  if (Array.isArray(system) && system.length && system.every((b: any) => b?.type === 'text' && typeof b.text === 'string' && !b.cache_control)) return system.map((b: any) => b.text).join('\n');
+  return null;
+}
+
+/**
+ * The request with its system prompt in two blocks: the part that never changes, marked to
+ * be cached on its own (with the tool list, which comes before it), and the part that does.
+ * A later task of the agent reads that first block from the cache whatever its conversation
+ * looks like. Without the mark the whole prompt is the block.
+ */
+export function cacheStableSystem(body: any): any {
+  const text = systemText(body?.system);
+  if (!text) return body;
+  const { stable, volatile } = splitVolatileSystem(text);
+  if (!stable.trim()) return body;
+  return { ...body, system: [{ type: 'text', text: stable, cache_control: { type: 'ephemeral' } }, ...(volatile.trim() ? [{ type: 'text', text: volatile }] : [])] };
+}
+
+/** The same request as any provider takes it: the mark, if any, replaced by a blank line. */
+function withoutVolatileMark(body: any): any {
+  const text = systemText(body?.system);
+  if (text === null || !text.includes(SYSTEM_VOLATILE_MARK)) return body;
+  const { stable, volatile } = splitVolatileSystem(text);
+  return { ...body, system: volatile.trim() ? `${stable}\n\n${volatile}` : stable };
+}
+
+export function withPromptCache(baseFetch: typeof fetch = fetch, opts: { inlineTools?: boolean; stableTools?: string[] } = {}): typeof fetch {
   // One of these per model client, and a client is made per task: the state is the task's.
-  const inline = newInlineToolsState();
+  const inline = newInlineToolsState(opts.stableTools);
+  // Set once the provider has refused a request sent the new way: the task goes on as it always did.
+  let refused = false;
   return (async (input: any, init?: any) => {
-    let plain: any;
     if (init && typeof init.body === 'string' && String(init.method || '').toUpperCase() === 'POST') {
-      try {
-        const body = JSON.parse(init.body);
-        if (body && typeof body === 'object' && Array.isArray(body.messages)) {
-          const cached = body.cache_control === undefined ? { ...body, cache_control: { type: 'ephemeral' } } : body;
-          plain = cached === body ? init : { ...init, body: JSON.stringify(cached) };
-          if (opts.inlineTools && !inline.off && takesInlineTools(cached.model) && Array.isArray(cached.tools) && cached.tools.length) {
+      let body: any;
+      try { body = JSON.parse(init.body); } catch { /* not JSON: sent as it is */ }
+      if (body && typeof body === 'object' && Array.isArray(body.messages)) {
+        const withCache = body.cache_control === undefined ? { ...body, cache_control: { type: 'ephemeral' } } : body;
+        // As every route takes it: one system prompt, the mark gone.
+        const flat = withoutVolatileMark(withCache);
+        // On the direct route the stable part of the system prompt is cached on its own.
+        const direct = opts.inlineTools && !refused ? cacheStableSystem(withCache) : flat;
+        if (opts.inlineTools && !refused && !inline.off && takesInlineTools(direct.model) && Array.isArray(direct.tools) && direct.tools.length) {
+          const kept = inlineLoadedTools(inline, direct) ?? direct;
+          if (!inline.off) {
             // Asked for from the first request, so every request of the task is rendered the same way.
-            const kept = inlineLoadedTools(inline, cached) ?? cached;
             const headers = new Headers(init.headers ?? {});
             const betas = (headers.get('anthropic-beta') ?? '').split(',').map((b) => b.trim()).filter(Boolean);
             if (!betas.includes(INLINE_TOOLS_BETA)) headers.set('anthropic-beta', [...betas, INLINE_TOOLS_BETA].join(','));
-            if (!inline.off) {
-              const res = await baseFetch(input, { ...init, headers, body: JSON.stringify(kept) });
-              // Refused as a request (a model or an account without this): from here on, and for this one, as before.
-              if (res.status !== 400) return res;
-              inline.off = true;
-              console.warn(`[llm] ${cached.model} refused tools kept inside the conversation; this task sends its tool list as before.`);
-            }
+            const res = await baseFetch(input, { ...init, headers, body: JSON.stringify(kept) });
+            // Refused as a request (a model or an account without this): from here on, and for this one, as before.
+            if (res.status !== 400) return res;
+            refused = true;
+            inline.off = true;
+            console.warn(`[llm] ${direct.model} refused tools kept inside the conversation; this task sends its requests as before.`);
+            return baseFetch(input, { ...init, body: JSON.stringify(flat) });
           }
-          init = plain;
         }
-      } catch { /* not JSON: sent as it is */ }
+        init = { ...init, body: JSON.stringify(direct) };
+      }
     }
     return baseFetch(input, init);
   }) as typeof fetch;
@@ -409,7 +477,7 @@ function isAnthropicOnOpenRouter(config: LLMConfig): boolean {
 /**
  * Factory function that returns the appropriate model based on the configuration
  */
-function getModel(config: LLMConfig) {
+function getModel(config: LLMConfig, call: { stableTools?: string[] } = {}) {
   const modelName = config.provider === 'google' 
     ? config.model.replace('models/', '') 
     : config.model;
@@ -444,7 +512,7 @@ function getModel(config: LLMConfig) {
       return openai.responses(chatgptSlug(modelName));
     }
     case 'anthropic': {
-      const anthropic = createAnthropic({ apiKey: config.apiKey, baseURL: proxied('https://api.anthropic.com/v1'), fetch: withPromptCache(patientFetch(), { inlineTools: true }) });
+      const anthropic = createAnthropic({ apiKey: config.apiKey, baseURL: proxied('https://api.anthropic.com/v1'), fetch: withPromptCache(patientFetch(), { inlineTools: true, stableTools: call.stableTools }) });
       return anthropic(modelName);
     }
     case 'google': {
@@ -950,6 +1018,8 @@ async function generateTextInner(
     onToolCalled?: (name: string) => void;
     /** A step whose only calls are these does not count toward maxSteps (loading is free). */
     uncountedTools?: string[];
+    /** The tools every task of the agent starts with (the rest of a task's first list is its own): see InlineToolsState. */
+    stableTools?: string[];
     /** The loader tool: a call to a known tool that is not loaded becomes a load of it. */
     loadToolName?: string;
     /** Called once at the end with what each model step carried (see StepBreakdown). */
@@ -1083,7 +1153,7 @@ async function generateTextInner(
       );
     }
 
-    const model = getModel(config);
+    const model = getModel(config, { stableTools: opts.stableTools });
 
     const isThinkingModel = config.model.toLowerCase().includes('thinking') || config.model.toLowerCase().includes('thought');
     const providerOptions: any = (config.provider === 'google' && isThinkingModel)
@@ -1096,9 +1166,13 @@ async function generateTextInner(
       : aiTools);
 
     // Critical instruction to prevent the model from going silent after using tools
-    const finalSystemPrompt = systemPrompt 
-      ? systemPrompt + (hasTools ? "\n\nCRITICAL INSTRUCTION: When you use a tool, the user CANNOT see its results directly. You MUST ALWAYS generate a final text response analyzing or summarizing the information obtained." : "")
-      : (hasTools ? "CRITICAL INSTRUCTION: When you use a tool, the user CANNOT see its results directly. You MUST ALWAYS generate a final text response analyzing or summarizing the information obtained." : undefined);
+    // What changes between tasks stays last, after everything that does not (so a provider that
+    // caches by prefix can reuse the rest); the direct route to Anthropic keeps the mark and
+    // caches the first part on its own (see cacheStableSystem).
+    const { stable: stableSystem, volatile: volatileSystem } = splitVolatileSystem(systemPrompt ?? '');
+    const criticalNote = hasTools ? "\n\nCRITICAL INSTRUCTION: When you use a tool, the user CANNOT see its results directly. You MUST ALWAYS generate a final text response analyzing or summarizing the information obtained." : '';
+    const steadySystem = stableSystem ? stableSystem + criticalNote : criticalNote.trimStart();
+    const finalSystemPrompt = (steadySystem + (volatileSystem.trim() ? (config.provider === 'anthropic' ? SYSTEM_VOLATILE_MARK : '\n\n') + volatileSystem : '')) || undefined;
 
     let response;
     try {

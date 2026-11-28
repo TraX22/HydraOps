@@ -646,7 +646,8 @@ ${EXTERNAL_CONTENT_RULE}
       allowedNames: allowedTools,
       enabled: getGlobalConfig("TOOLS_ON_DEMAND", "on").trim().toLowerCase() !== "off",
       text: userPrompt,
-      preload: [...projectToolNames, ...(continuationOf ? (await loadTaskActions(db, continuationOf).catch(() => [] as any[])).map((a: any) => String(a.toolName)) : [])],
+      stablePreload: projectToolNames,
+      preload: continuationOf ? (await loadTaskActions(db, continuationOf).catch(() => [] as any[])).map((a: any) => String(a.toolName)) : [],
       previousTask: await lastTaskToolNames(db, channel).catch(() => [] as string[]),
     });
     if (onDemand) console.log(`[worker-coder] tools on demand: ${onDemand.loader.summary().total} in the index, ${onDemand.loader.active().length - 1} preloaded`);
