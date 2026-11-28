@@ -38,6 +38,22 @@ export const ALWAYS_LOADED = ["remember"];
  */
 export const SYSTEM_VOLATILE_MARK = "\n<<<hydraops:what-follows-changes-between-tasks>>>\n";
 
+/**
+ * A worker's system prompt from its parts: first what is the same for every task of the agent
+ * (who it is, its skills, the tools index), then the mark, then what belongs to this task or
+ * changes on its own (the tools loaded now, the calendar's next days, the plan, what a
+ * scheduled task already delivered, the vault, the files of the conversation). One changed
+ * line in the first part costs the whole prompt its cache; in the second it costs that line.
+ * `toolsSection` is setupToolsOnDemand's promptSection, which carries both kinds.
+ */
+export function systemPromptOf(stable: (string | undefined | null)[], volatile: (string | undefined | null)[], toolsSection = ""): string {
+  const at = toolsSection.indexOf(SYSTEM_VOLATILE_MARK);
+  const index = at < 0 ? toolsSection : toolsSection.slice(0, at);
+  const loaded = at < 0 ? "" : toolsSection.slice(at + SYSTEM_VOLATILE_MARK.length);
+  const tail = [loaded, ...volatile].map((p) => p ?? "").join("").replace(/^\s+/, "");
+  return stable.map((p) => p ?? "").join("") + index + (tail ? SYSTEM_VOLATILE_MARK + tail : "");
+}
+
 export interface ToolIndexEntry {
   name: string;
   /** The connection's name, or "Native" / "Add-ons". */
