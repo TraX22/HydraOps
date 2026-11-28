@@ -749,6 +749,15 @@
       "waiting": "In attesa dell'autorizzazione nel browser…",
       "finishing": "Connessione… OpenAI ha autorizzato; si salvano il permesso e i modelli.",
       "noBrowser": "Non si è aperto nulla? Copia questo link in un browser della stessa macchina su cui gira HydraOps (in modalità server, ad esempio via desktop remoto):",
+      "otherMachine": "Stai accedendo da un altro computer? Dopo aver accettato, il browser mostra una pagina che non si carica. Copia l'indirizzo completo di quella pagina (inizia con http://127.0.0.1) e incollalo qui:",
+      "addressPlaceholder": "http://127.0.0.1:…/auth/callback?code=…",
+      "finishFromAddress": "Completa l'accesso",
+      "addressErrors": {
+        "not_an_address": "Questo non è un indirizzo. Copia l'indirizzo completo della pagina che non si è caricata; inizia con http://127.0.0.1.",
+        "not_this_signin": "Questo indirizzo non è quello di questo accesso. Copia quello della pagina che non si è caricata dopo aver accettato, in questo stesso tentativo.",
+        "no_signin": "Non c'è più un accesso in corso. Ricomincia e incolla l'indirizzo entro dieci minuti.",
+        "declined": "ChatGPT ha rifiutato l'accesso. Ricomincia e accetta l'autorizzazione."
+      },
       "copy": "Copia",
       "copied": "Copiato",
       "connectedOn": "Connesso il {{date}} · il permesso si rinnova da solo finché HydraOps viene usato almeno una volta al mese",

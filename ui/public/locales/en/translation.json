@@ -749,6 +749,15 @@
       "waiting": "Waiting for the authorization in the browser…",
       "finishing": "Connecting… OpenAI authorized; the permission and the models are being saved.",
       "noBrowser": "Nothing opened? Copy this link into a browser on the same machine HydraOps runs on (in server mode, through remote desktop for example):",
+      "otherMachine": "Signing in from another computer? After you accept, the browser shows a page that cannot be loaded. Copy that page's whole address (it starts with http://127.0.0.1) and paste it here:",
+      "addressPlaceholder": "http://127.0.0.1:…/auth/callback?code=…",
+      "finishFromAddress": "Finish the sign-in",
+      "addressErrors": {
+        "not_an_address": "That is not an address. Copy the whole address of the page that did not load; it starts with http://127.0.0.1.",
+        "not_this_signin": "That address is not the one this sign-in ends on. Copy the address of the page that did not load after you accepted, in this same attempt.",
+        "no_signin": "There is no sign-in in progress any more. Start it again and paste the address within ten minutes.",
+        "declined": "ChatGPT declined the sign-in. Start it again and accept the permission."
+      },
       "copy": "Copy",
       "copied": "Copied",
       "connectedOn": "Connected on {{date}} · the permission renews itself as long as HydraOps is used at least once a month",

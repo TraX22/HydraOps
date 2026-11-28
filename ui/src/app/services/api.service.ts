@@ -1144,6 +1144,11 @@ export class ApiService {
     return this.http.get<ChatGPTStatus>(`${this.base}/config/chatgpt`, { params });
   }
 
+  /** Finishes a sign-in with the address ChatGPT sent the browser to (a browser on another computer). */
+  chatgptCallback(url: string): Observable<{ ok?: boolean }> {
+    return this.http.post<{ ok?: boolean }>(`${this.base}/config/chatgpt/callback`, { url });
+  }
+
   chatgptAction(action: 'signin' | 'cancel' | 'signout' | 'models'): Observable<{ url?: string; expiresAt?: string; ok?: boolean }> {
     return this.http.post<{ url?: string; expiresAt?: string; ok?: boolean }>(`${this.base}/config/chatgpt/${action}`, {});
   }

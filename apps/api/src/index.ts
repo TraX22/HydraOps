@@ -1314,9 +1314,9 @@ api.patch("/crons/:id/toggle", async (req, res) => {
 
 // The ChatGPT plan (Sign in with ChatGPT) lives in the key-proxy (apps/key-proxy/src/chatgpt.ts):
 // sign-in, tokens and the model list. The API only relays, so no credential passes through here.
-async function chatgptProxy(method: "GET" | "POST", p: string): Promise<any> {
+async function chatgptProxy(method: "GET" | "POST", p: string, send?: unknown): Promise<any> {
   const base = (process.env.KEY_PROXY_URL || "http://127.0.0.1:9099").replace(/\/$/, "");
-  const r = await fetch(`${base}/chatgpt${p}`, { method, signal: AbortSignal.timeout(15_000) });
+  const r = await fetch(`${base}/chatgpt${p}`, { method, signal: AbortSignal.timeout(15_000), ...(send === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(send) }) });
   const body: any = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(body?.error?.message || body?.error || `key-proxy answered ${r.status}`), { status: r.status, code: body?.error?.code });
   return body;
@@ -1506,13 +1506,20 @@ for (const action of ["signin", "cancel", "signout", "models"] as const) {
   api.post(`/config/chatgpt/${action}`, async (_req, res) => {
     try {
       const out = await chatgptProxy("POST", `/${action}`);
-      // The link only works in a browser on this machine (the callback is a loopback address),
-      // so in server mode it also goes to the console.
-      if (action === "signin" && out?.url) console.log(`[api] chatgpt: sign-in requested; open this link in a browser on this machine:\n[api]   ${out.url}`);
+      // The callback is a loopback address of this machine: a browser here finishes on its own;
+      // from another computer the user pastes the address it ended on (POST /config/chatgpt/callback).
+      if (action === "signin" && out?.url) console.log(`[api] chatgpt: sign-in requested; open this link in a browser (from another computer, paste the address it ends on in Config → ChatGPT):\n[api]   ${out.url}`);
       res.json(out);
     } catch (e: any) { res.status(e.status && e.status !== 404 ? e.status : 503).json({ error: e.message, code: e.code }); }
   });
 }
+
+// The sign-in finished from another computer: the browser there could not reach this
+// machine's loopback callback, so the user hands over the address it was sent to.
+api.post("/config/chatgpt/callback", async (req, res) => {
+  try { res.json(await chatgptProxy("POST", "/callback", { url: typeof req.body?.url === "string" ? req.body.url.slice(0, 8000) : "" })); }
+  catch (e: any) { res.status(e.status && e.status !== 404 ? e.status : 503).json({ error: e.message, code: e.code }); }
+});
 
 api.get("/config/models", async (req, res) => {
   try {
