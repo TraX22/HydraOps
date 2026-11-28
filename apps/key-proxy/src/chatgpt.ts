@@ -319,36 +319,73 @@ export async function startSignIn(): Promise<{ url: string; expiresAt: string }>
 
 const page = (title: string, text: string) => `<!doctype html><html lang="es"><meta charset="utf-8"><title>${title}</title><style>body{font:17px system-ui,sans-serif;max-width:32rem;margin:18vh auto;padding:24px;color:#1a1a2e}h1{font-size:24px}p{color:#4b5563}</style><h1>${title}</h1><p>${text}</p></html>`;
 
+/**
+ * What a callback address means for the sign-in in progress. The same checks whether the
+ * browser reached the listener or the user handed the address over (see finishFromAddress).
+ */
+type CallbackOutcome =
+  | { kind: "gone" }                       // nothing in progress, or not this sign-in's address
+  | { kind: "mismatch" }                   // another sign-in's state
+  | { kind: "declined"; reason: string }   // ChatGPT said no
+  | { kind: "accepted"; p: Pending; code: string; clientId: string };
+
+/** Reads the address against the sign-in in progress; changes nothing. */
+function judgeCallback(url: URL): CallbackOutcome {
+  const p = pending;
+  if (!p || url.pathname !== CALLBACK_PATH || url.host !== new URL(p.redirectUri).host) return { kind: "gone" };
+  const got = Buffer.from(url.searchParams.get("state") ?? "");
+  const want = Buffer.from(p.state);
+  if (got.length !== want.length || !timingSafeEqual(got, want)) return { kind: "mismatch" };
+  if (url.searchParams.has("error")) return { kind: "declined", reason: String(url.searchParams.get("error_description") || url.searchParams.get("error")).slice(0, 300) };
+  return { kind: "accepted", p, code: url.searchParams.get("code") || "", clientId: url.searchParams.get("client_id") || "" };
+}
+
+/** Ends the sign-in in progress as the outcome says: told as declined, or its code exchanged. */
+function settleCallback(outcome: CallbackOutcome): void {
+  if (outcome.kind === "declined") { lastError = `ChatGPT declined the sign-in: ${outcome.reason}`; closePending(); return; }
+  if (outcome.kind !== "accepted") return;
+  const { p, code, clientId } = outcome;
+  closePending();
+  finishing = p;
+  void finishSignIn(p, code, clientId).finally(() => { if (finishing === p) finishing = null; });
+}
+
 function onCallback(req: http.IncomingMessage, res: http.ServerResponse): void {
   res.setHeader("cache-control", "no-store");
   res.setHeader("referrer-policy", "no-referrer");
   res.setHeader("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");
-  const p = pending;
-  const host = p ? new URL(p.redirectUri).host : "";
+  const host = pending ? new URL(pending.redirectUri).host : "";
   let url: URL;
   try { url = new URL(req.url ?? "/", `http://${host || "127.0.0.1"}`); } catch { res.writeHead(400).end("Bad request"); return; }
-  if (!p || req.method !== "GET" || url.pathname !== CALLBACK_PATH || req.headers.host !== host) {
-    res.writeHead(404, { "content-type": "text/html; charset=utf-8" }).end(page("HydraOps", "Este enlace ya no sirve. Volvé a HydraOps y empezá de nuevo. · This link is no longer valid: go back to HydraOps and start again."));
-    return;
-  }
-  const got = Buffer.from(url.searchParams.get("state") ?? "");
-  const want = Buffer.from(p.state);
-  if (got.length !== want.length || !timingSafeEqual(got, want)) {
-    res.writeHead(400, { "content-type": "text/html; charset=utf-8" }).end(page("HydraOps", "Este enlace no corresponde al inicio de sesión en curso. · This link does not match the sign-in in progress."));
-    return;
-  }
-  if (url.searchParams.has("error")) {
-    lastError = `ChatGPT declined the sign-in: ${url.searchParams.get("error_description") || url.searchParams.get("error")}`;
-    res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(page("HydraOps", "No se conectó. Podés cerrar esta pestaña y volver a HydraOps. · Not connected; you can close this tab."));
-    closePending();
-    return;
-  }
-  const code = url.searchParams.get("code") || "";
-  const clientId = url.searchParams.get("client_id") || "";
-  res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(page("HydraOps", "Listo: HydraOps está terminando de conectarse. Podés cerrar esta pestaña. · Done: HydraOps is finishing the connection; you can close this tab."));
-  closePending();
-  finishing = p;
-  void finishSignIn(p, code, clientId).finally(() => { if (finishing === p) finishing = null; });
+  const html = (status: number, text: string) => { res.writeHead(status, { "content-type": "text/html; charset=utf-8" }).end(page("HydraOps", text)); };
+  // The address is only this sign-in's when the browser asked this very listener for it.
+  const outcome: CallbackOutcome = req.method !== "GET" || req.headers.host !== host ? { kind: "gone" } : judgeCallback(url);
+  // The page is answered first: settling closes the listener and its connections.
+  if (outcome.kind === "gone") html(404, "Este enlace ya no sirve. Volvé a HydraOps y empezá de nuevo. · This link is no longer valid: go back to HydraOps and start again.");
+  else if (outcome.kind === "mismatch") html(400, "Este enlace no corresponde al inicio de sesión en curso. · This link does not match the sign-in in progress.");
+  else if (outcome.kind === "declined") html(200, "No se conectó. Podés cerrar esta pestaña y volver a HydraOps. · Not connected; you can close this tab.");
+  else html(200, "Listo: HydraOps está terminando de conectarse. Podés cerrar esta pestaña. · Done: HydraOps is finishing the connection; you can close this tab.");
+  settleCallback(outcome);
+}
+
+/**
+ * Finishes the sign-in from the address ChatGPT sent the browser to, handed over by the user.
+ * The redirect goes to 127.0.0.1 on the machine the BROWSER is on: when that is not the
+ * machine HydraOps runs on (a server reached from another computer), the page fails to load
+ * there and the listener here never hears of it. The address in that tab still carries
+ * everything: pasted into HydraOps, it is checked exactly as the browser's request would be
+ * (this sign-in's own address and state) and the code is exchanged. The code is useless to
+ * anyone else: the exchange needs the verifier, which never left this process.
+ */
+export function finishFromAddress(address: unknown): void {
+  if (!pending) throw new ChatGPTError("no_signin", "There is no sign-in in progress. Start it again and paste the address before ten minutes pass.", 409);
+  let url: URL;
+  try { url = new URL(String(address ?? "").trim()); } catch { throw new ChatGPTError("not_an_address", "That is not an address. Copy the whole address of the page that failed to load, starting with http://127.0.0.1.", 400); }
+  const outcome = judgeCallback(url);
+  if (outcome.kind === "gone") throw new ChatGPTError("not_this_signin", "That address is not the one this sign-in ends on. Copy the whole address of the page that failed to load after you accepted, starting with http://127.0.0.1.", 400);
+  if (outcome.kind === "mismatch") throw new ChatGPTError("not_this_signin", "That address belongs to another sign-in attempt. Use the page that failed to load in the attempt you just made.", 400);
+  settleCallback(outcome);
+  if (outcome.kind === "declined") throw new ChatGPTError("declined", `ChatGPT declined the sign-in: ${outcome.reason}`, 400);
 }
 
 async function finishSignIn(p: Pending, code: string, returnedClientId: string): Promise<void> {
@@ -568,6 +605,16 @@ export async function handleControl(req: http.IncomingMessage, res: http.ServerR
     if (path === "/status" && req.method === "GET") { sendJson(res, 200, await status()); return true; }
     if (path === "/signin" && req.method === "POST") { sendJson(res, 200, await startSignIn()); return true; }
     if (path === "/cancel" && req.method === "POST") { cancelSignIn(); sendJson(res, 200, { ok: true }); return true; }
+    if (path === "/callback" && req.method === "POST") {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      for await (const c of req) { size += (c as Buffer).length; if (size > 16_384) break; chunks.push(c as Buffer); }
+      let body: any = {};
+      try { body = size > 16_384 ? {} : JSON.parse(Buffer.concat(chunks).toString("utf-8") || "{}"); } catch { /* not JSON: no address */ }
+      finishFromAddress(body?.url);
+      sendJson(res, 200, { ok: true });
+      return true;
+    }
     if (path === "/signout" && req.method === "POST") { await signOut(); sendJson(res, 200, { ok: true }); return true; }
     if (path === "/models" && (req.method === "POST" || req.method === "GET")) {
       const models = req.method === "POST" ? await refreshModels() : (await load()).models ?? [];

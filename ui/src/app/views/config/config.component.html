@@ -45,6 +45,14 @@
               <code class="net-token cg-url">{{ p.url }}</code>
               <button class="level-btn" (click)="copyChatGPTLink()">{{ (chatgptCopied() ? 'config.chatgpt.copied' : 'config.chatgpt.copy') | translate }}</button>
             </div>
+            <!-- A browser on another computer cannot reach this machine's callback: the user pastes where it was sent. -->
+            <p class="hint">{{ 'config.chatgpt.otherMachine' | translate }}</p>
+            <div class="cg-link">
+              <input class="cg-address" type="text" autocomplete="off" spellcheck="false" [placeholder]="'config.chatgpt.addressPlaceholder' | translate"
+                     [value]="chatgptAddress()" (input)="chatgptAddress.set($any($event.target).value)" (keydown.enter)="finishChatGPTFromAddress()" />
+              <button class="level-btn" [disabled]="chatgptBusy() || !chatgptAddress().trim()" (click)="finishChatGPTFromAddress()">{{ 'config.chatgpt.finishFromAddress' | translate }}</button>
+            </div>
+            @if (chatgptAddressError()) { <p class="cg-error">{{ chatgptAddressError() }}</p> }
           }
         } @else if (cg.connected) {
           <div class="cg-status">

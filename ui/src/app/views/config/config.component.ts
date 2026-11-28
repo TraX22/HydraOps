@@ -95,6 +95,9 @@ export class ConfigComponent implements OnInit, OnDestroy {
   chatgpt = signal<ChatGPTStatus | null>(null);
   chatgptBusy = signal(false);
   chatgptCopied = signal(false);
+  // The address the browser was sent to, pasted when that browser is on another computer.
+  chatgptAddress = signal('');
+  chatgptAddressError = signal('');
   private chatgptPoll?: ReturnType<typeof setInterval>;
 
   // The connection date in the interface language (the DatePipe would use the browser's).
@@ -140,6 +143,23 @@ export class ConfigComponent implements OnInit, OnDestroy {
       error: e => {
         this.chatgptBusy.set(false);
         this.chatgpt.update(s => ({ ...(s ?? { connected: false, status: 'disconnected', models: [], pending: null }), lastError: e?.error?.error || e?.message || 'unknown' }));
+      },
+    });
+  }
+
+  finishChatGPTFromAddress(): void {
+    const url = this.chatgptAddress().trim();
+    if (!url) return;
+    this.chatgptBusy.set(true);
+    this.chatgptAddressError.set('');
+    this.api.chatgptCallback(url).subscribe({
+      next: () => { this.chatgptBusy.set(false); this.chatgptAddress.set(''); this.loadChatGPT(); },
+      error: (e) => {
+        this.chatgptBusy.set(false);
+        // The reason in the user's language when it is one of the known ones; else as the server said it.
+        const key = `config.chatgpt.addressErrors.${e?.error?.code}`;
+        const said = this.translate.instant(key);
+        this.chatgptAddressError.set(said !== key ? said : e?.error?.error || e?.message || 'unknown');
       },
     });
   }
