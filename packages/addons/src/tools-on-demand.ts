@@ -30,6 +30,14 @@ const SUMMARY_MAX = 90;
  */
 export const ALWAYS_LOADED = ["remember"];
 
+/**
+ * In the system prompt, what follows this mark changes from one task to the next (which tools
+ * the task starts with); what comes before is the same for every task of the agent. The model
+ * layer puts the part after it last and, where the provider lets it, caches the rest on its
+ * own (@hydraops/llm carries the same text: SYSTEM_VOLATILE_MARK).
+ */
+export const SYSTEM_VOLATILE_MARK = "\n<<<hydraops:what-follows-changes-between-tasks>>>\n";
+
 export interface ToolIndexEntry {
   name: string;
   /** The connection's name, or "Native" / "Add-ons". */
@@ -180,8 +188,7 @@ export function createToolLoader(index: ToolIndexEntry[], preload: string[] = []
         `## Tools (${index.length})`,
         `Only the tools listed as loaded carry their full definition right now. To use any other, call \`${LOAD_TOOL_NAME}\` with the names of the ones you need (several at once is fine); they are available from your next step and stay loaded for the rest of the task. Load in one call everything you are going to use, not one tool at a time: every load makes the next step more expensive. Do not say a tool is missing: load it.`,
         ...lines,
-        `Loaded now: ${loaded.length ? loaded.join(", ") : "none"}.`,
-      ].join("\n");
+      ].join("\n") + SYSTEM_VOLATILE_MARK + `Tools loaded now: ${loaded.length ? loaded.join(", ") : "none"}.`;
     },
     aiTool: () => tool({
       description: "Loads the full definition of the tools you name from the index so you can call them in your next step. Name only the ones you are going to use.",
@@ -220,7 +227,7 @@ export interface OnDemandSetup {
    * step (the loaded ones plus everything the index does not know, such as the vault tools
    * or propose_plan, which must never be filtered out), the touch hook and the uncounted tool.
    */
-  llmOptionsFor(toolMap: Record<string, any> | undefined): { activeTools: () => string[]; onToolCalled: (name: string) => void; uncountedTools: string[]; loadToolName: string };
+  llmOptionsFor(toolMap: Record<string, any> | undefined): { activeTools: () => string[]; onToolCalled: (name: string) => void; uncountedTools: string[]; loadToolName: string; stableTools: string[] };
 }
 
 /**
@@ -235,6 +242,8 @@ export function setupToolsOnDemand(opts: {
   text?: string;
   /** Tools to start loaded: the calls a continuation carries. */
   preload?: string[];
+  /** Tools every task of this chat starts with (a project's own): loaded like `preload`, and part of the list that never changes. */
+  stablePreload?: string[];
   /** The tools the chat's previous task used: preloaded unless the message names a connection they are not from. */
   previousTask?: string[];
   minTools?: number;
@@ -247,7 +256,9 @@ export function setupToolsOnDemand(opts: {
   const named = new Set(namedGroups(index, opts.text ?? ""));
   // "Mirá el modelo en Blender" after a ComfyUI task: the ComfyUI tools stay out.
   const previous = (opts.previousTask ?? []).filter((n) => !named.size || named.has(groupOf.get(n) ?? ""));
-  const loader = createToolLoader(index, [...ALWAYS_LOADED, ...(opts.preload ?? []), ...previous, ...preloadFromText(index, opts.text ?? "")]);
+  const loader = createToolLoader(index, [...ALWAYS_LOADED, ...(opts.stablePreload ?? []), ...(opts.preload ?? []), ...previous, ...preloadFromText(index, opts.text ?? "")]);
+  // What every task of this agent in this chat starts with, whatever came before or is asked.
+  const stable = [LOAD_TOOL_NAME, ...ALWAYS_LOADED, ...(opts.stablePreload ?? [])];
   const inIndex = new Set(index.map((e) => e.name));
   return {
     loader,
@@ -256,7 +267,7 @@ export function setupToolsOnDemand(opts: {
     llmOptionsFor: (toolMap) => {
       const outside = Object.keys(toolMap ?? {}).filter((n) => !inIndex.has(n));
       // activeTools runs once before every model step: that is the step clock.
-      return { activeTools: () => { loader.tick(); return [...new Set([...loader.active(), ...outside])]; }, onToolCalled: (n) => loader.touched(n), uncountedTools: [LOAD_TOOL_NAME], loadToolName: LOAD_TOOL_NAME };
+      return { activeTools: () => { loader.tick(); return [...new Set([...loader.active(), ...outside])]; }, onToolCalled: (n) => loader.touched(n), uncountedTools: [LOAD_TOOL_NAME], loadToolName: LOAD_TOOL_NAME, stableTools: [...new Set([...stable, ...outside])] };
     },
   };
 }
