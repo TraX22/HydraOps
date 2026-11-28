@@ -1,5 +1,5 @@
 import * as sqliteSchema from "./schema.js";
-import { and, desc, eq, gte, inArray, isNull, lt, ne } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, isNull, lt, ne } from "drizzle-orm";
 import { oneLine } from "./calendar.js";
 import { randomUUID } from "node:crypto";
 import { config as loadDotenv } from "dotenv";
@@ -275,6 +275,15 @@ export async function taskChainToolNames(db: any, continuationOf: string | null 
   return [...names];
 }
 
+/**
+ * How many exchanges the history lets go at once. A provider that caches a prompt by its start
+ * reads a conversation again only as far as it begins the same way: a window that dropped its
+ * oldest exchange on every new task began differently every time, and a long chat was paid in
+ * full on each task. So the window holds between `limit` and `limit + block - 1` exchanges and
+ * lets `block` of them go together: its start stays put for that many tasks.
+ */
+export const historyBlock = (limit: number): number => Math.max(1, Math.round(limit / 4));
+
 export async function loadRecentChannelHistory(
   db: any,
   channel: string,
@@ -290,18 +299,24 @@ export async function loadRecentChannelHistory(
 
   const now = Date.now();
   const cutoff = new Date(now - days * 86_400_000);
+  const ofChat = [
+    eq(schema.tasks.channel, channel),
+    inArray(schema.tasks.status, ["completed", "failed", "cancelled"]),
+    ne(schema.tasks.id, taskId),
+    isNull(schema.tasks.replacedBy),
+  ];
+  // Every exchange of the chat has a place in it (the first is 0, whatever its age): the window
+  // may only start on a multiple of the block, so it starts in the same place task after task.
+  const block = historyBlock(limit);
+  const [{ n: total = 0 } = { n: 0 }] = await db.select({ n: count() }).from(schema.tasks).where(and(...ofChat));
+  const startAt = (place: number) => Math.ceil(Math.max(0, place) / block) * block;
+  const first = startAt(Number(total) - limit - (block - 1));
   const rows: any[] = await db
     .select()
     .from(schema.tasks)
-    .where(and(
-      eq(schema.tasks.channel, channel),
-      inArray(schema.tasks.status, ["completed", "failed", "cancelled"]),
-      gte(schema.tasks.createdAt, cutoff),
-      ne(schema.tasks.id, taskId),
-      isNull(schema.tasks.replacedBy),
-    ))
+    .where(and(...ofChat, gte(schema.tasks.createdAt, cutoff)))
     .orderBy(desc(schema.tasks.createdAt))
-    .limit(limit);
+    .limit(Math.max(1, Number(total) - first));
 
   const heldByTask = new Map<string, { toolName: string; status: string }[]>();
   if (rows.length) {
@@ -310,12 +325,12 @@ export async function loadRecentChannelHistory(
     for (const h of held) heldByTask.set(String(h.taskId), [...(heldByTask.get(String(h.taskId)) ?? []), { toolName: String(h.toolName), status: String(h.status) }]);
   }
 
-  const kept: any[] = [];
-  let used = 0;
+  // Each with its place in the chat and its size, newest first.
+  const told: { row: any; place: number; size: number }[] = [];
   // Newest first: a request the user sent again after it failed or was stopped is told once,
   // by the later task.
   const later = new Set<string>();
-  for (const found of rows) {
+  for (const [i, found] of rows.entries()) {
     const prompt = String(found.prompt ?? "");
     const unfinished = found.status !== "completed";
     if (unfinished && later.has(prompt)) continue;
@@ -332,13 +347,18 @@ export async function loadRecentChannelHistory(
       : found;
     const meta = row.resultMeta ?? {};
     const size = String(row.prompt ?? "").length + String(meta.text || meta.preview || meta.raw || "").length;
-    if (kept.length && used + size > maxChars) break;
-    used += size;
     const created = row.createdAt instanceof Date ? row.createdAt.getTime() : new Date(row.createdAt).getTime();
     const old = now - created > 86_400_000;
-    kept.push(old ? { ...row, prompt: `[Earlier conversation, ${new Date(created).toISOString().slice(0, 10)}]\n${row.prompt}` } : row);
+    told.push({ row: old ? { ...row, prompt: `[Earlier conversation, ${new Date(created).toISOString().slice(0, 10)}]\n${row.prompt}` } : row, place: Number(total) - 1 - i, size });
   }
-  return kept;
+  // The size budget: as many of the newest as fit, then back to the next start of a block,
+  // so a chat of long answers also keeps its start for several tasks. The newest always goes.
+  let used = 0, fit = 0;
+  for (const t of told) { if (fit && used + t.size > maxChars) break; used += t.size; fit++; }
+  if (fit === told.length) return told.map((t) => t.row);
+  const from = startAt(told[fit - 1].place);
+  const kept = told.filter((t) => t.place >= from);
+  return (kept.length ? kept : told.slice(0, 1)).map((t) => t.row);
 }
 
 /**

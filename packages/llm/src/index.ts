@@ -334,34 +334,74 @@ export interface InlineToolsState {
   stable: Set<string> | null;
   /** The message the task's own tools follow (see inlineLoadedTools). */
   start: number;
+  /** The task's own request: the last message of its first request, when that is the user's turn (else -1). */
+  request: number;
+  /**
+   * The part of the system prompt that changes between tasks, carried after the task's request
+   * instead of in `system`. In `system` it sits before the whole conversation: one changed line
+   * of it (the tools loaded now, a calendar entry) and none of the conversation is read from
+   * the cache. Null when it stays where it was.
+   */
+  tail: string | null;
   /** Set when the conversation is not what this expects, or the provider refused: the list is sent as before. */
   off: boolean;
 }
 const START = '\u0000start';
-export const newInlineToolsState = (stable?: string[] | null): InlineToolsState => ({ frozen: null, added: new Map(), stable: stable?.length ? new Set(stable) : null, start: -1, off: false });
+export const newInlineToolsState = (stable?: string[] | null): InlineToolsState => ({ frozen: null, added: new Map(), stable: stable?.length ? new Set(stable) : null, start: -1, request: -1, tail: null, off: false });
 
 const toolResultIds = (message: any): string[] =>
   message?.role === 'user' && Array.isArray(message.content)
     ? message.content.filter((b: any) => b?.type === 'tool_result' && typeof b.tool_use_id === 'string').map((b: any) => b.tool_use_id)
     : [];
 
+/** A message with its last block marked as the end of a cached stretch (a copy; the original is not touched). */
+function cachedUpTo(message: any): any {
+  const blocks = typeof message.content === 'string' ? [{ type: 'text', text: message.content }] : Array.isArray(message.content) ? message.content : null;
+  if (!blocks?.length) return message;
+  return { ...message, content: blocks.map((b: any, i: number) => (i === blocks.length - 1 ? { ...b, cache_control: { type: 'ephemeral' } } : b)) };
+}
+
+/**
+ * How many times the size of a task's own tool definitions its earlier conversation has to be
+ * for the definitions to go after the task's request instead of at the conversation's start.
+ */
+export const HISTORY_OUTWEIGHS_TOOLS = 4;
+
 /**
  * The request body with its tool list kept as first sent, or null when it goes as it is (the
  * first request, a request without tools, or one this cannot place, which also turns it off).
  */
+/** The system prompt as cacheStableSystem leaves it when a part changes: [stable, marked; the rest]. */
+const volatileBlockOf = (system: any): string | null =>
+  Array.isArray(system) && system.length === 2 && system[0]?.cache_control && !system[1]?.cache_control && typeof system[1]?.text === 'string' ? system[1].text : null;
+
 export function inlineLoadedTools(state: InlineToolsState, body: any): any | null {
   if (state.off || !body || !Array.isArray(body.tools) || !body.tools.length || !Array.isArray(body.messages)) return null;
   if (!state.frozen) {
-    const early = state.stable ? body.tools.filter((t: any) => typeof t?.name === 'string' && !state.stable!.has(t.name)) : [];
+    // The first request of the task.
     const lastIndex = body.messages.length - 1;
-    // Where the task's own tools go: after the first message of the conversation when an answer
-    // follows it (two tasks in a row that start with the same tools then send the same prompt as
-    // far as the conversation they share), else after the task's request. Either is a user's turn.
-    const place = body.messages.length > 1 && body.messages[0]?.role === 'user' && body.messages[1]?.role === 'assistant' ? 0 : lastIndex;
-    if (!early.length || body.messages[place]?.role !== 'user' || early.length === body.tools.length) { state.frozen = body.tools; return null; }
-    state.frozen = body.tools.filter((t: any) => !early.includes(t));
-    state.start = place;
-    for (const t of early) state.added.set(t.name, { definition: t, after: START });
+    const endsWithUser = body.messages[lastIndex]?.role === 'user';
+    state.request = endsWithUser ? lastIndex : -1;
+    // What changes in the system prompt goes after the task's request (see `tail`).
+    state.tail = endsWithUser ? volatileBlockOf(body.system) : null;
+    const early = state.stable ? body.tools.filter((t: any) => typeof t?.name === 'string' && !state.stable!.has(t.name)) : [];
+    // Where the task's own tools go. Either place is after a user's turn, and each loses
+    // something when the next task starts with other tools:
+    //  - after the conversation's first message: two tasks in a row with the same tools send the
+    //    same prompt as far as the conversation they share, but with other tools everything
+    //    after that first message is read again, the whole earlier conversation;
+    //  - after the task's own request: the earlier conversation is always read from the cache,
+    //    and the definitions are what is written again on every task.
+    // So they go first unless the earlier conversation is much the larger of the two.
+    const atFirst = body.messages.length > 1 && body.messages[0]?.role === 'user' && body.messages[1]?.role === 'assistant'
+      && JSON.stringify(body.messages.slice(0, lastIndex)).length <= HISTORY_OUTWEIGHS_TOOLS * JSON.stringify(early).length;
+    const place = atFirst ? 0 : lastIndex;
+    if (!early.length || body.messages[place]?.role !== 'user' || early.length === body.tools.length) state.frozen = body.tools;
+    else {
+      state.frozen = body.tools.filter((t: any) => !early.includes(t));
+      state.start = place;
+      for (const t of early) state.added.set(t.name, { definition: t, after: START });
+    }
   }
   const frozen: any[] = state.frozen ?? [];
   const frozenNames = new Set(frozen.map((t: any) => t?.name));
@@ -372,23 +412,32 @@ export function inlineLoadedTools(state: InlineToolsState, body: any): any | nul
     if (!last.length) { state.off = true; return null; }
     for (const t of fresh) state.added.set(t.name, { definition: t, after: last[0] });
   }
-  if (!state.added.size) return null;
+  if (!state.added.size && state.tail === null) return null;
+  // The system prompt of a task does not change from one of its steps to the next.
+  if (state.tail !== null && volatileBlockOf(body.system) !== state.tail) { state.off = true; return null; }
   const byPlace = new Map<string, any[]>();
   for (const { definition, after } of state.added.values()) byPlace.set(after, [...(byPlace.get(after) ?? []), definition]);
+  const additions = (definitions: any[]) => definitions.map((definition) => ({ type: 'tool_addition', tool: { type: 'tool_definition', definition } }));
   const messages: any[] = [];
-  let placed = 0;
+  let placed = 0, tailPlaced = state.tail === null;
   for (const [i, m] of body.messages.entries()) {
+    const isRequest = i === state.request && m?.role === 'user';
     const starts = i === state.start && m?.role === 'user' && byPlace.has(START);
-    messages.push(m);
-    const definitions = [...(starts ? byPlace.get(START) ?? [] : []), ...toolResultIds(m).flatMap((id) => byPlace.get(id) ?? [])];
-    if (definitions.length) {
+    const early = starts ? byPlace.get(START) ?? [] : [];
+    const carriesTail = isRequest && state.tail !== null;
+    // The task's request ends a stretch cached on its own when something of this task alone
+    // follows it: the next task's conversation continues from the request, not from that.
+    messages.push(carriesTail || (isRequest && early.length) ? cachedUpTo(m) : m);
+    const definitions = [...early, ...toolResultIds(m).flatMap((id) => byPlace.get(id) ?? [])];
+    if (definitions.length || carriesTail) {
       placed += definitions.length;
-      messages.push({ role: 'system', content: definitions.map((definition) => ({ type: 'tool_addition', tool: { type: 'tool_definition', definition } })) });
+      if (carriesTail) tailPlaced = true;
+      messages.push({ role: 'system', content: [...(carriesTail ? [{ type: 'text', text: state.tail }] : []), ...additions(definitions)] });
     }
   }
   // A place that is no longer in the conversation (it was rewritten): nothing to hold on to.
-  if (placed !== state.added.size) { state.off = true; return null; }
-  return { ...body, tools: frozen, messages };
+  if (placed !== state.added.size || !tailPlaced) { state.off = true; return null; }
+  return { ...body, ...(state.tail !== null ? { system: [body.system[0]] } : {}), tools: frozen, messages };
 }
 
 /**

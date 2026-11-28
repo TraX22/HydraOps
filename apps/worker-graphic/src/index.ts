@@ -17,7 +17,7 @@ import { parseEnvelope, buildEnvelope } from "@hydraops/events";
 import { connectNats, ensureEventsStream, getJs, publishJson, subjectForType, createCancelRegistry } from "@hydraops/nats";
 import { and, desc, eq, ne } from "drizzle-orm";
 import { generateText as llmGenerateText, generateImage, resolveLLMConfig, resolveMaxSteps, buildUserMessage } from "@hydraops/llm";
-import { createResultFiles, taskFilesContext, conversationFiles, conversationFilesPrompt, type ConversationFile, createRegistry, createSourceCollector, historyAssistantText, createTaskSecurity, resolveSecurityMode, executeApprovedCall, continuationPrompt, carriedSkillsPrompt, noteSkillsOpened, filterMcpConfigForTools, EXTERNAL_CONTENT_RULE, skillsPromptSection, isValidSkillName, listInstalledSkills, createProgressTracker, createTaskVault, vaultBudgetChars, stepToolImages, planModePrompt, planFromProposal, planFromText, createPlanTools, type Plan, setupToolsOnDemand, harvestMediaFiles, connectionOrigins, agentFilesPrompt } from "@hydraops/addons";
+import { createResultFiles, taskFilesContext, conversationFiles, conversationFilesPrompt, type ConversationFile, createRegistry, createSourceCollector, historyAssistantText, createTaskSecurity, resolveSecurityMode, executeApprovedCall, continuationPrompt, carriedSkillsPrompt, noteSkillsOpened, filterMcpConfigForTools, EXTERNAL_CONTENT_RULE, skillsPromptSection, isValidSkillName, listInstalledSkills, createProgressTracker, createTaskVault, vaultBudgetChars, stepToolImages, planModePrompt, planFromProposal, planFromText, createPlanTools, type Plan, setupToolsOnDemand, systemPromptOf, harvestMediaFiles, connectionOrigins, agentFilesPrompt } from "@hydraops/addons";
 import { tool } from "ai";
 import { z } from "zod";
 import { AckPolicy } from "nats";
@@ -461,7 +461,9 @@ for await (const m of sub) {
     }
     const { context: personality, files: personalityFiles } = await loadPersonality(agentId);
     const craft = await loadCraft();
-    const userProfile = (await loadUserProfile()) + (await loadAgenda());
+    const userProfile = await loadUserProfile();
+    // The calendar's next days change on their own: they go with what changes (see systemPromptOf).
+    const agenda = await loadAgenda();
     const currentDate = new Date().toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
     const contextType = channel === "main" ? "the main chat" : "a private conversation";
     const systemPrompt = `You are ${agentId}. Your identity is defined EXCLUSIVELY by the attached files. You are a graphic/visual agent with a generate_image tool: whenever the user wants an image, sprite, asset, drawing, icon, logo, background or any visual — in ANY wording — say in 1-3 lines what you will draw, then CALL generate_image with a polished English prompt. After it returns, reply with a short note on the result and suggested Next Steps. Never ask the user to rephrase or to use a "magic phrase".
@@ -670,7 +672,7 @@ ${EXTERNAL_CONTENT_RULE}
     const { text, usage, success, error, errorCode } = await llmGenerateText(
       llmConfig,
       [...history, await buildUserMessage(userPrompt, rootDir)],
-      systemPrompt + skillsSection + planSection + vault.promptSection() + conversationFilesSection + (onDemand?.promptSection ?? ""),
+      systemPromptOf([systemPrompt, skillsSection], [agenda, planSection, vault.promptSection(), conversationFilesSection], onDemand?.promptSection ?? ""),
       modelTools,
       rawToolsForModel,
       { abortSignal: controller.signal, prepareStep: (step: any) => vault.prepareStep(step), stepImages: stepToolImages, maxSteps: resolveMaxSteps(cfgRows[0]?.maxSteps), ...(onDemand ? onDemand.llmOptionsFor(modelTools) : {}), onBreakdown: (b: any[]) => { stepBreakdown = b; } }
