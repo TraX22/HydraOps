@@ -615,6 +615,7 @@
     "agentName": "Nome",
     "agentNamePlaceholder": "Nome do agente",
     "openChat": "Abrir o chat com este agente",
+    "backToProject": "Voltar ao projeto {{name}}",
     "emptyTitle": "Ainda não há agentes",
     "emptyHint": "Crie o primeiro para poder enviar tarefas: sem agentes, as mensagens ficam sem atribuição.",
     "tools": {

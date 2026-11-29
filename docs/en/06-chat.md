@@ -46,7 +46,7 @@ The model is drawn in an isolated frame and with a 3D library that ships with th
 
 ## Handy shortcuts
 
-- **Double-click an agent's avatar** in the chat → opens its profile in the Agents view.
+- **Double-click an agent's avatar** in the chat → opens its profile in the Agents view. It works in a project too, on the agent's card and on its messages: the profile then has a second button, next to the one that opens the agent's chat, that takes you back to that project's tab.
 - From an agent's profile, the **💬** button brings you back to the chat with it.
 
 ## History

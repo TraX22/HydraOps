@@ -36,6 +36,8 @@ export class ChatComponent implements OnInit, OnDestroy {
    * "What's new" notice belong to the Chat view.
    */
   embedded = input(false);
+  /** The project this chat is embedded in, so an agent's profile opened from here can lead back to it. */
+  projectId = input<string | null>(null);
   agents = inject(AgentsService);
   private api = inject(ApiService);
   commands = inject(CommandService);
@@ -237,7 +239,8 @@ export class ChatComponent implements OnInit, OnDestroy {
 
   openProfile(msg: ChatMessage): void {
     const id = this.agentIdFor(msg);
-    if (id) this.router.navigate(['/agents'], { queryParams: { select: id } });
+    const project = this.projectId();
+    if (id) this.router.navigate(['/agents'], { queryParams: project ? { select: id, project } : { select: id } });
   }
 
   // ── Attachments ──

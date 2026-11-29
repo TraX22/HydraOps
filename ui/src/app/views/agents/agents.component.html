@@ -60,6 +60,10 @@
                  ninguna otra forma de salir de aquí hacia la conversación. -->
             <button class="chat-jump-btn" (click)="openChat(agent)"
                     [title]="'agents.openChat' | translate"><app-icon name="chat" /></button>
+            @if (fromProject(); as proj) {
+              <button class="chat-jump-btn project-jump-btn" (click)="backToProject()"
+                      [title]="'agents.backToProject' | translate:{ name: proj.name }"><app-icon name="code" /></button>
+            }
           </div>
           <span class="detail-status" [style.color]="statusColor(agent.status)">{{ agent.status }}</span>
           @if (uploadError()) {

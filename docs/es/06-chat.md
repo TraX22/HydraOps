@@ -46,7 +46,7 @@ El modelo se dibuja en un marco aislado y con una librería 3D que viene con la 
 
 ## Atajos útiles
 
-- **Doble clic en el avatar** de un agente en el chat → abre su ficha en la vista Agentes.
+- **Doble clic en el avatar** de un agente en el chat → abre su ficha en la vista Agentes. También funciona en un proyecto, sobre la tarjeta del agente y sobre sus mensajes: la ficha tiene entonces un segundo botón, al lado del que abre el chat del agente, que te devuelve a la pestaña de ese proyecto.
 - Desde la ficha de un agente, el botón **💬** te trae de vuelta al chat con él.
 
 ## Historial

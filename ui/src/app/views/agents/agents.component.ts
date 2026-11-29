@@ -32,6 +32,8 @@ export class AgentsComponent implements OnInit {
 
   // Agent id requested via ?select= (agents may not be loaded yet on arrival)
   private pendingSelect = signal<string | null>(null);
+  /** The project the user came from (double click on an avatar there): the profile offers the way back. */
+  fromProject = signal<{ id: string; name: string } | null>(null);
 
   constructor() {
     effect(() => {
@@ -435,6 +437,13 @@ export class AgentsComponent implements OnInit {
     this.route.queryParamMap.subscribe(params => {
       const id = params.get('select');
       if (id) this.pendingSelect.set(id);
+      const project = params.get('project');
+      if (!project) this.fromProject.set(null);
+      // Only a project that still exists gets the button, and with its name.
+      else this.api.getProjects().subscribe({
+        next: r => { const p = r.projects.find(x => x.id === project); this.fromProject.set(p ? { id: p.id, name: p.name } : null); },
+        error: () => this.fromProject.set(null),
+      });
       if (params.get('new')) this.openCreateAgent();
     });
   }
@@ -465,6 +474,12 @@ export class AgentsComponent implements OnInit {
   openChat(agent: Agent): void {
     this.chat.openAgentTab(agent.id, agent.name, agent.avatarUrl);
     this.router.navigate(['/']);
+  }
+
+  /** Back to the tab of the project the user was in. */
+  backToProject(): void {
+    const p = this.fromProject();
+    if (p) this.router.navigate(['/projects'], { queryParams: { open: p.id } });
   }
 
   // ── Avatar ──
