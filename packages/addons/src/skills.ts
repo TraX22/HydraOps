@@ -453,6 +453,17 @@ export function skillLineForPrompt(description: string, max = SKILL_LIMITS.maxDe
 }
 
 /**
+ * Which installed skills an agent's list names and which it leaves out: the list holds
+ * SKILL_LIMITS.maxInPrompt of them, in name order. An invalid skill and skill-creator (which
+ * reaches creators inline) are never in it and are not counted as left out. The Skills view
+ * asks the same question, so what it says is what the agents get.
+ */
+export function skillsForPrompt<T extends { name: string; invalid?: string }>(installed: T[], max = SKILL_LIMITS.maxInPrompt): { listed: T[]; unlisted: string[] } {
+  const usable = installed.filter((s) => !s.invalid && s.name !== SKILL_CREATOR);
+  return { listed: usable.slice(0, max), unlisted: usable.slice(max).map((s) => s.name) };
+}
+
+/**
  * The block appended to an agent's system prompt when it may use or create skills: one
  * line per installed skill for `skills`, and for `create_skill` where to get the
  * skill-creator guide (from the tool itself, so an agent that creates can always read the
@@ -464,13 +475,14 @@ export async function skillsPromptSection(allowedTools: string[], root = skillsD
   const canCreate = allowedTools.includes('create_skill');
   if (!canView && !canCreate) return '';
   // skill-creator is about writing skills: it reaches creators inline, never the list.
-  const skills = canView ? (await listInstalledSkills(root, builtinRoot)).filter((s) => !s.invalid && s.name !== SKILL_CREATOR) : [];
+  const { listed: skills, unlisted } = skillsForPrompt(canView ? await listInstalledSkills(root, builtinRoot) : []);
   const lines: string[] = ['', '---', '[SKILLS]'];
   if (canView) {
     if (skills.length) {
       lines.push('Installed skills: tested procedures for specific kinds of work. When a request matches one, call skills_view with its name BEFORE you start and follow it; open its other files only when it points you to them. Mention which skill you used.');
-      for (const s of skills.slice(0, SKILL_LIMITS.maxInPrompt)) lines.push(`- ${s.name}: ${skillLineForPrompt(s.description)}`);
-      if (skills.length > SKILL_LIMITS.maxInPrompt) lines.push(`- (${skills.length - SKILL_LIMITS.maxInPrompt} more not listed)`);
+      for (const s of skills) lines.push(`- ${s.name}: ${skillLineForPrompt(s.description)}`);
+      // The ones past the limit are installed all the same: the agent can open one the user names.
+      if (unlisted.length) lines.push(`- (${unlisted.length} more installed skills are not listed here; skills_view opens one of them by its name)`);
     } else {
       lines.push('No skills are installed yet.');
     }

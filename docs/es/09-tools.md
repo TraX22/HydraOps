@@ -66,6 +66,8 @@ Una **skill** es un procedimiento escrito para un tipo de trabajo: cómo hacer u
 
 Las skills son **globales**: se instalan una vez y las usan todos los agentes que tengan permiso. El agente no carga todo el texto en cada tarea: ve solo el nombre y la descripción de cada skill instalada, y abre la que corresponde cuando el pedido encaja. Así el prompt se mantiene corto, algo que se nota con los modelos locales.
 
+Esa lista tiene lugar para **120 skills**, en orden alfabético. Con más instaladas, las que sobran quedan fuera: la tarjeta de Skills dice cuántas son en su cabecera, marca cada una en su fila, y un agente abre una de esas solo cuando la nombrás en tu pedido. Desinstalá las que no uses para hacer lugar.
+
 ### Permisos por agente
 
 Se asignan en **Agentes → Herramientas** de cada agente, como Telegram o la búsqueda web:

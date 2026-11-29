@@ -40,7 +40,7 @@ loadDotenv({ path: envFile });
 import {
   createRegistry, rememberTool, listInstalledSkills, readSkillFile, scanSkill, writeSkillFolder, deleteSkill,
   previewGitHubSkills, readGitHubSkill, latestCommitOf, originUrl, originFrom, GitHubError,
-  isValidSkillName, isAllowedSkillPath, skillFilePath, SKILL_LIMITS, builtinSkillNames,
+  isValidSkillName, isAllowedSkillPath, skillFilePath, SKILL_LIMITS, skillsForPrompt, builtinSkillNames,
   renderPlanText, executionPrompt, type Plan, sweepVaults,
   parsePreset, presetServerEntry, presetMarkerOf, isPresetEntryModified, presetCommandLine, launcherInstallHint,
   isValidPresetName, PRESET_LAUNCHERS, expandServerCwd, type ConnectionPreset,
@@ -5707,7 +5707,9 @@ ${String(args.instructions ?? "")}` },
       const updateAvailable = await githubUpdateAvailable(s);
       return updateAvailable === undefined ? s : { ...s, updateAvailable };
     }));
-    res.json({ enabled: await skillsEnabled(), dir: skillsDir, installed: withUpdates, agents, pending });
+    // The agents' list holds a fixed number of skills: the view says which installed ones are left out.
+    const list = { limit: SKILL_LIMITS.maxInPrompt, unlisted: skillsForPrompt(installed).unlisted };
+    res.json({ enabled: await skillsEnabled(), dir: skillsDir, installed: withUpdates, agents, pending, list });
   } catch (err: any) {
     console.error("[api] GET /skills failed", err);
     res.status(500).json({ error: "internal_error" });
