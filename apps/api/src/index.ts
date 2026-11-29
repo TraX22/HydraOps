@@ -6214,6 +6214,13 @@ api.put("/connections/:server/secrets", connectionsLimiter, async (req, res) => 
     });
     // The key-proxy learns of the connection if this is the first time it has a key.
     await syncConnectionSecrets(config);
+    // The connection is tried again at once with what was just saved, instead of on its next
+    // retry: the worker that runs it reads this on its heartbeat, as for the Reconnect button.
+    if (entry?.switch !== "off") {
+      const again = JSON.stringify({ server, at: Date.now() });
+      await (db as any).insert(systemConfigs).values({ key: "mcp_servers_reconnect", value: again, updatedAt: new Date() })
+        .onConflictDoUpdate({ target: systemConfigs.key, set: { value: again, updatedAt: new Date() } }).run();
+    }
     res.json({ success: true, secrets: connectionSecretsStatus(server, entry, await loadKeyStore()) });
   } catch (err: any) {
     console.error("[api] PUT /connections/:server/secrets failed", err?.message ?? err);
