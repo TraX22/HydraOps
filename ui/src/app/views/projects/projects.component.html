@@ -66,8 +66,8 @@
       <!-- Left: the agent, the project's two files, the tree -->
       <aside class="col-left">
         <div class="agent-card">
-          @if (agentOf(p)?.avatarUrl; as av) { <img class="agent-avatar" [src]="av" alt="" /> }
-          @else { <span class="agent-avatar letter">{{ agentName(p)[0] }}</span> }
+          @if (agentOf(p)?.avatarUrl; as av) { <img class="agent-avatar clickable" [src]="av" alt="" (dblclick)="openAgentProfile(p)" [title]="'chat.editProfile' | translate" /> }
+          @else { <span class="agent-avatar letter" [class.clickable]="!!agentOf(p)" (dblclick)="openAgentProfile(p)" [title]="agentOf(p) ? ('chat.editProfile' | translate) : ''">{{ agentName(p)[0] }}</span> }
           <div class="agent-info">
             <span class="agent-name">{{ agentName(p) }}</span>
             <span class="agent-sub" [class.bad]="p.agentMissing">{{ (p.agentMissing ? 'projects.agentMissing' : 'projects.agentWorks') | translate }}</span>
@@ -140,7 +140,7 @@
             <button class="btn-secondary" (click)="openFile('instructions')">{{ 'projects.instructions.review' | translate }}</button>
           </div>
         }
-        <div class="chat-host"><app-chat [embedded]="true" /></div>
+        <div class="chat-host"><app-chat [embedded]="true" [projectId]="p.id" /></div>
       </section>
 
       <!-- Right: what the agent changed; or the settings, or one of the project's two files -->

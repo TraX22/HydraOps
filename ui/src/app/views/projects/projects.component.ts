@@ -1,5 +1,6 @@
 import { Component, OnDestroy, OnInit, computed, inject, signal, viewChildren } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router } from '@angular/router';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { Subscription, catchError, EMPTY, interval, switchMap } from 'rxjs';
 import { ApiService, Project, ProjectAcceptResult, ProjectChange, ProjectDetail } from '../../services/api.service';
@@ -42,6 +43,8 @@ const ACTIVE_KEY = 'hydra_project_active';
 })
 export class ProjectsComponent implements OnInit, OnDestroy {
   private api = inject(ApiService);
+  private router = inject(Router);
+  private route = inject(ActivatedRoute);
   private chat = inject(ChatService);
   private translate = inject(TranslateService);
   agents = inject(AgentsService);
@@ -50,7 +53,8 @@ export class ProjectsComponent implements OnInit, OnDestroy {
   loaded = signal(false);
   /** The installed Git's version; null when Git is not installed. */
   git = signal<string | null>(null);
-  activeId = signal<string | null>(this.stored());
+  // The project the address names (the way back from an agent's profile) wins over the last one open.
+  activeId = signal<string | null>(this.route.snapshot.queryParamMap.get('open') || this.stored());
   active = computed(() => this.projects().find(p => p.id === this.activeId()) ?? null);
   detail = signal<ProjectDetail | null>(null);
 
@@ -111,6 +115,8 @@ export class ProjectsComponent implements OnInit, OnDestroy {
   private changesKey = '';
 
   ngOnInit(): void {
+    // The address said which project to open; it has done its part, and a reload should not insist on it.
+    if (this.route.snapshot.queryParamMap.has('open')) this.router.navigate([], { relativeTo: this.route, queryParams: {}, replaceUrl: true });
     const tab = this.chat.activeTab();
     this.previousTab = tab.startsWith('project:') ? 'main' : tab;
     this.load(true);
@@ -148,6 +154,11 @@ export class ProjectsComponent implements OnInit, OnDestroy {
 
   agentOf(p: Project | null) {
     return p ? this.agents.agents().find(a => a.id === p.agentId) ?? null : null;
+  }
+  /** Double click on the agent's avatar: its profile, which keeps the way back to this project. */
+  openAgentProfile(p: Project): void {
+    if (!this.agentOf(p)) return;
+    this.router.navigate(['/agents'], { queryParams: { select: p.agentId, project: p.id } });
   }
   agentName(p: Project | null): string {
     return this.agentOf(p)?.name ?? p?.agentId ?? '';

@@ -388,3 +388,7 @@ a.link-mismatch::after { content: ' ⚠'; }
 .card-fold:hover { background: var(--bg-hover); color: var(--text-primary); }
 .card-fold svg { width: 16px; height: 16px; transition: transform .15s; }
 .card-fold[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+/* An agent's avatar that opens its profile on a double click (Projects; the chat has its own). */
+.agent-avatar.clickable { cursor: pointer; transition: box-shadow 0.15s ease; user-select: none; }
+.agent-avatar.clickable:hover { box-shadow: 0 0 0 2px var(--accent); }
