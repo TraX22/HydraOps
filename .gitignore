@@ -35,8 +35,10 @@ restore.state.json
 /agents/*
 !/agents/.gitkeep
 
-# my_addons/ SÍ se publica: son los add-ons de ejemplo que la app siembra en el
-# primer arranque. Si alguna vez guardas ahí algo privado, exclúyelo aquí.
+# The user's own add-ons. The examples live in examples/my_addons/: nothing the
+# repository ships is kept in a folder of data, so a file of the user's there never
+# reads as a change to the application.
+/my_addons/
 
 # ─── Dependencias y artefactos de construcción ────────────────────────────────
 node_modules/

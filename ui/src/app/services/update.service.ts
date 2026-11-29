@@ -19,7 +19,7 @@ export type UpdateState =
   | { kind: 'ready'; current: string | null; latest: string }
   | { kind: 'updating'; current: string | null; latest: string; step: number; steps: number; stepKey: string; log?: string }
   | { kind: 'done'; current: string | null; latest: string }
-  | { kind: 'error'; current: string | null; latest?: string; message: string; log?: string };
+  | { kind: 'error'; current: string | null; latest?: string; message: string; log?: string; files?: string[]; more?: number };
 
 /** What the Electron preload exposes (see apps/desktop/src/preload.js). */
 interface DesktopUpdaterState {
@@ -100,7 +100,11 @@ export class UpdateService {
     this.api.selfUpdate().subscribe({
       next: () => this.beginPolling(latest),
       // The API answers with a code (dirty, not_git, no_release…) the sidebar translates.
-      error: (e) => this.state.set({ kind: 'error', current: this.current(), latest, message: String(e?.error?.error || e?.error?.message || e?.message || 'update_failed') }),
+      error: (e) => {
+        // `dirty` names the application's files that were changed, so the user knows which.
+        const files = Array.isArray(e?.error?.files) ? (e.error.files as unknown[]).map(String) : [];
+        this.state.set({ kind: 'error', current: this.current(), latest, message: String(e?.error?.error || e?.error?.message || e?.message || 'update_failed'), ...(files.length ? { files, more: Number(e?.error?.more) || 0 } : {}) });
+      },
     });
   }
 

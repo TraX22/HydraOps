@@ -1540,6 +1540,7 @@
     "done": "Aggiornato. Ricaricamento…",
     "failed": "Impossibile aggiornare",
     "viewLog": "Vedi il registro",
+    "moreFiles": "e altri {{n}}",
     "retry": "Riprova",
     "errors": {
       "timeout": "Sta impiegando troppo. Guarda il registro in Sistema.",
@@ -1547,7 +1548,7 @@
       "check_failed": "Impossibile controllare se c'è una nuova versione (offline?).",
       "not_git": "Questa installazione non è un clone git; su Windows l'app installata si aggiorna da sola.",
       "no_git": "git non è stato trovato su questa macchina.",
-      "dirty": "Ci sono modifiche locali non salvate nel repository. Salvale o scartale prima di aggiornare.",
+      "dirty": "In questa installazione sono stati modificati file dell'applicazione. Salva o scarta quelle modifiche prima di aggiornare:",
       "no_release": "GitHub non ha detto qual è l'ultima versione (senza connessione?).",
       "up_to_date": "Hai già l'ultima versione.",
       "backup_failed": "Non è stato possibile fare la copia della tua installazione, quindi non è stato aggiornato nulla.",

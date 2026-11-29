@@ -31,7 +31,7 @@ All of them go through a **security guard** that blocks credential paths, catast
 
 ## Your add-ons (`my_addons/`)
 
-You can write your own tools: each is a folder inside `my_addons/` (in the data folder) with a small module exporting the tool. They are **hot-loaded** — nothing to restart — and appear in the Add-ons view as "Custom".
+You can write your own tools: each is a folder inside `my_addons/` (in the data folder) with a small module exporting the tool. They are loaded when HydraOps starts, so restart it after adding or editing one, and they appear in the Add-ons view as "Custom". The folder is yours: nothing the application ships lives in it, and in an installation from source Git ignores it. A commented example to copy is in [`examples/my_addons`](https://github.com/TraX22/HydraOps/tree/main/examples/my_addons).
 
 Careful: your add-ons are your code and run unrestricted. Treat them as such.
 
