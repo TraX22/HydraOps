@@ -76,3 +76,12 @@
   background: var(--bg-hover); color: var(--text-secondary);
   border: 1px solid var(--border-color); border-radius: var(--radius-sm);
 }
+/* An add-on of the user's that did not load: the reason, and what the runtime said. */
+.addon-card.problem { border-color: var(--status-error, #dc2626); }
+.addon-badge.not-loaded { background: var(--status-error, #dc2626); color: white; border-color: var(--status-error, #dc2626); }
+.addon-problem-detail {
+  margin: 6px 0 4px; padding: 8px 10px; font-size: 12px; line-height: 1.45;
+  font-family: var(--font-mono, monospace); white-space: pre-wrap; overflow-wrap: anywhere;
+  background: var(--bg-hover); color: var(--text-primary); border-radius: var(--radius-sm);
+}
+.addon-problem-hint { display: block; margin-top: 4px; opacity: .8; }

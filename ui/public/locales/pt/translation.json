@@ -1449,6 +1449,15 @@
     "noAddons": "Nenhum add-on configurado ainda",
     "nativeTitle": "Add-ons nativos",
     "custom": "Personalizado",
+    "notLoaded": "Não carregado",
+    "problemHint": "Corrija e reinicie o HydraOps: os add-ons são carregados na inicialização.",
+    "problems": {
+      "no_entry": "A pasta não tem index.ts nem index.js.",
+      "load_error": "O add-on falhou ao carregar:",
+      "no_tools": "Carregou, mas não exporta nenhuma ferramenta. Uma ferramenta é um objeto exportado com name, description, schema e execute.",
+      "incomplete_tool": "A ferramenta {{tool}} não foi carregada: falta {{detail}}.",
+      "name_taken": "A ferramenta {{tool}} não foi carregada: já existe outra com esse nome. Dê um nome diferente."
+    },
     "mcpTitle": "Servidores MCP",
     "connected": "conectados",
     "editJson": "Editar JSON",

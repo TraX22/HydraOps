@@ -311,6 +311,14 @@ export interface NativeAddon {
   keyConfigured?: boolean;
 }
 
+/** A folder of my_addons that did not load, or a tool of it that did not, and why. */
+export interface AddonProblem {
+  folder: string;
+  kind: 'no_entry' | 'load_error' | 'no_tools' | 'incomplete_tool' | 'name_taken';
+  tool?: string;
+  detail?: string;
+}
+
 // ── X (Herramientas → X): the user's X accounts, connected to their own X app ──
 export interface XAccount {
   /** X's numeric user id. */
@@ -1218,8 +1226,8 @@ export class ApiService {
   }
 
   // ── Native addons ──
-  getNativeAddons(): Observable<{ addons: NativeAddon[] }> {
-    return this.http.get<{ addons: NativeAddon[] }>(`${this.base}/system/addons`);
+  getNativeAddons(): Observable<{ addons: NativeAddon[]; problems?: AddonProblem[] }> {
+    return this.http.get<{ addons: NativeAddon[]; problems?: AddonProblem[] }>(`${this.base}/system/addons`);
   }
 
   saveNativeAddons(state: Record<string, boolean>): Observable<void> {

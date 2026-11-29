@@ -31,6 +31,7 @@ import { skillsTools } from './native/skills/index.js';
 export * from './types.js';
 export { rememberTool };
 export { ToolRegistry };
+export type { AddonProblem } from './loader.js';
 export { guardTool, checkToolArgs, redactSecrets, assertPublicUrl } from './guard.js';
 export type { McpServerState, McpServerStatus } from './mcp.js';
 export { filterMcpConfigForTools, mcpServerEnv, mcpServerDirs, taskFilesContext } from './mcp.js';
@@ -81,7 +82,7 @@ export async function createRegistry(): Promise<ToolRegistry> {
   // drop an add-on into.
   const dir = process.env.MY_ADDONS_DIR ?? myAddonsDir;
   await mkdir(dir, { recursive: true }).catch(() => {});
-  await loadDirectoryAddons(dir, 'my_addons', registry);
+  registry.addonProblems = await loadDirectoryAddons(dir, 'my_addons', registry);
 
   return registry;
 }

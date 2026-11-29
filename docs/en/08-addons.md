@@ -33,6 +33,8 @@ All of them go through a **security guard** that blocks credential paths, catast
 
 You can write your own tools: each is a folder inside `my_addons/` (in the data folder) with a small module exporting the tool. They are loaded when HydraOps starts, so restart it after adding or editing one, and they appear in the Add-ons view as "Custom". The folder is yours: nothing the application ships lives in it, and in an installation from source Git ignores it. A commented example to copy is in [`examples/my_addons`](https://github.com/TraX22/HydraOps/tree/main/examples/my_addons).
 
+An add-on that does not load is not simply missing: the Add-ons view shows a card for its folder, marked **Not loaded**, with the reason. That is what the runtime said for a syntax error or a package it could not find (with the file and line), a folder without `index.ts` or `index.js`, a module that exports no tool, or a tool that lacks its `name`, `description`, `schema` or `execute`. A tool cannot take the name of one that already exists, native or of another add-on: it is not loaded and the card says so, so an add-on never quietly replaces a tool an agent was granted.
+
 Careful: your add-ons are your code and run unrestricted. Treat them as such.
 
 Tell HydraOps what your tool does by adding a `risk` field to the exported object: `{ readsExternal: true }` if it returns text written by third parties (a page, a feed, an inbox), `{ sensitive: true }` if it acts or sends something out, or both. A tool that declares nothing is treated as both — the safe assumption. See [Security](./13-security.md).

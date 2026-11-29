@@ -33,6 +33,8 @@ Todos pasan por un **guard de seguridad** que bloquea rutas de credenciales, com
 
 Puedes escribir herramientas propias: cada una es una carpeta dentro de `my_addons/` (en la carpeta de datos) con un pequeño módulo que exporta la herramienta. Se cargan cuando HydraOps arranca, así que reinícialo después de añadir o editar uno, y aparecen en la vista Add-ons como "Personalizado". La carpeta es tuya: nada de lo que trae la aplicación vive en ella, y en una instalación desde el código Git la ignora. Hay un ejemplo comentado para copiar en [`examples/my_addons`](https://github.com/TraX22/HydraOps/tree/main/examples/my_addons).
 
+Un add-on que no carga no desaparece sin más: la vista Add-ons muestra una tarjeta para su carpeta, marcada **No cargado**, con el motivo. Es lo que dijo el entorno ante un error de sintaxis o un paquete que no encontró (con el archivo y la línea), una carpeta sin `index.ts` ni `index.js`, un módulo que no exporta ninguna herramienta, o una herramienta a la que le falta `name`, `description`, `schema` o `execute`. Una herramienta no puede llevar el nombre de otra que ya existe, nativa o de otro add-on: no se carga y la tarjeta lo dice, así un add-on nunca reemplaza en silencio una herramienta que le diste a un agente.
+
 Ojo: tus add-ons son código tuyo y se ejecutan sin restricción. Trátalos como tal.
 
 Decile a HydraOps qué hace tu herramienta agregando un campo `risk` al objeto exportado: `{ readsExternal: true }` si devuelve texto escrito por terceros (una página, un feed, una bandeja de entrada), `{ sensitive: true }` si actúa o manda algo hacia afuera, o ambos. Una herramienta que no declara nada se trata como las dos cosas — la suposición segura. Ver [Seguridad](./13-security.md).
