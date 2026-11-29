@@ -61,6 +61,8 @@ No escribas una clave en ese cuadro. Escribe su **nombre**, como `{{secret:NOMBR
 
 - La entrada guarda solo el nombre, así que la clave no está en la base de datos, ni en las copias de seguridad, ni en el cuadro **Editar JSON**.
 - Los agentes y los workers nunca la tienen. Un worker llega a esa conexión a través del key-proxy, que añade la clave al salir, hacia la dirección que da la entrada y hacia ninguna otra; una redirección se devuelve, no se sigue.
+- Una clave pertenece a una conexión en una dirección. Si le cambias el nombre a la conexión o la apuntas a otro servidor, queda sin clave hasta que la escribas de nuevo: una clave nunca se envía a un lugar para el que no la escribiste.
+- La dirección tiene que ser `https`. El `http` sin cifrar se acepta solo para esta computadora o tu red local (un Home Assistant en casa); por internet la clave viajaría a la vista, así que no se guarda ninguna y la tarjeta lo dice.
 - La tarjeta dice si la clave está puesta y tiene un botón para quitarla. Al quitar la conexión se quita su clave.
 - Una conexión del catálogo que necesita clave la declara igual, con un enlace a dónde se consigue. Una clave sin la cual el servicio igual responde aparece como opcional, y sin ella el pedido sale sin clave.
 

@@ -14,9 +14,17 @@
  * `{{secret:…}}` in it is refused, with the reason, instead of being started with the
  * placeholder as its key.
  *
+ * Two rules keep a key from going where it was not meant to:
+ *  - A key belongs to one connection at one address. Its name in the key store is made from
+ *    the connection's exact name and the origin of its address, so a connection whose name
+ *    only looks like another's, or whose address was changed to another host, has no key.
+ *  - A key does not travel in the clear over the internet. The address must be https, or
+ *    plain http to this computer or the local network (a Home Assistant at home).
+ *
  * Shared by the API (which writes the registry the key-proxy reads), the workers and the
  * key-proxy, so the three agree on the names.
  */
+import { createHash } from "node:crypto";
 
 /** A secret's name, as an environment variable is written. */
 export const SECRET_NAME_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
@@ -70,13 +78,55 @@ export function isConnectionHeaderValue(value: unknown): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= HEADER_VALUE_MAX && !/[\u0000-\u001f\u007f]/.test(value);
 }
 
-/** The name a connection's secret is saved under in the key store. */
-export function connectionKeyName(server: string, secret: string): string {
-  const s = String(server).trim().toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "CONNECTION";
-  return `MCP__${s}__${secret}`;
+/** The origin of an address (scheme, host and port), or "" for what is not one. */
+function originOf(url: unknown): string {
+  try { return new URL(String(url)).origin.toLowerCase(); } catch { return ""; }
+}
+
+/**
+ * The name a connection's secret is saved under in the key store. The readable part is only
+ * for whoever looks at the store; what tells two connections apart is the hash of the exact
+ * name and of the address's origin. "My Server" and "my-server" get different names, and so
+ * does one connection before and after its address moves to another host.
+ */
+export function connectionKeyName(server: string, url: unknown, secret: string): string {
+  const slug = String(server).trim().toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 24) || "CONNECTION";
+  const id = createHash("sha256").update(`${String(server)}\n${originOf(url)}`).digest("hex").slice(0, 16).toUpperCase();
+  return `MCP__${slug}_${id}__${secret}`;
 }
 /** Whether a name in the key store is a connection's secret. */
-export const isConnectionKeyName = (name: string): boolean => /^MCP__[A-Z0-9_]+__[A-Z][A-Z0-9_]{0,63}$/.test(name);
+export const isConnectionKeyName = (name: string): boolean => /^MCP__[A-Z0-9_]+_[0-9A-F]{16}__[A-Z][A-Z0-9_]{0,63}$/.test(name);
+
+/** A host on this computer or the local network: where plain http does not cross the internet. */
+function isLocalNetworkHost(hostname: string): boolean {
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".lan") || h.endsWith(".home.arpa")) return true;
+  // A single-label name (no dot) is a machine of the local network.
+  if (/^[a-z0-9-]+$/.test(h)) return true;
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
+  }
+  return h === "::1" || /^f[cd][0-9a-f]{2}:/.test(h) || /^fe[89ab][0-9a-f]:/.test(h);
+}
+
+/**
+ * Why an address cannot be given a key, or null when it can: "not_http" for another kind of
+ * address, "cleartext" for plain http to a host on the internet.
+ */
+export function secretUrlProblem(url: unknown): "not_http" | "cleartext" | null {
+  let u: URL;
+  try { u = new URL(String(url)); } catch { return "not_http"; }
+  if (u.protocol === "https:") return null;
+  if (u.protocol !== "http:") return "not_http";
+  return isLocalNetworkHost(u.hostname) ? null : "cleartext";
+}
+
+/** An entry that names a key and whose address may not carry one. */
+export function insecureSecretUrl(entry: unknown): "not_http" | "cleartext" | null {
+  return isSecretRemote(entry) ? secretUrlProblem((entry as any).url) : null;
+}
 
 /** The headers of an entry that name a secret (the others stay with the worker). */
 function secretHeadersOf(entry: unknown): Record<string, string> {
@@ -125,9 +175,9 @@ export function connectionRegistry(mcpConfig: unknown): ConnectionRegistry {
   const out: ConnectionRegistry = {};
   for (const [name, entry] of Object.entries(servers)) {
     if (!isSecretRemote(entry)) continue;
-    let url: URL;
-    try { url = new URL(String((entry as any).url)); } catch { continue; }
-    if (url.protocol !== "https:" && url.protocol !== "http:") continue;
+    // A key is never sent in the clear over the internet: such an entry is not registered at all.
+    if (secretUrlProblem((entry as any).url)) continue;
+    const url = new URL(String((entry as any).url));
     out[name] = { url: url.href, headers: secretHeadersOf(entry), optional: connectionSecretsOf(entry).filter((s) => s.optional).map((s) => s.name) };
   }
   return out;
@@ -139,9 +189,8 @@ export function parseConnectionRegistry(raw: unknown): ConnectionRegistry {
   if (!isMap(raw)) return out;
   for (const [name, v] of Object.entries(raw)) {
     if (!isMap(v) || typeof v.url !== "string" || !isMap(v.headers)) continue;
-    let url: URL;
-    try { url = new URL(v.url); } catch { continue; }
-    if (url.protocol !== "https:" && url.protocol !== "http:") continue;
+    if (secretUrlProblem(v.url)) continue;
+    const url = new URL(v.url);
     const headers: Record<string, string> = {};
     for (const [h, value] of Object.entries(v.headers)) if (isConnectionHeaderName(h) && isConnectionHeaderValue(value)) headers[h] = value;
     out[name] = { url: url.href, headers, optional: Array.isArray(v.optional) ? v.optional.filter((x): x is string => typeof x === "string" && SECRET_NAME_RE.test(x)) : [] };
@@ -160,7 +209,7 @@ export function resolveConnectionHeaders(server: string, connection: RegisteredC
     let lacking: string | null = null;
     let required: string | null = null;
     const value = template.replace(SECRET_REF_RE, (_m, secret: string) => {
-      const stored = String(keys[connectionKeyName(server, secret)] ?? "").trim();
+      const stored = String(keys[connectionKeyName(server, connection.url, secret)] ?? "").trim();
       if (stored) return stored;
       lacking = secret;
       if (!connection.optional.includes(secret)) required = secret;
@@ -180,7 +229,7 @@ export function resolveConnectionHeaders(server: string, connection: RegisteredC
  * that carry none. Null for a connection without a key, which is reached as it always was.
  */
 export function proxiedConnection(server: string, entry: unknown, proxyBase: string | undefined): { url: string; headers: Record<string, string> } | null {
-  if (!isSecretRemote(entry)) return null;
+  if (!isSecretRemote(entry) || secretUrlProblem((entry as any).url)) return null;
   const base = String(proxyBase ?? "").trim().replace(/\/$/, "");
   if (!base) return null;
   const withKey = secretHeadersOf(entry);

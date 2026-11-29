@@ -117,7 +117,7 @@
             <span class="state-dot" [style.background]="stateColor(server.state)"></span>
             <div class="addon-info">
               <span class="addon-name">{{ server.name }}
-                @for (sec of server.secrets ?? []; track sec.name) {
+                @for (sec of (server.insecureSecret ? [] : server.secrets ?? []); track sec.name) {
                   <span class="addon-badge" [class.key-ok]="sec.configured">{{ (sec.configured ? 'addons.keyConfigured' : sec.optional ? 'addons.keyOptional' : 'addons.keyMissing') | translate }}</span>
                 }
               </span>
@@ -133,6 +133,9 @@
               @if (server.error) {
                 <span class="addon-error">{{ server.error }}</span>
               }
+              @if (server.insecureSecret) {
+                <span class="addon-error">{{ 'addons.insecureSecret' | translate }}</span>
+              }
               @if (server.localSecrets?.length) {
                 <span class="addon-error">{{ 'addons.localSecret' | translate:{ name: server.localSecrets![0] } }}</span>
               }
@@ -141,7 +144,7 @@
               {{ server.switch === 'on' ? 'ON' : 'OFF' }}
             </button>
            </div>
-            @for (sec of server.secrets ?? []; track sec.name) {
+            @for (sec of (server.insecureSecret ? [] : server.secrets ?? []); track sec.name) {
               <div class="addon-keyrow">
                 <input
                   type="password"
@@ -167,7 +170,7 @@
                 }
               </div>
             }
-            @if (server.secrets?.length) {
+            @if (server.secrets?.length && !server.insecureSecret) {
               <span class="addon-type key-note">{{ 'addons.connectionKeyNote' | translate }}</span>
             }
           </div>

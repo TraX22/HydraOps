@@ -61,6 +61,8 @@ Do not write a key in that box. Write its **name**, as `{{secret:NAME}}`, where 
 
 - The entry keeps only the name, so the key is not in the database, the backups or the **Edit JSON** box.
 - The agents and the workers never have it. A worker reaches that connection through the key-proxy, which adds the key on the way out, to the address the entry gives and to no other; a redirect is handed back, not followed.
+- A key belongs to one connection at one address. Rename the connection or point it at another host and it has no key until you type it again: a key is never sent somewhere it was not typed for.
+- The address must be `https`. Plain `http` is accepted only for this computer or your local network (a Home Assistant at home); over the internet the key would travel in the clear, so none is kept and the card says so.
 - The card says whether the key is set and has a button to remove it. Removing the connection removes its key.
 - A connection from the catalog that needs a key declares it the same way, with a link to where you get it. A key the service works without is marked as optional, and without it the request goes out with no key.
 

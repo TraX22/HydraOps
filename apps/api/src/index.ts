@@ -25,7 +25,7 @@ import {
   keyStoreFile,
   keyStoreDir,
   readLocalLlmEnv, scenesDir, skillsDir, resultsDir, readStore, writeStore, keystoreStatus,
-  CONNECTIONS_REGISTRY_FILE, SECRET_NAME_RE, connectionKeyName, connectionRegistry, connectionSecretsOf, isConnectionKeyName, localSecretRefs } from "@hydraops/config";
+  CONNECTIONS_REGISTRY_FILE, SECRET_NAME_RE, connectionKeyName, connectionRegistry, connectionSecretsOf, insecureSecretUrl, isConnectionKeyName, localSecretRefs } from "@hydraops/config";
 import { createRequire } from "node:module";
 import { resolveLatestRelease, type LatestFailure } from "./latest-release.js";
 import { changedAppFiles, STATUS_ARGS } from "./update-check.js";
@@ -2270,14 +2270,17 @@ async function syncConnectionSecrets(cfg: { mcpServers?: Record<string, any> } |
       await writeStore(CONNECTIONS_REGISTRY_PATH, registry);
       connectionsRegistryWritten = text;
     }
-    const prefixes = Object.keys(cfg?.mcpServers ?? {}).map((name) => connectionKeyName(name, ""));
+    // The names the stored keys may have now: one per secret of each connection, at its address.
+    // A connection that was removed, renamed or moved to another host leaves none of its keys.
+    const current = new Set<string>();
+    for (const [name, entry] of Object.entries<any>(cfg?.mcpServers ?? {})) for (const sec of connectionSecretsOf(entry)) current.add(connectionKeyName(name, entry?.url, sec.name));
     await oneConfigChangeAtATime(async () => {
       const store = await loadKeyStore();
-      const gone = Object.keys(store).filter((k) => isConnectionKeyName(k) && !prefixes.some((p) => k.startsWith(p)));
+      const gone = Object.keys(store).filter((k) => isConnectionKeyName(k) && !current.has(k));
       if (!gone.length) return;
       for (const k of gone) delete store[k];
       await saveKeyStore(store);
-      console.log(`[api] key store: forgot the key of ${gone.length} connection secret(s) whose connection was removed`);
+      console.log(`[api] key store: forgot ${gone.length} connection key(s) whose connection was removed, renamed or moved to another address`);
     });
   } catch (err: any) {
     console.error("[api] syncing the connections' keys failed:", err?.message ?? err);
@@ -2286,7 +2289,7 @@ async function syncConnectionSecrets(cfg: { mcpServers?: Record<string, any> } |
 
 /** The keys a connection takes and whether each one is stored: names and flags, never a value. */
 function connectionSecretsStatus(name: string, entry: any, store: Record<string, string>) {
-  return connectionSecretsOf(entry).map((s) => ({ ...s, configured: isRealKeyValue(store[connectionKeyName(name, s.name)] || "") }));
+  return connectionSecretsOf(entry).map((s) => ({ ...s, configured: isRealKeyValue(store[connectionKeyName(name, entry?.url, s.name)] || "") }));
 }
 
 api.post("/config", (req, res) => oneConfigChangeAtATime(async () => {
@@ -6203,12 +6206,14 @@ api.put("/connections/:server/secrets", connectionsLimiter, async (req, res) => 
     const entry = config.mcpServers[server];
     // Only a key the connection's own headers name can be stored for it.
     if (!connectionSecretsOf(entry).some((s) => s.name === name)) return res.status(400).json({ error: "unknown_secret" });
+    // A key is not stored for an address that would carry it in the clear over the internet.
+    if (insecureSecretUrl(entry)) return res.status(400).json({ error: "insecure_url" });
     const trimmed = value.trim();
     // A masked value sent back unchanged is not a new key.
     if (trimmed.includes(KEY_MASK_DOTS)) return res.status(400).json({ error: "invalid_value" });
     await oneConfigChangeAtATime(async () => {
       const store = await loadKeyStore();
-      const keyName = connectionKeyName(server, name);
+      const keyName = connectionKeyName(server, entry?.url, name);
       if (trimmed) store[keyName] = trimmed; else delete store[keyName];
       await saveKeyStore(store);
     });
@@ -6493,6 +6498,8 @@ api.get("/system/mcp/status", async (_req, res) => {
         secrets: connectionSecretsStatus(name, cfg, keyStore),
         // A key named in a connection that is a program started here: it cannot be honoured.
         ...(localSecretRefs(cfg).length ? { localSecrets: localSecretRefs(cfg) } : {}),
+        // A key named in a connection whose address would carry it in the clear: it is not kept.
+        ...(insecureSecretUrl(cfg) ? { insecureSecret: insecureSecretUrl(cfg) } : {}),
       };
     });
 

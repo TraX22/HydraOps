@@ -9,7 +9,7 @@ import { classifyMcpTool } from "./provenance.js";
 import path from "node:path";
 import { stat } from "node:fs/promises";
 import { MIN_TOOL_TIMEOUT_SECONDS, MAX_TOOL_TIMEOUT_SECONDS, expandServerArgs, expandServerCwd } from "./presets.js";
-import { isSecretRemote, localSecretRefs, proxiedConnection } from "@hydraops/config";
+import { insecureSecretUrl, isSecretRemote, localSecretRefs, proxiedConnection } from "@hydraops/config";
 
 // --- Server state types ---
 export type McpServerState = 'connecting' | 'connected' | 'failed' | 'timeout' | 'disconnected';
@@ -464,6 +464,7 @@ export class McpClientManager {
             // config.headers (e.g. Authorization) is forwarded on both transports.
             // A connection whose headers name a key ({{secret:NAME}}) is reached through the
             // key-proxy, which holds the key and adds it: this process never has it.
+            if (insecureSecretUrl(config)) throw new Error("this connection has a key and its address is plain http on the internet, where the key would travel in the clear; use an https address");
             const viaProxy = proxiedConnection(serverName, config, process.env.KEY_PROXY_URL);
             if (!viaProxy && isSecretRemote(config)) throw new Error("this connection has a key, and the key-proxy that holds it is not running");
             const target = viaProxy ? viaProxy.url : config.url;
