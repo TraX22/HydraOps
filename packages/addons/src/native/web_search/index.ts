@@ -75,13 +75,14 @@ function acceptLanguage(): string {
  * The request a search makes. DuckDuckGo's HTML endpoint answers its challenge page
  * (HTTP 202) to any request that says neither which content it accepts nor in which
  * language, whoever it claims to be; with those two headers it answers with results. So
- * the request carries both, and names HydraOps as what it is instead of a browser.
+ * the request carries both, and names HydraOps as what it is instead of a browser: the
+ * name alone, since the installed version is nothing a search engine needs to know.
  */
-export function searchRequest(query: string, version = process.env.HYDRA_APP_VERSION?.trim()): { url: string; headers: Record<string, string> } {
+export function searchRequest(query: string): { url: string; headers: Record<string, string> } {
   return {
     url: `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`,
     headers: {
-      "User-Agent": `HydraOps${version && /^[\w.-]{1,30}$/.test(version) ? "/" + version : ""} (+https://hydraops.org)`,
+      "User-Agent": "HydraOps (+https://hydraops.org)",
       "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
       "Accept-Language": acceptLanguage(),
     },
