@@ -9,6 +9,7 @@ import { classifyMcpTool } from "./provenance.js";
 import path from "node:path";
 import { stat } from "node:fs/promises";
 import { MIN_TOOL_TIMEOUT_SECONDS, MAX_TOOL_TIMEOUT_SECONDS, expandServerArgs, expandServerCwd } from "./presets.js";
+import { isSecretRemote, localSecretRefs, proxiedConnection } from "@hydraops/config";
 
 // --- Server state types ---
 export type McpServerState = 'connecting' | 'connected' | 'failed' | 'timeout' | 'disconnected';
@@ -439,6 +440,10 @@ export class McpClientManager {
       try {
         await withTimeout((async () => {
           let client: Client;
+          // A key is kept for a connection reached by a URL only (the key-proxy adds it on the
+          // way out). A program started here would be handed the placeholder as its key.
+          const localRefs = localSecretRefs(config);
+          if (localRefs.length) throw new Error(`this connection names a key ({{secret:${localRefs[0]}}}) but is a program started on this computer; HydraOps keeps keys only for connections reached by a URL`);
           if (config.command) {
             // The entry may name the folder the program starts in (a ComfyUI install, a project),
             // with {{VAR}} placeholders like the arguments; a folder that is not there is said so.
@@ -457,17 +462,32 @@ export class McpClientManager {
           } else if (config.url) {
             // Remote servers: Streamable HTTP first (current spec), SSE as legacy fallback.
             // config.headers (e.g. Authorization) is forwarded on both transports.
-            const httpOpts = config.headers ? { requestInit: { headers: config.headers } } : undefined;
+            // A connection whose headers name a key ({{secret:NAME}}) is reached through the
+            // key-proxy, which holds the key and adds it: this process never has it.
+            const viaProxy = proxiedConnection(serverName, config, process.env.KEY_PROXY_URL);
+            if (!viaProxy && isSecretRemote(config)) throw new Error("this connection has a key, and the key-proxy that holds it is not running");
+            const target = viaProxy ? viaProxy.url : config.url;
+            const sentHeaders = viaProxy ? viaProxy.headers : config.headers;
+            const httpOpts = sentHeaders && Object.keys(sentHeaders).length ? { requestInit: { headers: sentHeaders } } : undefined;
             try {
-              console.log(`[MCP] Connecting to ${serverName} via Streamable HTTP (${config.url})...`);
-              transport = new StreamableHTTPClientTransport(new URL(config.url), httpOpts);
+              console.log(`[MCP] Connecting to ${serverName} via Streamable HTTP (${config.url}${viaProxy ? ", with its key" : ""})...`);
+              transport = new StreamableHTTPClientTransport(new URL(target), httpOpts);
               client = new Client({ name: "hydraops", version: "1.0.0" }, { capabilities: {} });
               await client.connect(transport);
               transportKind = 'http';
             } catch (httpErr: any) {
               killTransport(transport);
+              // The key-proxy refused before anything went out (no key stored for this connection):
+              // that is the answer, in its own words. The older transport would only bury it.
+              const said = viaProxy ? String(httpErr?.message ?? "") : "";
+              const from = said.indexOf('{"error":');
+              if (from >= 0) {
+                let refusal = "";
+                try { refusal = String(JSON.parse(said.slice(from, said.lastIndexOf("}") + 1))?.error ?? ""); } catch { /* not the key-proxy's answer */ }
+                if (/has no key stored|has a key in HydraOps/.test(refusal)) throw new Error(refusal);
+              }
               console.log(`[MCP] ${serverName}: Streamable HTTP failed (${httpErr?.message}) — falling back to SSE...`);
-              transport = new SSEClientTransport(new URL(config.url), httpOpts as any);
+              transport = new SSEClientTransport(new URL(target), httpOpts as any);
               client = new Client({ name: "hydraops", version: "1.0.0" }, { capabilities: {} });
               await client.connect(transport);
               transportKind = 'sse';

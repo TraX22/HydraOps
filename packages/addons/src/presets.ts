@@ -9,6 +9,7 @@
  * nothing of HydraOps is downloaded or run. The program's version is pinned inside the
  * preset, so it changes only when the user updates the preset.
  */
+import { SECRET_NAME_RE, isConnectionHeaderName, isConnectionHeaderValue, secretRefsIn, type ConnectionSecretInfo } from '@hydraops/config';
 import { createHash } from 'node:crypto';
 import { isMcpToolClass, type McpToolClass } from './provenance.js';
 
@@ -27,7 +28,9 @@ export interface ConnectionPreset {
   version: string;
   author: string;
   homepage?: string;
-  server: { command?: string; args?: string[]; cwd?: string; env?: Record<string, string>; url?: string; toolTimeoutSeconds?: number };
+  server: { command?: string; args?: string[]; cwd?: string; env?: Record<string, string>; url?: string; headers?: Record<string, string>; toolTimeoutSeconds?: number };
+  /** The keys a connection reached by a URL takes: each named in a header as `{{secret:NAME}}`, saved in the key store. */
+  secrets?: ConnectionSecretInfo[];
   requires: { launcher: PresetLauncher; notes: string[]; setup: { run?: string; then?: string }[] };
   toolRisk: Record<string, McpToolClass>;
   /** The line an agent's tools.md needs to get every tool of this connection. */
@@ -115,6 +118,38 @@ export function parsePreset(raw: unknown): { preset: ConnectionPreset } | { erro
     }
   }
 
+  // The headers a connection reached by a URL is called with. A key is never written here: a
+  // header names it as {{secret:NAME}}, and every name used must be declared in `secrets`.
+  const secrets: ConnectionSecretInfo[] = [];
+  if (p.secrets !== undefined) {
+    if (!server.url) return { error: 'secrets need a server.url: a key is kept only for a connection reached by a URL' };
+    if (!Array.isArray(p.secrets) || p.secrets.length > 6) return { error: 'secrets must be a short list' };
+    for (const raw of p.secrets) {
+      if (!raw || typeof raw !== 'object' || typeof raw.name !== 'string' || !SECRET_NAME_RE.test(raw.name)) return { error: 'a secret has no valid name' };
+      if (secrets.some((x) => x.name === raw.name)) return { error: `secret ${raw.name} is declared twice` };
+      const label = str(raw.label, 80);
+      const helpUrl = str(raw.helpUrl, 300);
+      if (helpUrl && !helpUrl.startsWith('https://')) return { error: `secrets.${raw.name}.helpUrl must be https` };
+      secrets.push({ name: raw.name, ...(label ? { label } : {}), ...(helpUrl ? { helpUrl } : {}), ...(raw.optional === true ? { optional: true } : {}) });
+    }
+  }
+  if (srv.headers !== undefined) {
+    if (!server.url) return { error: 'server.headers need a server.url' };
+    if (!srv.headers || typeof srv.headers !== 'object' || Array.isArray(srv.headers)) return { error: 'server.headers must be a map' };
+    const headers: Record<string, string> = {};
+    for (const [k, v] of Object.entries(srv.headers).slice(0, 12)) {
+      if (!isConnectionHeaderName(k) || !isConnectionHeaderValue(v)) return { error: `server.headers.${k} is not valid` };
+      for (const ref of secretRefsIn(v)) if (!secrets.some((x) => x.name === ref)) return { error: `server.headers.${k} uses {{secret:${ref}}}, which secrets does not declare` };
+      // What authenticates is a key, and a key is never part of a catalog entry.
+      if (/^(authorization|proxy-authorization|cookie)$/i.test(k) && !secretRefsIn(v).length) return { error: `server.headers.${k} must take its value from a secret` };
+      headers[k] = v;
+    }
+    if (Object.keys(headers).length) server.headers = headers;
+  }
+  for (const sec of secrets) {
+    if (!Object.values(server.headers ?? {}).some((v) => secretRefsIn(v).includes(sec.name))) return { error: `secret ${sec.name} is declared and no header uses it` };
+  }
+
   // How long one tool call of this server may take (see toolCallTimeoutMs in mcp.ts). Only a
   // server whose tools wait on long work (a render, a generation) needs more than the default.
   if (srv.toolTimeoutSeconds !== undefined) {
@@ -149,6 +184,7 @@ export function parsePreset(raw: unknown): { preset: ConnectionPreset } | { erro
       author: str(p.author, 80),
       ...(homepage.startsWith('https://') ? { homepage } : {}),
       server,
+      ...(secrets.length ? { secrets } : {}),
       requires: { launcher, notes: strList(req.notes, 6, 300), setup },
       toolRisk,
       // Always derived: the gate matches an agent's line against the server's name.
@@ -209,7 +245,9 @@ export function presetEntryHash(entry: any): string {
   const risk = entry?.toolRisk && typeof entry.toolRisk === 'object' ? entry.toolRisk : {};
   const sorted = Object.keys(risk).sort().map((k) => [k, risk[k]]);
   // The working folder joins the hash only when there is one, so entries installed before it existed keep their hash.
-  return createHash('sha256').update(JSON.stringify([entry?.command ?? null, entry?.args ?? null, entry?.url ?? null, sorted, ...(entry?.cwd ? [entry.cwd] : [])])).digest('hex');
+  // The headers join it the same way: an entry without them keeps the hash it had.
+  const headers = entry?.headers && typeof entry.headers === 'object' && Object.keys(entry.headers).length ? [Object.keys(entry.headers).sort().map((k) => [k, entry.headers[k]])] : [];
+  return createHash('sha256').update(JSON.stringify([entry?.command ?? null, entry?.args ?? null, entry?.url ?? null, sorted, ...(entry?.cwd ? [entry.cwd] : []), ...headers])).digest('hex');
 }
 
 /**
@@ -223,6 +261,9 @@ export function presetServerEntry(preset: ConnectionPreset, previous?: any): Rec
   for (const k of Object.keys(env)) if (typeof prevEnv[k] === 'string' && prevEnv[k]) env[k] = prevEnv[k];
   const entry: Record<string, unknown> = {
     ...(preset.server.command ? { command: preset.server.command, args: [...(preset.server.args ?? [])], ...(preset.server.cwd ? { cwd: preset.server.cwd } : {}) } : { url: preset.server.url }),
+    // The headers carry the names of the keys, never the keys: those are saved in the key store.
+    ...(preset.server.headers ? { headers: { ...preset.server.headers } } : {}),
+    ...(preset.secrets?.length ? { secrets: Object.fromEntries(preset.secrets.map(({ name, ...rest }) => [name, rest])) } : {}),
     ...(Object.keys(env).length ? { env } : {}),
     switch: previous?.switch === 'off' ? 'off' : 'on',
     toolRisk: { ...preset.toolRisk },

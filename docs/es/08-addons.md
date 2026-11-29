@@ -48,12 +48,25 @@ MCP (Model Context Protocol) es el estándar para conectar herramientas de terce
   "mcpServers": {
     "duckduckgo": {
       "url": "https://ejemplo.com/mcp",
-      "headers": { "Authorization": "Bearer …" },
+      "headers": { "Authorization": "Bearer {{secret:API_KEY}}" },
       "switch": "on"
     }
   }
 }
 ```
+
+### La clave de una conexión
+
+No escribas una clave en ese cuadro. Escribe su **nombre**, como `{{secret:NOMBRE}}`, donde va la clave en una cabecera (`NOMBRE` en mayúsculas, como una variable de entorno). La tarjeta de la conexión muestra entonces un campo para ella: lo que escribes ahí se guarda en el almacén cifrado, junto a tus otras claves, y nunca en la entrada de la conexión.
+
+- La entrada guarda solo el nombre, así que la clave no está en la base de datos, ni en las copias de seguridad, ni en el cuadro **Editar JSON**.
+- Los agentes y los workers nunca la tienen. Un worker llega a esa conexión a través del key-proxy, que añade la clave al salir, hacia la dirección que da la entrada y hacia ninguna otra; una redirección se devuelve, no se sigue.
+- La tarjeta dice si la clave está puesta y tiene un botón para quitarla. Al quitar la conexión se quita su clave.
+- Una conexión del catálogo que necesita clave la declara igual, con un enlace a dónde se consigue. Una clave sin la cual el servicio igual responde aparece como opcional, y sin ella el pedido sale sin clave.
+
+Esto vale para las conexiones a las que se llega por una **URL**. A una conexión que es un programa que arranca en tu computadora (`command`) habría que entregarle la clave, cosa que el key-proxy no hace nunca: una entrada así con `{{secret:…}}` no se arranca, y su tarjeta dice por qué. Para esas, la clave va en la entrada como antes (en su `env` o en sus argumentos), con lo que eso implica: queda guardada con la entrada.
+
+Una clave que ya escribiste directamente en una cabecera sigue funcionando. Para mudarla, reemplázala por `{{secret:NOMBRE}}` y escríbela en la tarjeta.
 
 Cada servidor tiene su interruptor, y la vista muestra su estado real según lo reportan los workers: Conectado, Conectando…, Error de conexión, Tiempo agotado, Apagado.
 

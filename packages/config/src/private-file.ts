@@ -58,7 +58,7 @@ export async function restrictToOwner(target: string, kind: "file" | "dir"): Pro
 const DIR_IS_OURS = process.platform === "linux";
 
 /** The files the store is made of; nothing else in the folder is touched. */
-export const PRIVATE_STORE_FILES = new Set(["keys.json", "chatgpt.json", "x.json", "master.key"]);
+export const PRIVATE_STORE_FILES = new Set(["keys.json", "chatgpt.json", "x.json", "connections.json", "master.key"]);
 
 /** The write of each file that is under way or waiting, so the next one of that file goes after it. */
 const turns = new Map<string, Promise<void>>();

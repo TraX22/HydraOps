@@ -85,3 +85,5 @@
   background: var(--bg-hover); color: var(--text-primary); border-radius: var(--radius-sm);
 }
 .addon-problem-hint { display: block; margin-top: 4px; opacity: .8; }
+/* A connection's key: where it is kept, under its field. */
+.key-note { display: block; margin-top: 8px; opacity: .8; }

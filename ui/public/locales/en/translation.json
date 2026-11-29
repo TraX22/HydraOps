@@ -1480,6 +1480,10 @@
     },
     "keyConfigured": "Key set",
     "keyMissing": "No key",
+    "keyOptional": "Key optional",
+    "removeKey": "Remove",
+    "connectionKeyNote": "The key is saved in the encrypted key store, not in this connection's entry: the agents and the Edit JSON box never see it.",
+    "localSecret": "This connection names a key ({{name}}) but is a program started on this computer. HydraOps keeps keys only for connections reached by a URL: write the value in its entry instead.",
     "saveKey": "Save key",
     "getKey": "Get a key"
   },
