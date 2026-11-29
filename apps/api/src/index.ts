@@ -2238,7 +2238,19 @@ async function syncConfigToDb() {
 // Perform sync on startup, then pull real keys out of DB/.env into the key store
 syncConfigToDb().then(() => migrateKeysToStore());
 
-api.post("/config", async (req, res) => {
+/**
+ * One change of the configuration at a time. A save reads the key store and the .env, changes
+ * them and writes them back: two at once (two keys saved from two cards, a script that sets
+ * several) would each write over what the other had just saved, and one key would be gone.
+ */
+let configTurn: Promise<unknown> = Promise.resolve();
+function oneConfigChangeAtATime<T>(change: () => Promise<T>): Promise<T> {
+  const run = configTurn.then(change);
+  configTurn = run.catch(() => {});
+  return run;
+}
+
+api.post("/config", (req, res) => oneConfigChangeAtATime(async () => {
   try {
     const updates = req.body;
     const envDocs: Record<string, string> = {};
@@ -2342,7 +2354,7 @@ api.post("/config", async (req, res) => {
     console.error("[api] POST /config failed", err);
     res.status(500).json({ error: "Failed to write config" });
   }
-});
+}));
 
 // --- Task endpoints ---
 
