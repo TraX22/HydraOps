@@ -97,6 +97,9 @@ export class SkillsCardComponent implements OnInit {
 
   private catalogVersion = computed(() => new Map(this.catalog().map(s => [s.name, s.version])));
 
+  /** The installed skills the agents' list leaves out (it holds a fixed number, in name order). */
+  unlisted = computed(() => new Set(this.state()?.list?.unlisted ?? []));
+
   ngOnInit(): void {
     this.reload();
     this.loadCatalog(false);

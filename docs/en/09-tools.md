@@ -66,6 +66,8 @@ A **skill** is a written procedure for one kind of work: how to do in-depth rese
 
 Skills are **global**: installed once and used by every agent allowed to. An agent does not load the full text on every task: it sees only the name and description of each installed skill and opens the right one when a request matches. That keeps the prompt short, which local models notice.
 
+That list holds **120 skills**, in alphabetical order. With more installed, the ones past it are left out: the Skills card says how many on its head, marks each one in its row, and an agent opens one of those only when you name it in your request. Uninstall the ones you do not use to make room.
+
 ### Per-agent permissions
 
 Granted in each agent's **Agents → Tools**, like Telegram or web search:

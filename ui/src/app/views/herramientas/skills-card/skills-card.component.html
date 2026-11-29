@@ -4,7 +4,7 @@
       <div class="tool-title">
         <app-icon name="skill" class="tool-icon" />
         <div class="tool-title-text">
-          <span class="addon-name">{{ 'herramientas.skills.name' | translate }}</span>
+          <span class="addon-name">{{ 'herramientas.skills.name' | translate }}@if (unlisted().size) { <span class="chip warn head-chip" [title]="'herramientas.skills.listCap' | translate:{ n: unlisted().size, limit: s.list?.limit }">{{ 'herramientas.skills.listCapShort' | translate:{ n: unlisted().size } }}</span> }</span>
           <span class="addon-type">{{ 'herramientas.skills.description' | translate }}</span>
         </div>
       </div>
@@ -161,6 +161,9 @@
       <h3>{{ 'herramientas.skills.installedTitle' | translate }} <span class="count">{{ s.installed.length }}</span></h3>
       @if (s.pending.length) { <span class="pending-count">{{ 'herramientas.skills.pendingCount' | translate:{ n: s.pending.length } }}</span> }
     </div>
+    @if (unlisted().size) {
+      <p class="notice warn list-cap"><app-icon name="alert" /> {{ 'herramientas.skills.listCap' | translate:{ n: unlisted().size, limit: s.list?.limit } }}</p>
+    }
     <div class="tscroll">
       <table>
         <thead><tr><th>{{ 'herramientas.skills.colSkill' | translate }}</th><th>{{ 'herramientas.skills.colAuthor' | translate }}</th><th>{{ 'herramientas.skills.colVersion' | translate }}</th><th></th></tr></thead>
@@ -192,6 +195,7 @@
                   @if (newerVersion(k); as v) { <span class="chip ok">{{ 'herramientas.skills.newVersion' | translate:{ v } }}</span> }
                   @if (k.updateAvailable) { <span class="chip ok">{{ 'herramientas.skills.github.updateAvailable' | translate }}</span> }
                   @if (k.hasScripts) { <span class="chip warn">{{ 'herramientas.skills.hasScripts' | translate }}</span> }
+                  @if (unlisted().has(k.name)) { <span class="chip warn" [title]="'herramientas.skills.notListedHint' | translate">{{ 'herramientas.skills.notListed' | translate }}</span> }
                   @if (k.invalid) { <span class="chip bad">{{ 'herramientas.skills.invalid' | translate }}: {{ k.invalid }}</span> }
                 </div>
               </td>

@@ -650,6 +650,8 @@ export interface SkillsState {
   installed: InstalledSkill[];
   agents: { id: string; name: string; canUse: boolean; canCreate: boolean }[];
   pending: (HeldAction & { findings?: SkillFinding[] })[];
+  /** The agents' list of skills holds `limit` of them, in name order: the installed ones it leaves out. */
+  list?: { limit: number; unlisted: string[] };
 }
 
 export interface SkillFinding {

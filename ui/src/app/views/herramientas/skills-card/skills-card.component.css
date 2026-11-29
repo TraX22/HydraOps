@@ -142,3 +142,7 @@ tr.muted .name, tr.muted .desc { opacity: .6; }
 .gh-origin .chips { margin-top: 0; }
 .scan.bad { background: rgba(239, 68, 68, .08); border: 1px solid rgba(239, 68, 68, .35); }
 .code-hint { margin: 0; }
+/* More skills installed than the agents' list holds. */
+.notice.warn { border-style: solid; border-color: color-mix(in srgb, #d97706 45%, var(--border-color)); color: var(--text-primary); margin-bottom: 10px; }
+.notice.warn app-icon { width: 14px; height: 14px; display: inline-flex; vertical-align: -2px; color: #d97706; margin-right: 4px; }
+.head-chip { margin-left: 8px; font-weight: 500; vertical-align: 1px; }
