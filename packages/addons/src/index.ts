@@ -1,3 +1,4 @@
+import { mkdir } from 'node:fs/promises';
 import { myAddonsDir } from '@hydraops/config';
 import { ToolRegistry } from './registry.js';
 import { loadDirectoryAddons } from './loader.js';
@@ -76,7 +77,10 @@ export async function createRegistry(): Promise<ToolRegistry> {
   for (const t of browserTools) registry.registerNative({ ...t, source: 'native' });
   for (const t of skillsTools) registry.registerNative({ ...t, source: 'native' });
 
+  // The folder is the user's and no release ships it: it is made here, so it is there to
+  // drop an add-on into.
   const dir = process.env.MY_ADDONS_DIR ?? myAddonsDir;
+  await mkdir(dir, { recursive: true }).catch(() => {});
   await loadDirectoryAddons(dir, 'my_addons', registry);
 
   return registry;

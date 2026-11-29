@@ -47,16 +47,21 @@ It is in plain text in the server's `.env` (`HYDRA_AUTH_TOKEN`). Change it whene
 
 Close HydraOps before installing: the installer cannot overwrite files in use.
 
-## The Update button says there are local changes in the repository
+## The Update button says files of the application were changed
 
-This happens in an installation from source, from 0.1.102 to 0.1.105, once the first project exists: Projects keeps its data in the `projects/` folder inside the clone, and Git took it for changes of yours. From 0.1.106 that folder is ignored. To leave an older version, tell Git to ignore it and press **Update** again:
+This happens in an installation from source. The update puts the new version's files over the clone, so it stops when a file the application ships was changed there, and names the files. Save your change somewhere else or discard it (`git checkout -- <file>`), then press **Update** again.
+
+Files of your own that Git does not track (an add-on in `my_addons/`, a note, a script) do not stop the update from 0.1.111 on. Before that version any of them did, with the notice "there are local changes in the repository". To leave an older version, tell Git to ignore the folder and press **Update** again:
 
 ```bash
 cd ~/HydraOps
-echo "/projects/" >> .git/info/exclude
+echo "/my_addons/*/" >> .git/info/exclude     # your add-ons (0.1.110 and earlier)
+echo "/projects/" >> .git/info/exclude        # your projects (0.1.102 to 0.1.105)
 ```
 
-Your projects are not touched. If the notice stays, `git status` shows which other file changed.
+Nothing of yours is touched. If the notice stays, `git status` shows which other file is in the way.
+
+Updating to 0.1.111 takes the example add-on `get_current_time` out of `my_addons/`: the examples moved to `examples/my_addons/`, so that the folder holds only what is yours. If an agent of yours used it, copy it back: `cp -r examples/my_addons/get_current_time my_addons/` and restart.
 
 ## A post I saved in the calendar asks for approval again when it is time to publish
 

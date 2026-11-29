@@ -140,6 +140,12 @@
             <div class="upd-card bad">
               <div class="upd-title"><app-icon name="alert" /> {{ 'update.failed' | translate }}</div>
               <div class="upd-hint">{{ errorKey(u.message) ? (errorKey(u.message)! | translate) : u.message }}</div>
+              @if (u.files?.length) {
+                <ul class="upd-files">
+                  @for (f of u.files; track f) { <li>{{ f }}</li> }
+                  @if (u.more) { <li class="upd-more">{{ 'update.moreFiles' | translate: { n: u.more } }}</li> }
+                </ul>
+              }
               <div class="upd-actions">
                 @if (u.log) { <a class="upd-link" routerLink="/system">{{ 'update.viewLog' | translate }}</a> }
                 <button type="button" class="upd-link" (click)="updates.retry()">{{ 'update.retry' | translate }}</button>

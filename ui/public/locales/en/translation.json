@@ -1540,6 +1540,7 @@
     "done": "Updated. Reloading…",
     "failed": "Could not update",
     "viewLog": "View the log",
+    "moreFiles": "and {{n}} more",
     "retry": "Retry",
     "errors": {
       "timeout": "It is taking too long. Check the log in System.",
@@ -1547,7 +1548,7 @@
       "check_failed": "Could not check for a new version (offline?).",
       "not_git": "This installation is not a git clone; on Windows the installed app updates itself.",
       "no_git": "git was not found on this machine.",
-      "dirty": "There are unsaved local changes in the repository. Save or discard them before updating.",
+      "dirty": "Files of the application were changed in this installation. Save or discard those changes before updating:",
       "no_release": "GitHub did not say which version is the latest (no connection?).",
       "up_to_date": "You already have the latest version.",
       "backup_failed": "The copy of your installation could not be made, so nothing was updated.",

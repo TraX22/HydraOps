@@ -47,16 +47,21 @@ Está en claro en el `.env` del servidor (`HYDRA_AUTH_TOKEN`). Cámbialo cuando 
 
 Cierra HydraOps antes de instalar: el instalador no puede sobrescribir archivos en uso.
 
-## El botón Actualizar dice que hay cambios locales en el repositorio
+## El botón Actualizar dice que se cambiaron archivos de la aplicación
 
-Pasa en una instalación desde el código fuente, de la 0.1.102 a la 0.1.105, después de crear el primer proyecto: los datos de Proyectos se guardan en la carpeta `projects/` dentro del clon y Git los tomaba por cambios tuyos. Desde la 0.1.106 esa carpeta se ignora. Para salir de una versión anterior, decile a Git que la ignore y volvé a tocar **Actualizar**:
+Pasa en una instalación desde el código fuente. La actualización pone los archivos de la versión nueva sobre el clon, así que se detiene cuando ahí se cambió un archivo que trae la aplicación, y nombra cuáles. Guardá tu cambio en otro lado o descartalo (`git checkout -- <archivo>`) y volvé a tocar **Actualizar**.
+
+Los archivos tuyos que Git no registra (un add-on en `my_addons/`, una nota, un script) no detienen la actualización desde la 0.1.111. Antes de esa versión cualquiera de ellos la detenía, con el aviso "hay cambios locales en el repositorio". Para salir de una versión anterior, decile a Git que ignore la carpeta y volvé a tocar **Actualizar**:
 
 ```bash
 cd ~/HydraOps
-echo "/projects/" >> .git/info/exclude
+echo "/my_addons/*/" >> .git/info/exclude     # tus add-ons (0.1.110 y anteriores)
+echo "/projects/" >> .git/info/exclude        # tus proyectos (0.1.102 a 0.1.105)
 ```
 
-Tus proyectos no se tocan. Si el aviso sigue, `git status` muestra qué otro archivo cambió.
+Nada tuyo se toca. Si el aviso sigue, `git status` muestra qué otro archivo estorba.
+
+Al actualizar a la 0.1.111, el add-on de ejemplo `get_current_time` sale de `my_addons/`: los ejemplos pasaron a `examples/my_addons/`, para que en la carpeta quede solo lo tuyo. Si un agente tuyo lo usaba, copialo de vuelta: `cp -r examples/my_addons/get_current_time my_addons/` y reiniciá.
 
 ## Un post que guardé en el calendario me vuelve a pedir aprobación a la hora de publicar
 

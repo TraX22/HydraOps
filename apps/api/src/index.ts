@@ -27,6 +27,7 @@ import {
   readLocalLlmEnv, scenesDir, skillsDir, resultsDir, readStore, writeStore, keystoreStatus } from "@hydraops/config";
 import { createRequire } from "node:module";
 import { resolveLatestRelease, type LatestFailure } from "./latest-release.js";
+import { changedAppFiles, STATUS_ARGS } from "./update-check.js";
 // Copies of the installation and their restore requests: one module shared with both
 // supervisors (tools/serve.mjs and the desktop's main.js), plain CommonJS so the packaged
 // build ships it next to the services (see tools/build-backend.mjs). The .cjs extension is
@@ -443,13 +444,15 @@ api.post("/self-update", async (_req, res) => {
     if (!(await fileExists(path.join(appRoot, ".git")))) {
       return res.status(400).json({ error: "not_git", message: "La autoactualización solo está disponible en la instalación desde código. En Windows, el instalador se actualiza solo." });
     }
-    // 2. git disponible y árbol limpio (no pisar cambios locales).
-    const status = await runCmd("git", ["status", "--porcelain"], appRoot);
+    // 2. git is there, and no file the application ships was changed: the checkout would
+    //    lose that. The user's own files Git does not track stop nothing (see update-check.ts).
+    const status = await runCmd("git", STATUS_ARGS, appRoot);
     if (status.code !== 0) {
       return res.status(400).json({ error: "no_git", message: "No se pudo ejecutar git. ¿Está instalado y en el PATH?" });
     }
-    if (status.out.trim() !== "") {
-      return res.status(409).json({ error: "dirty", message: "Hay cambios locales sin guardar en el repositorio. Guárdalos o descártalos antes de actualizar." });
+    const changed = changedAppFiles(status.out);
+    if (changed.files.length > 0) {
+      return res.status(409).json({ error: "dirty", ...changed, message: `Files of the application were changed in this installation: ${changed.files.join(", ")}${changed.more ? ` and ${changed.more} more` : ""}. Save or discard those changes before updating.` });
     }
     // 3. The latest release tag (asked again now when the cache has none).
     if (!versionCache || !versionCache.tag) await refreshVersionCache(Date.now());

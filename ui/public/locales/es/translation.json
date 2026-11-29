@@ -1540,6 +1540,7 @@
     "done": "Actualizado. Recargando…",
     "failed": "No se pudo actualizar",
     "viewLog": "Ver el registro",
+    "moreFiles": "y {{n}} más",
     "retry": "Reintentar",
     "errors": {
       "timeout": "Está tardando demasiado. Mirá el registro en Sistema.",
@@ -1547,7 +1548,7 @@
       "check_failed": "No se pudo comprobar si hay una versión nueva (¿sin conexión?).",
       "not_git": "Esta instalación no es un clon de git; en Windows la app instalada se actualiza sola.",
       "no_git": "No se encontró git en esta máquina.",
-      "dirty": "Hay cambios locales sin guardar en el repositorio. Guardalos o descartalos antes de actualizar.",
+      "dirty": "En esta instalación se cambiaron archivos de la aplicación. Guardá o descartá esos cambios antes de actualizar:",
       "no_release": "GitHub no dijo cuál es la última versión (¿sin conexión?).",
       "up_to_date": "Ya estás en la última versión.",
       "backup_failed": "No se pudo hacer la copia previa de tu instalación, así que no se actualizó.",
