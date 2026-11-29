@@ -53,7 +53,7 @@ export function searchPageMessage(page: SearchPage, query: string): string {
     case "none":
       return `No results found for "${query}". Try other words.`;
     case "blocked":
-      return `SEARCH BLOCKED: ${ENGINE} refused this request (HTTP ${page.status}): it is challenging or rate-limiting this connection, which usually lasts a few minutes. ${NOT_SEARCHED} ${WHAT_NOW}`;
+      return `SEARCH BLOCKED: ${ENGINE} refused this request (HTTP ${page.status}): it is rate-limiting this connection, which happens after many searches in a few minutes and usually lasts a minute or two. ${NOT_SEARCHED} ${WHAT_NOW}`;
     case "http_error":
       return `SEARCH FAILED: ${ENGINE} answered HTTP ${page.status}. ${NOT_SEARCHED} ${WHAT_NOW}`;
     case "unreadable":
@@ -61,16 +61,40 @@ export function searchPageMessage(page: SearchPage, query: string): string {
   }
 }
 
+/** The language the results are asked in: this machine's own, then English. */
+function acceptLanguage(): string {
+  let locale = "";
+  try { locale = Intl.DateTimeFormat().resolvedOptions().locale; } catch { /* none */ }
+  if (!/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(locale)) return "en-US,en;q=0.9";
+  const lang = locale.split("-")[0];
+  if (lang === "en") return locale === "en" ? "en;q=0.9" : `${locale},en;q=0.9`;
+  return locale === lang ? `${lang},en;q=0.8` : `${locale},${lang};q=0.9,en;q=0.8`;
+}
+
+/**
+ * The request a search makes. DuckDuckGo's HTML endpoint answers its challenge page
+ * (HTTP 202) to any request that says neither which content it accepts nor in which
+ * language, whoever it claims to be; with those two headers it answers with results. So
+ * the request carries both, and names HydraOps as what it is instead of a browser: the
+ * name alone, since the installed version is nothing a search engine needs to know.
+ */
+export function searchRequest(query: string): { url: string; headers: Record<string, string> } {
+  return {
+    url: `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`,
+    headers: {
+      "User-Agent": "HydraOps (+https://hydraops.org)",
+      "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+      "Accept-Language": acceptLanguage(),
+    },
+  };
+}
+
 async function searchWeb(query: string) {
   console.log(`[Tool: WebSearch] Searching for: ${query}`);
   let status: number, html: string;
   try {
-    const response = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
-      headers: {
-        "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36",
-      },
-    });
+    const request = searchRequest(query);
+    const response = await fetch(request.url, { headers: request.headers });
     status = response.status;
     html = await response.text();
   } catch (e: any) {
