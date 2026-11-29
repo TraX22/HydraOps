@@ -8,10 +8,12 @@
  * Windows, which is why icacls is called there.
  *
  * Every write goes through a temp file and a rename, so a reader never sees a half file
- * and a crash never leaves the store empty.
+ * and a crash never leaves the store empty. Two writes of the same file never run at once:
+ * they take turns, each with a temp file of its own.
  */
 import { execFile } from "node:child_process";
-import { chmod, mkdir, readdir, rename, stat, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { chmod, mkdir, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -58,15 +60,60 @@ const DIR_IS_OURS = process.platform === "linux";
 /** The files the store is made of; nothing else in the folder is touched. */
 export const PRIVATE_STORE_FILES = new Set(["keys.json", "chatgpt.json", "x.json", "master.key"]);
 
-/** Writes `text` to `file` so that only the current user can read it. */
-export async function writePrivateFile(file: string, text: string): Promise<void> {
+/** The write of each file that is under way or waiting, so the next one of that file goes after it. */
+const turns = new Map<string, Promise<void>>();
+
+/**
+ * Writes `text` to `file` so that only the current user can read it.
+ *
+ * Two writes of the same file take turns, in the order they were asked for, and the file
+ * ends with the last one's text. They used to share one temp file (named after the process
+ * alone): started together, one renamed it away under the other, which failed, and the two
+ * texts written over each other could leave the store as something that is neither.
+ */
+export function writePrivateFile(file: string, text: string): Promise<void> {
+  const key = path.resolve(file);
+  const before = turns.get(key) ?? Promise.resolve();
+  // A write that failed has told its own caller; the next one goes ahead all the same.
+  const mine = before.catch(() => {}).then(() => writeNow(file, text));
+  const settled = mine.catch(() => {});
+  turns.set(key, settled);
+  void settled.then(() => { if (turns.get(key) === settled) turns.delete(key); });
+  return mine;
+}
+
+/**
+ * Puts the temp file in the store file's place. On Windows the rename is refused for an
+ * instant while another process has the target open or is renaming onto it itself (a second
+ * HydraOps process saving the same file, an antivirus reading it): that is waited out, a
+ * second at most. Anything else, and a refusal that lasts, is the caller's error.
+ */
+async function renameInto(tmp: string, file: string): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await rename(tmp, file);
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (process.platform !== "win32" || attempt >= 12 || (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES")) throw e;
+      await new Promise((r) => setTimeout(r, 15 + attempt * 12));
+    }
+  }
+}
+
+async function writeNow(file: string, text: string): Promise<void> {
   const dir = path.dirname(file);
   await mkdir(dir, { recursive: true, mode: 0o700 });
   if (DIR_IS_OURS) await restrictToOwner(dir, "dir");
-  const tmp = `${file}.${process.pid}.tmp`;
-  await writeFile(tmp, text, { encoding: "utf-8", mode: 0o600 });
-  await restrictToOwner(tmp, "file");
-  await rename(tmp, file);
+  // A name no other write has: another process may be writing the same file (it has its own turns).
+  const tmp = `${file}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+  try {
+    await writeFile(tmp, text, { encoding: "utf-8", mode: 0o600 });
+    await restrictToOwner(tmp, "file");
+    await renameInto(tmp, file);
+  } catch (e) {
+    await unlink(tmp).catch(() => {});
+    throw e;
+  }
 }
 
 /**
