@@ -1449,6 +1449,15 @@
     "noAddons": "No add-ons configured yet",
     "nativeTitle": "Native add-ons",
     "custom": "Custom",
+    "notLoaded": "Not loaded",
+    "problemHint": "Fix it and restart HydraOps: add-ons are loaded when it starts.",
+    "problems": {
+      "no_entry": "The folder has no index.ts nor index.js.",
+      "load_error": "The add-on failed while loading:",
+      "no_tools": "It loaded, but exports no tool. A tool is an exported object with name, description, schema and execute.",
+      "incomplete_tool": "The tool {{tool}} was not loaded: it lacks {{detail}}.",
+      "name_taken": "The tool {{tool}} was not loaded: another tool already has that name. Give it a different one."
+    },
     "mcpTitle": "MCP Servers",
     "connected": "connected",
     "editJson": "Edit JSON",

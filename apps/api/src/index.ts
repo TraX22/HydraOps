@@ -3361,6 +3361,8 @@ api.get("/system/addons", async (_req, res) => {
           keyConfigured: isRealKeyValue(store[a.requiresKey.keyName] || ""),
         } : {}),
       })),
+      // The folders of my_addons that did not load, and why (as this process found them at start).
+      problems: addonsRegistry.addonProblems,
     });
   } catch (err: any) {
     console.error("[api] GET /system/addons failed", err);

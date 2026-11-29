@@ -52,6 +52,24 @@
           }
         </div>
       }
+      @for (p of addonProblems(); track p.folder + ':' + p.kind + ':' + (p.tool ?? '')) {
+        <div class="addon-card problem">
+          <div class="addon-row">
+            <div class="addon-info">
+              <span class="addon-name">
+                my_addons/{{ p.folder }}
+                <span class="addon-badge">{{ 'addons.custom' | translate }}</span>
+                <span class="addon-badge not-loaded">{{ 'addons.notLoaded' | translate }}</span>
+              </span>
+              <span class="addon-type">{{ 'addons.problems.' + p.kind | translate: { tool: p.tool ?? '', detail: p.detail ?? '' } }}</span>
+              @if (p.kind === 'load_error' && p.detail) {
+                <pre class="addon-problem-detail">{{ p.detail }}</pre>
+              }
+              <span class="addon-type addon-problem-hint">{{ 'addons.problemHint' | translate }}</span>
+            </div>
+          </div>
+        </div>
+      }
     </div>
   </section>
 

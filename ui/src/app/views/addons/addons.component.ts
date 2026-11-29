@@ -8,6 +8,7 @@ import {
   McpConfig,
   McpStatusResponse,
   NativeAddon,
+  AddonProblem,
 } from '../../services/api.service';
 
 const STATUS_POLL_MS = 15_000;
@@ -23,6 +24,8 @@ export class AddonsComponent implements OnInit {
   private api = inject(ApiService);
 
   nativeAddons = signal<NativeAddon[]>([]);
+  /** The user's add-ons that did not load, each with its reason. */
+  addonProblems = signal<AddonProblem[]>([]);
   mcpConfig = signal<McpConfig>({ mcpServers: {} });
   mcpStatus = signal<McpStatusResponse | null>(null);
 
@@ -43,7 +46,7 @@ export class AddonsComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    this.api.getNativeAddons().subscribe(r => this.nativeAddons.set(r.addons));
+    this.api.getNativeAddons().subscribe(r => { this.nativeAddons.set(r.addons); this.addonProblems.set(r.problems ?? []); });
     this.api.getMcpConfig().subscribe(c => this.mcpConfig.set(c));
     this.refreshStatus();
   }

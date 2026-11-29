@@ -1,3 +1,4 @@
+import type { AddonProblem } from './loader.js';
 import { harvestMediaFiles, connectionOrigins } from './harvest-files.js';
 import { tool } from 'ai';
 import { HydraTool, ToolContext, ToolKeyRequirement } from './types.js';
@@ -81,6 +82,8 @@ function capWithoutVault(result: unknown): unknown {
 
 export class ToolRegistry {
   private nativeTools = new Map<string, HydraTool>();
+  /** What kept a folder of my_addons from loading, for the Add-ons view (see loader.ts). */
+  addonProblems: AddonProblem[] = [];
   public mcpManager = new McpClientManager();
 
   async initializeMcp(mcpConfig: any) {
