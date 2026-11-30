@@ -193,6 +193,16 @@ export class ToolRegistry {
   // SAME object to getRawTools and getAiSdkTools so both views share one taint.
   // `vault` (see vault.ts) keeps long results whole; when given, the model also gets
   // the vault_read / vault_find tools, instrumented like the rest.
+  /**
+   * The names an agent was granted, without the native tools switched off in the Add-ons view.
+   * getRawTools leaves those out when it builds the tools; whatever lists tools for the model
+   * (the index it loads from) must leave them out too, or it offers a tool that is not there:
+   * `load_tools` answered "Loaded" for a tool that was switched off, and the call then failed.
+   */
+  switchedOn(allowedNames: string[], globalNativeState: Record<string, boolean>): string[] {
+    return allowedNames.filter((name) => !(this.nativeTools.has(name) && globalNativeState?.[name] === false));
+  }
+
   getRawTools(allowedNames: string[], globalNativeState: Record<string, boolean>, sink?: ToolUsageSink, context?: ToolContext, sourceSink?: ToolSourceSink, security?: TaskSecurity, progress?: ToolProgressSink, vault?: TaskVault): HydraTool[] {
     const activeTools: HydraTool[] = [];
 

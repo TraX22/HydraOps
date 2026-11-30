@@ -91,7 +91,7 @@
       <button class="btn-secondary builtin-toggle" [attr.aria-expanded]="builtinOpen()" (click)="toggleBuiltin()">{{ (builtinOpen() ? 'addons.hide' : 'addons.show') | translate }}</button>
     </div>
     @if (!builtinOpen()) { <p class="addons-desc builtin-folded">{{ 'addons.nativeFolded' | translate }}</p> }
-    <div class="addons-grid" [hidden]="!builtinOpen()">
+    <div class="addons-grid builtin-grid" [hidden]="!builtinOpen()">
       @for (addon of builtinAddons(); track addon.name) {
         <div class="addon-card" [class.has-key]="addon.requiresKey" [appFoldCard]="'addon:' + addon.name">
           <div class="addon-row">

@@ -109,3 +109,5 @@
 .btn-danger:disabled { opacity: 0.6; cursor: default; }
 .builtin-toggle { padding: 5px 12px; font-size: 12px; margin-left: auto; }
 .builtin-folded { margin: 0; }
+/* The grid is a flex box, which would otherwise win over the hidden attribute. */
+.addons-grid[hidden] { display: none; }
