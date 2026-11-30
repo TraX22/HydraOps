@@ -24,7 +24,7 @@ import {
   envFile,
   keyStoreFile,
   keyStoreDir,
-  readLocalLlmEnv, scenesDir, skillsDir, resultsDir, readStore, writeStore, keystoreStatus,
+  readLocalLlmEnv, scenesDir, skillsDir, resultsDir, myAddonsDir, readStore, writeStore, keystoreStatus,
   CONNECTIONS_REGISTRY_FILE, SECRET_NAME_RE, connectionBinding, connectionKeyName, connectionRegistry, connectionSecretsOf, insecureSecretUrl, isConnectionKeyName, isSecretLocal, localConnectionRegistry, secretRefsIn } from "@hydraops/config";
 import { createRequire } from "node:module";
 import { resolveLatestRelease, type LatestFailure } from "./latest-release.js";
@@ -3398,6 +3398,23 @@ const ADDON_DESCRIPTION_OVERRIDES: Record<string, string> = {
 // The skill tools are managed under Herramientas → Skills.
 const isIntegrationTool = (name: string) => name.startsWith("github") || name.startsWith("git_") || name.startsWith("huggingface_") || name.startsWith("civitai_") || name === "skills_view" || name === "create_skill";
 
+/** What each of the user's add-ons is, for the Add-ons view: its file, its tools, the agents that have one of them. */
+async function ownAddonPackages(state: Record<string, unknown>) {
+  const dirs = await readdir(agentsDir, { withFileTypes: true }).catch(() => []);
+  const granted: { name: string; tools: string[] }[] = [];
+  for (const d of dirs) {
+    if (!d.isDirectory()) continue;
+    granted.push({ name: d.name.charAt(0).toUpperCase() + d.name.slice(1), tools: addonsRegistry.resolveAllowedToolNames(await readAgentRequestedTools(d.name)) });
+  }
+  const byName = new Map(addonsRegistry.listNative().map((t) => [t.name, t]));
+  return addonsRegistry.loadedAddons.map((a) => ({
+    folder: a.folder,
+    manifest: a.manifest ? { name: a.manifest.name, title: a.manifest.title, version: a.manifest.version, description: a.manifest.description, author: a.manifest.author, license: a.manifest.license, ...(a.manifest.homepage ? { homepage: a.manifest.homepage } : {}) } : null,
+    tools: a.tools.map((name) => ({ name, description: byName.get(name)?.description ?? "", ...(a.manifest?.tools[name] ? { class: a.manifest.tools[name] } : {}), enabled: state[name] !== false })),
+    agents: granted.filter((g) => a.tools.some((t) => g.tools.includes(t))).map((g) => g.name),
+  }));
+}
+
 api.get("/system/addons", async (_req, res) => {
   try {
     const rows = await (db as any).select().from(systemConfigs).where(eq(systemConfigs.key, "native_addons_state")).limit(1);
@@ -3411,6 +3428,7 @@ api.get("/system/addons", async (_req, res) => {
         ...(a.title ? { title: a.title } : {}),
         description: ADDON_DESCRIPTION_OVERRIDES[a.name] ?? a.description,
         source: a.source,
+        ...(a.addon ? { addon: a.addon } : {}),
         enabled: state[a.name] !== false,
         ...(a.requiresKey ? {
           requiresKey: a.requiresKey,
@@ -3419,6 +3437,9 @@ api.get("/system/addons", async (_req, res) => {
       })),
       // The folders of my_addons that did not load, and why (as this process found them at start).
       problems: addonsRegistry.addonProblems,
+      // The user's add-ons, one per folder of my_addons that loaded something: what its
+      // addon.json says (null for one copied in by hand, without the file), and who uses it.
+      packages: await ownAddonPackages(state),
     });
   } catch (err: any) {
     console.error("[api] GET /system/addons failed", err);
@@ -3444,6 +3465,43 @@ api.post("/system/addons", async (req, res) => {
     res.json({ success: true });
   } catch (err: any) {
     console.error("[api] POST /system/addons failed", err);
+    res.status(500).json({ error: "internal_error" });
+  }
+});
+
+// Add-ons → an add-on's card → Remove. The add-on's folder is deleted from my_addons. Its
+// tools were loaded when the services started and stay in their memory until they start
+// again, so they are switched off first: from this moment no agent can use them, restart or
+// not. Only a folder of my_addons, by its plain name: never a path.
+const addonsLimiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: "draft-7", legacyHeaders: false });
+api.delete("/system/addons/:folder", addonsLimiter, async (req, res) => {
+  try {
+    const folder = String(req.params.folder);
+    if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(folder) || folder.includes("..")) return res.status(400).json({ error: "invalid_name" });
+    const root = await realpath(myAddonsDir).catch(() => null);
+    if (!root) return res.status(404).json({ error: "not_found" });
+    const target = path.join(root, folder);
+    const info = await stat(target).catch(() => null);
+    // The folder itself, inside my_addons, and a real one: a link is not followed out of it.
+    const real = info?.isDirectory() ? await realpath(target).catch(() => null) : null;
+    if (!real || path.dirname(real) !== root || path.basename(real) !== folder) return res.status(404).json({ error: "not_found" });
+
+    const known = addonsRegistry.loadedAddons.find((a) => a.folder === folder);
+    const tools = known?.tools ?? [];
+    if (tools.length) {
+      const rows = await (db as any).select().from(systemConfigs).where(eq(systemConfigs.key, "native_addons_state")).limit(1);
+      const state: Record<string, unknown> = rows[0] ? JSON.parse(rows[0].value) : {};
+      for (const name of tools) state[name] = false;
+      const value = JSON.stringify(state);
+      await (db as any).insert(systemConfigs).values({ key: "native_addons_state", value, updatedAt: new Date() })
+        .onConflictDoUpdate({ target: systemConfigs.key, set: { value, updatedAt: new Date() } }).run();
+    }
+    await rm(real, { recursive: true, force: true });
+    addonsRegistry.forgetAddon(folder);
+    console.log(`[api] add-on '${folder}' removed from my_addons (${tools.length} tool(s) switched off)`);
+    res.json({ success: true, tools });
+  } catch (err: any) {
+    console.error("[api] DELETE /system/addons/:folder failed", err?.message ?? err);
     res.status(500).json({ error: "internal_error" });
   }
 });

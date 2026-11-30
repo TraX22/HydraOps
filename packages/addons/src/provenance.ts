@@ -52,6 +52,8 @@ const MCP_CLASS_RISK: Record<McpToolClass, ToolRisk> = {
   approve: { sensitive: true, approval: 'always' },
 };
 export const isMcpToolClass = (v: unknown): v is McpToolClass => typeof v === 'string' && Object.prototype.hasOwnProperty.call(MCP_CLASS_RISK, v);
+/** What a tool of that class may do (a copy: the caller may keep it). */
+export const riskOfClass = (cls: McpToolClass): ToolRisk => ({ ...MCP_CLASS_RISK[cls] });
 
 // ── Classification ────────────────────────────────────────────────────────────
 

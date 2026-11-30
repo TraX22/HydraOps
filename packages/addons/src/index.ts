@@ -32,6 +32,7 @@ export * from './types.js';
 export { rememberTool };
 export { ToolRegistry };
 export type { AddonProblem } from './loader.js';
+export { ADDON_MANIFEST_FILE, ADDON_SCHEMA, isValidAddonName, parseAddonManifest, readAddonManifest, type AddonManifest, type LoadedAddon } from './addon-manifest.js';
 export { guardTool, checkToolArgs, redactSecrets, assertPublicUrl } from './guard.js';
 export type { McpServerState, McpServerStatus } from './mcp.js';
 export { filterMcpConfigForTools, mcpServerEnv, mcpServerDirs, taskFilesContext } from './mcp.js';
@@ -82,7 +83,9 @@ export async function createRegistry(): Promise<ToolRegistry> {
   // drop an add-on into.
   const dir = process.env.MY_ADDONS_DIR ?? myAddonsDir;
   await mkdir(dir, { recursive: true }).catch(() => {});
-  registry.addonProblems = await loadDirectoryAddons(dir, 'my_addons', registry);
+  const own = await loadDirectoryAddons(dir, 'my_addons', registry);
+  registry.addonProblems = own.problems;
+  registry.loadedAddons = own.addons;
 
   return registry;
 }

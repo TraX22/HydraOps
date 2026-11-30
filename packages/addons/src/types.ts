@@ -90,6 +90,8 @@ export interface HydraTool {
   schema: z.ZodTypeAny;
   execute: (args: any, context?: ToolContext) => Promise<any>;
   source?: 'native' | 'my_addons';
+  // The folder of my_addons a user's tool came from: its add-on (see addon-manifest.ts).
+  addon?: string;
   requiresKey?: ToolKeyRequirement;
   // What the tool can do, for the prompt-injection defense (see provenance.ts).
   // A user add-on that declares nothing is treated as the worst case.

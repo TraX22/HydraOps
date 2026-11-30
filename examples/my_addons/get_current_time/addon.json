@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "get_current_time",
+  "title": "Current time",
+  "version": "1.0.0",
+  "author": "HydraOps",
+  "license": "Apache-2.0",
+  "description": "Tells the agent the current date and time, optionally in a given timezone.",
+  "tools": {
+    "get_current_time": "neutral"
+  }
+}
