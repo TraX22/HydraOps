@@ -1,0 +1,147 @@
+<div class="catalog-box">
+  <div class="sec">
+    <h3>{{ 'addons.catalog.title' | translate }} <span class="count">{{ catalog().length }}</span></h3>
+    <button class="link-btn" [disabled]="loading()" (click)="load(true)">
+      {{ (loading() ? 'herramientas.skills.checking' : 'herramientas.skills.checkUpdates') | translate }}
+    </button>
+  </div>
+  <p class="tool-hint catalog-hint">{{ 'addons.catalog.hint' | translate }}</p>
+  @if (notice()) { <p class="notice good" role="status">{{ notice() }}</p> }
+  @if (error()) {
+    <p class="notice">{{ 'addons.catalog.unavailable' | translate }}</p>
+  } @else {
+    <div class="tscroll">
+      <table>
+        <thead><tr><th>{{ 'addons.catalog.colAddon' | translate }}</th><th>{{ 'herramientas.skills.colAuthor' | translate }}</th><th>{{ 'herramientas.skills.colVersion' | translate }}</th><th></th></tr></thead>
+        <tbody>
+          @for (a of catalog(); track a.name) {
+            <tr>
+              <td>
+                <div class="name">{{ a.title }}</div>
+                <div class="desc" [title]="a.description">{{ a.description }}</div>
+                <div class="chips">
+                  <span class="chip">{{ (toolCount(a) === 1 ? 'addons.toolsOne' : 'addons.toolsMany') | translate:{ n: toolCount(a) } }}</span>
+                  @if (a.license) { <span class="chip">{{ a.license }}</span> }
+                </div>
+              </td>
+              <td class="author">{{ a.author || '—' }}</td>
+              <td class="ver">{{ a.version }}</td>
+              <td class="actions">
+                @switch (a.state) {
+                  @case ('installed') {
+                    <button class="ibtn" (click)="open(a.name)">{{ 'herramientas.skills.view' | translate }}</button>
+                    <span class="installed-tag"><app-icon name="check" /> {{ 'herramientas.skills.installed' | translate }}</span>
+                  }
+                  @case ('taken') {
+                    <button class="ibtn" (click)="open(a.name)">{{ 'herramientas.skills.view' | translate }}</button>
+                    <span class="taken-tag" [title]="'addons.catalog.takenHint' | translate:{ name: a.name }">{{ 'herramientas.skills.taken' | translate }}</span>
+                  }
+                  @case ('update') {
+                    <button class="ibtn ok" (click)="open(a.name)">{{ 'addons.catalog.seeUpdate' | translate:{ v: a.version } }}</button>
+                  }
+                  @default {
+                    <button class="ibtn primary" (click)="open(a.name)">{{ 'addons.catalog.seeInstall' | translate }}</button>
+                  }
+                }
+              </td>
+            </tr>
+          } @empty {
+            <tr><td colspan="4" class="empty-cell">{{ (loading() ? 'herramientas.skills.checking' : 'addons.catalog.none') | translate }}</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</div>
+
+<!-- Preview: what it brings and every file of its code, before anything is written -->
+@if (preview(); as p) {
+  <div class="backdrop" (click)="close()"></div>
+  <aside class="drawer" role="dialog" [attr.aria-label]="p.title">
+    <div class="drawer-head">
+      <h3>{{ p.title }}</h3>
+      <span class="ver">{{ p.version }}{{ p.version && p.author ? ' · ' : '' }}{{ p.author }}</span>
+      <button class="icon-btn" (click)="close()" [attr.aria-label]="'common.close' | translate"><app-icon name="x" /></button>
+    </div>
+    @if (p.loading) {
+      <p class="tool-hint">{{ 'herramientas.skills.loading' | translate }}</p>
+    } @else if (p.error) {
+      <p class="notice bad">{{ p.error }}</p>
+    } @else if (p.data; as d) {
+      <p class="pv-desc">{{ d.manifest.description }}</p>
+      <div class="scan warn">{{ 'addons.catalog.codeWarning' | translate }}</div>
+
+      @if (d.changes; as c) {
+        @if (d.state === 'update') {
+          <div class="pv-box">
+            <strong>{{ 'addons.catalog.whatChanges' | translate:{ from: c.from, to: c.to } }}</strong>
+            @if (c.widens) { <div class="scan warn">{{ 'addons.catalog.widens' | translate }}</div> }
+            @else { <p class="tool-hint">{{ 'addons.catalog.sameTools' | translate }}</p> }
+          </div>
+        }
+      }
+
+      <div class="pv-box">
+        <strong>{{ 'addons.catalog.toolsTitle' | translate }}</strong>
+        @if (d.changes && d.state === 'update') {
+          @for (t of d.changes.tools; track t.name) {
+            <div class="pv-tool">
+              <span class="chg" [class]="'chg ' + t.change">{{ 'addons.catalog.change.' + t.change | translate }}</span>
+              <code>{{ t.name }}</code>
+              @if (t.was && t.change !== 'same') { <span class="chip">{{ 'herramientas.connections.cls.' + t.was | translate }}</span> }
+              @if (t.was && t.class && t.change === 'changed') { <span>→</span> }
+              @if (t.class) { <span class="chip" [class.warn]="t.class !== 'neutral' && t.class !== 'read'">{{ 'herramientas.connections.cls.' + t.class | translate }}</span> }
+            </div>
+          }
+        } @else {
+          @for (t of toolsOf(); track t.name) {
+            <div class="pv-tool">
+              <code>{{ t.name }}</code>
+              <span class="chip" [class.warn]="t.cls !== 'neutral' && t.cls !== 'read'">{{ 'herramientas.connections.cls.' + t.cls | translate }}</span>
+            </div>
+          }
+        }
+        <p class="tool-hint">{{ 'addons.catalog.toolsHint' | translate }}</p>
+      </div>
+
+      @if (blocking().length) {
+        <div class="scan bad">
+          <strong>{{ 'addons.catalog.importsBad' | translate }}</strong>
+          <ul>@for (f of blocking(); track f.file + f.detail) { <li><code>{{ f.detail }}</code> ({{ f.file }})</li> }</ul>
+        </div>
+      }
+      @if (d.taken.length) { <div class="scan bad">{{ 'addons.catalog.toolTaken' | translate:{ tools: d.taken.join(', ') } }}</div> }
+      @if (d.state === 'taken') { <div class="scan bad">{{ 'addons.catalog.takenHint' | translate:{ name: p.name } }}</div> }
+      @if (computedImports().length) {
+        <div class="scan warn">
+          <strong>{{ 'addons.catalog.importsComputed' | translate }}</strong>
+          <ul>@for (f of computedImports(); track f.file + f.detail) { <li><code>{{ f.detail }}</code> ({{ f.file }})</li> }</ul>
+        </div>
+      }
+      @if (d.installed?.edited?.length) {
+        <div class="scan warn">{{ 'addons.catalog.edited' | translate:{ files: d.installed!.edited.join(', ') } }}</div>
+      }
+
+      <strong class="pv-code-title">{{ 'addons.catalog.codeTitle' | translate:{ n: d.files.length } }}</strong>
+      <div class="files">
+        @for (f of d.files; track f.path) {
+          <button class="file-tab" [class.on]="f.path === p.file" (click)="selectFile(f.path)">
+            {{ f.path }}@if (d.state === 'update' && fileChange(f.path); as ch) { <span class="chg" [class]="'chg ' + ch">{{ 'addons.catalog.change.' + ch | translate }}</span> }
+          </button>
+        }
+      </div>
+      <pre class="content">{{ currentContent() }}</pre>
+    }
+    @if (problem()) { <p class="notice bad" role="alert">{{ problem() }}</p> }
+    @if (confirmReplace()) { <p class="notice warn" role="alert">{{ 'addons.catalog.confirmReplace' | translate }}</p> }
+    <div class="drawer-foot">
+      <button class="ibtn" [disabled]="!!busy()" (click)="close()">{{ 'common.close' | translate }}</button>
+      @if (canInstall()) {
+        <button class="ibtn primary" [disabled]="!!busy()" (click)="install()">
+          <app-icon name="download" />
+          {{ (p.data?.state === 'update' ? (confirmReplace() ? 'addons.catalog.updateReplace' : 'addons.catalog.update') : 'addons.catalog.install') | translate }}
+        </button>
+      }
+    </div>
+  </aside>
+}

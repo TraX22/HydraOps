@@ -2,6 +2,7 @@ import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angula
 import { FormsModule } from '@angular/forms';
 import { TranslatePipe } from '@ngx-translate/core';
 import { FoldCardDirective } from '../../shared/fold-card.directive';
+import { AddonCatalogComponent } from './addon-catalog/addon-catalog.component';
 import {
   ApiService,
   AppConfig,
@@ -17,7 +18,7 @@ const STATUS_POLL_MS = 15_000;
 @Component({
   selector: 'app-addons',
   standalone: true,
-  imports: [FormsModule, TranslatePipe, FoldCardDirective],
+  imports: [FormsModule, TranslatePipe, FoldCardDirective, AddonCatalogComponent],
   templateUrl: './addons.component.html',
   styleUrl: './addons.component.css',
 })
@@ -71,7 +72,10 @@ export class AddonsComponent implements OnInit {
     this.api.getMcpStatus().subscribe(s => this.mcpStatus.set(s));
   }
 
-  private loadAddons(): void {
+  /** The installed add-ons that have a newer version in the catalog: folder → version. */
+  catalogUpdates = signal<Record<string, string>>({});
+
+  loadAddons(): void {
     this.api.getNativeAddons().subscribe(r => { this.nativeAddons.set(r.addons); this.addonProblems.set(r.problems ?? []); this.packages.set(r.packages ?? []); });
   }
 

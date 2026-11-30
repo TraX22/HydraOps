@@ -51,6 +51,9 @@ import {
   commandsInfo, listServers, stopServer, serverLog, stopAllServers, secretCandidates, secretsPlan, commandDownloads, runFolder,
   readInstructions, writeInstructions, readMemory, listFiles, INSTRUCTIONS_FILE, MEMORY_FILE,
   readProjectFile, writeProjectFile, isSensitivePath, getChangeSummary, clearChangeSummary, logProjectEvent,
+  ADDON_MANIFEST_FILE, isValidAddonName, readAddonManifest, type AddonManifest, isMcpToolClass, type McpToolClass,
+  ADDON_INSTALL_FILE, ADDON_LIMITS, isAllowedAddonPath, addonFilesProblem, scanAddonImports, blockingImports, addonChanges,
+  parseInstallRecord, isNewerVersion, type AddonInstallRecord,
 } from "@hydraops/addons";
 import { catalog as commandCatalog, dispatch as dispatchCommand, type CommandApi, type CommandContext } from "@hydraops/commands";
 import { callOutcomeForUser, createDb, events as eventsTable, outbox as outboxTable, tasks, agentConfigs, systemConfigs, cronJobs, workerStatus, toolUsage, purgeOldToolUsage, securityEvents, purgeOldSecurityEvents, pendingActions, expirePendingActions, createContinuationTask, searchAgentTasks, taskChainAutoApproved, HISTORY_DAYS, isHistoryLevel, calendarEntries, listCalendarEntries, zonedToUtc, advance as calendarAdvance, oneLine as calendarOneLine, isTainted as calendarIsTainted, localParts, isTimeZone, listTimeZones, systemTimeZone, isCalendarDate, isCalendarTime, isCalendarRepeat, isCalendarKind, CALENDAR_LIMITS, formatWhen, toDate, userLocale, loadProjects, saveProjects, findProject, projectChannel, projectIdOfChannel, MAX_PROJECTS, type ProjectRecord } from "@hydraops/db";
@@ -3432,12 +3435,35 @@ async function ownAddonPackages(state: Record<string, unknown>) {
     granted.push({ name: d.name.charAt(0).toUpperCase() + d.name.slice(1), tools: addonsRegistry.resolveAllowedToolNames(await readAgentRequestedTools(d.name)) });
   }
   const byName = new Map(addonsRegistry.listNative().map((t) => [t.name, t]));
-  return addonsRegistry.loadedAddons.map((a) => ({
-    folder: a.folder,
-    manifest: a.manifest ? { name: a.manifest.name, title: a.manifest.title, version: a.manifest.version, description: a.manifest.description, author: a.manifest.author, license: a.manifest.license, ...(a.manifest.homepage ? { homepage: a.manifest.homepage } : {}) } : null,
-    tools: a.tools.map((name) => ({ name, description: byName.get(name)?.description ?? "", ...(a.manifest?.tools[name] ? { class: a.manifest.tools[name] } : {}), enabled: state[name] !== false })),
-    agents: granted.filter((g) => a.tools.some((t) => g.tools.includes(t))).map((g) => g.name),
-  }));
+  const summary = (m: AddonManifest) => ({ name: m.name, title: m.title, version: m.version, description: m.description, author: m.author, license: m.license, ...(m.homepage ? { homepage: m.homepage } : {}) });
+  const agentsOf = (tools: string[]) => granted.filter((g) => tools.some((t) => g.tools.includes(t))).map((g) => g.name);
+  const out: any[] = [];
+  for (const a of addonsRegistry.loadedAddons) {
+    const disk = await addonOnDisk(a.folder);
+    out.push({
+      folder: a.folder,
+      manifest: a.manifest ? summary(a.manifest) : null,
+      tools: a.tools.map((name) => ({ name, description: byName.get(name)?.description ?? "", ...(a.manifest?.tools[name] ? { class: a.manifest.tools[name] } : {}), enabled: state[name] !== false })),
+      agents: agentsOf(a.tools),
+      ...(disk?.record ? { install: { source: disk.record.source, version: disk.record.version } } : {}),
+      // Updated on disk since it was loaded: what runs is still the version before, until a restart.
+      ...(disk?.record && a.manifest && disk.record.version !== a.manifest.version ? { restart: "update" } : {}),
+    });
+  }
+  // Installed since this start: on disk, switched off, and loaded at the next start.
+  const known = new Set([...addonsRegistry.loadedAddons.map((a) => a.folder), ...addonsRegistry.addonProblems.map((p) => p.folder)]);
+  for (const d of await readdir(myAddonsDir, { withFileTypes: true }).catch(() => [])) {
+    if (!d.isDirectory() || d.name.startsWith(".") || known.has(d.name)) continue;
+    const disk = await addonOnDisk(d.name);
+    if (!disk?.record || !disk.manifest) continue;
+    const names = Object.keys(disk.manifest.tools);
+    out.push({
+      folder: d.name, manifest: summary(disk.manifest),
+      tools: names.map((name) => ({ name, description: "", class: disk.manifest!.tools[name], enabled: state[name] !== false })),
+      agents: agentsOf(names), install: { source: disk.record.source, version: disk.record.version }, restart: "install",
+    });
+  }
+  return out;
 }
 
 api.get("/system/addons", async (_req, res) => {
@@ -3512,7 +3538,8 @@ api.delete("/system/addons/:folder", addonsLimiter, async (req, res) => {
     if (!real || path.dirname(real) !== root || path.basename(real) !== folder) return res.status(404).json({ error: "not_found" });
 
     const known = addonsRegistry.loadedAddons.find((a) => a.folder === folder);
-    const tools = known?.tools ?? [];
+    // One installed since this start is not loaded yet: its tools are the ones its addon.json names.
+    const tools = known?.tools ?? Object.keys((await addonOnDisk(folder))?.manifest?.tools ?? {});
     if (tools.length) {
       const state: Record<string, unknown> = await readConfigJson("native_addons_state", {});
       for (const name of tools) state[name] = false;
@@ -3527,6 +3554,204 @@ api.delete("/system/addons/:folder", addonsLimiter, async (req, res) => {
   } catch (err: any) {
     console.error("[api] DELETE /system/addons/:folder failed", err?.message ?? err);
     res.status(500).json({ error: "internal_error" });
+  }
+});
+
+// --- Add-ons from the catalog ---
+// The catalog (the HydraOps-Skills repository) lists add-ons under addons/<name>/: an
+// addon.json and its code, every file with its sha256 in index.json. Installing one writes
+// its folder in my_addons with its tools switched OFF: it is code that will run on this
+// computer, so the user reads it first and switches it on themselves. It loads at the next
+// start, like any add-on. An update shows what changes, and one that brings a new tool, or
+// a tool that does something else than before, leaves the add-on off again.
+interface CatalogAddon {
+  name: string; title: string; description: string; version: string; author: string; license: string;
+  tools: Record<string, McpToolClass>; files: CatalogFile[];
+}
+let addonsCatalogCache: { at: number; addons: CatalogAddon[] } | null = null;
+
+async function loadAddonsCatalog(refresh = false): Promise<CatalogAddon[]> {
+  if (!refresh && addonsCatalogCache && Date.now() - addonsCatalogCache.at < SKILLS_CATALOG_TTL_MS) return addonsCatalogCache.addons;
+  const index = JSON.parse((await fetchCatalogText("index.json", 1024 * 1024)).toString("utf-8"));
+  const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+  const addons: CatalogAddon[] = [];
+  for (const a of (Array.isArray(index?.addons) ? index.addons : []).slice(0, 300)) {
+    if (!isValidAddonName(a?.name) || !Array.isArray(a?.files)) continue;
+    const files: CatalogFile[] = a.files
+      .filter((f: any) => isAllowedAddonPath(f?.path) && /^[0-9a-f]{64}$/i.test(String(f?.sha256)))
+      .map((f: any) => ({ path: String(f.path), sha256: String(f.sha256).toLowerCase(), size: Math.max(0, Number(f.size) || 0) }));
+    // A file the index lists and this version would not write: the add-on is not offered at all, rather than in part.
+    if (files.length !== a.files.length || addonFilesProblem(files)) continue;
+    const tools: Record<string, McpToolClass> = {};
+    for (const [name, cls] of Object.entries(a.tools && typeof a.tools === "object" ? a.tools : {}).slice(0, 40)) {
+      if (/^[a-z][a-z0-9_]{1,63}$/.test(name) && isMcpToolClass(cls)) tools[name] = cls as McpToolClass;
+    }
+    addons.push({
+      name: a.name, title: str(a.title, 60) || a.name, description: str(a.description, 500), version: str(a.version, 30),
+      author: str(a.author, 80), license: str(a.license, 40), tools, files,
+    });
+  }
+  addons.sort((x, y) => x.title.localeCompare(y.title));
+  addonsCatalogCache = { at: Date.now(), addons };
+  return addons;
+}
+
+const sha256Hex = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
+
+/** Downloads every file of a catalog add-on, each checked against the index, and reads its addon.json. */
+async function downloadCatalogAddon(entry: CatalogAddon): Promise<{ manifest: AddonManifest; files: { path: string; content: string; sha256: string }[] }> {
+  const files: { path: string; content: string; sha256: string }[] = [];
+  let total = 0;
+  for (const f of entry.files) {
+    const buf = await fetchCatalogText(`addons/${entry.name}/${f.path}`, ADDON_LIMITS.maxFileBytes);
+    total += buf.length;
+    if (total > ADDON_LIMITS.maxTotalBytes) throw new Error("add-on too large");
+    if (sha256Hex(buf) !== f.sha256) throw new Error(`${f.path} does not match the catalog index`);
+    files.push({ path: f.path, content: buf.toString("utf-8"), sha256: f.sha256 });
+  }
+  const read = readAddonManifest(files.find((f) => f.path === ADDON_MANIFEST_FILE)!.content, entry.name);
+  if ("error" in read) throw new Error(`invalid addon.json: ${read.error}`);
+  if (read.manifest.version !== entry.version) throw new Error("the add-on's version does not match the catalog index");
+  return { manifest: read.manifest, files };
+}
+
+/** What is in my_addons/<folder> now: the record of its install (null if copied in by hand), its addon.json, and each file's sha256. */
+async function addonOnDisk(folder: string): Promise<{ record: AddonInstallRecord | null; manifest: AddonManifest | null; files: Record<string, string> } | null> {
+  const dir = path.join(myAddonsDir, folder);
+  if (!(await stat(dir).then((s) => s.isDirectory()).catch(() => false))) return null;
+  const record = await readFile(path.join(dir, ADDON_INSTALL_FILE), "utf-8").then(parseInstallRecord).catch(() => null);
+  const raw = await readFile(path.join(dir, ADDON_MANIFEST_FILE), "utf-8").catch(() => null);
+  const read = raw === null ? null : readAddonManifest(raw, folder);
+  const files: Record<string, string> = {};
+  const walk = async (rel: string, depth: number): Promise<void> => {
+    if (depth > 4 || Object.keys(files).length > 200) return;
+    for (const e of await readdir(path.join(dir, rel), { withFileTypes: true }).catch(() => [])) {
+      const p = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) { if (e.name !== "node_modules" && !e.name.startsWith(".")) await walk(p, depth + 1); }
+      else if (e.isFile() && p !== ADDON_INSTALL_FILE) files[p] = sha256Hex(await readFile(path.join(dir, p)).catch(() => Buffer.alloc(0)));
+    }
+  };
+  await walk("", 1);
+  return { record, manifest: read && "manifest" in read ? read.manifest : null, files };
+}
+
+/** The files of an installed add-on that are not as HydraOps wrote them: edited, added or deleted by the user. */
+function addonLocalEdits(disk: { record: AddonInstallRecord | null; files: Record<string, string> }): string[] {
+  if (!disk.record) return [];
+  const written = disk.record.files;
+  return [...new Set([...Object.keys(written), ...Object.keys(disk.files)])].filter((p) => written[p] !== disk.files[p]).sort();
+}
+
+/** What installing would do: install it, nothing (it is the installed one), update it, or nothing because a folder of that name is the user's own. */
+function catalogAddonState(entry: CatalogAddon, disk: Awaited<ReturnType<typeof addonOnDisk>>): "install" | "installed" | "update" | "taken" {
+  if (!disk) return "install";
+  if (!disk.record) return "taken";
+  return isNewerVersion(entry.version, disk.record.version) ? "update" : "installed";
+}
+
+api.get("/addons/catalog", addonsLimiter, async (req, res) => {
+  try {
+    const addons = await loadAddonsCatalog(req.query.refresh === "1");
+    const out = [];
+    for (const { files, ...a } of addons) {
+      const disk = await addonOnDisk(a.name);
+      out.push({ ...a, fileCount: files.length, state: catalogAddonState({ ...a, files }, disk), ...(disk?.record ? { installedVersion: disk.record.version } : {}) });
+    }
+    res.json({ source: SKILLS_CATALOG_URL, addons: out });
+  } catch (err: any) {
+    console.warn("[api] add-ons catalog unavailable:", err?.message ?? err);
+    res.status(502).json({ error: "catalog_unavailable" });
+  }
+});
+
+// Preview before installing or updating: the addon.json, every file as it would be written,
+// what the code imports that it cannot have, the tool names already taken on this computer,
+// and, for an update, what changes.
+api.get("/addons/catalog/:name", addonsLimiter, async (req, res) => {
+  try {
+    const name = String(req.params.name);
+    if (!isValidAddonName(name)) return res.status(400).json({ error: "invalid_name" });
+    const entry = (await loadAddonsCatalog()).find((a) => a.name === name);
+    if (!entry) return res.status(404).json({ error: "not_found" });
+    const { manifest, files } = await downloadCatalogAddon(entry);
+    const disk = await addonOnDisk(name);
+    const findings = scanAddonImports(files);
+    // A tool name another add-on or HydraOps itself already has would not load (the loader refuses it).
+    const taken = Object.keys(manifest.tools).filter((t) => addonsRegistry.listNative().some((n) => n.name === t && n.addon !== name));
+    const state = catalogAddonState(entry, disk);
+    res.json({
+      manifest, files: files.map(({ path: p, content }) => ({ path: p, content })), findings,
+      blocked: blockingImports(findings).length > 0, taken, state,
+      ...(disk?.record ? {
+        installed: { version: disk.record.version, edited: addonLocalEdits(disk) },
+        changes: addonChanges({ manifest: disk.manifest, version: disk.record.version, files: disk.record.files }, { manifest, files: Object.fromEntries(files.map((f) => [f.path, f.sha256])) }),
+      } : {}),
+    });
+  } catch (err: any) {
+    console.warn("[api] add-on preview failed:", err?.message ?? err);
+    res.status(502).json({ error: "catalog_unavailable", detail: String(err?.message ?? err).slice(0, 200) });
+  }
+});
+
+api.post("/addons/catalog/:name/install", addonsLimiter, async (req, res) => {
+  let incoming: string | null = null;
+  try {
+    const name = String(req.params.name);
+    if (!isValidAddonName(name)) return res.status(400).json({ error: "invalid_name" });
+    const entry = (await loadAddonsCatalog(true)).find((a) => a.name === name);
+    if (!entry) return res.status(404).json({ error: "not_found" });
+    const { manifest, files } = await downloadCatalogAddon(entry);
+    const findings = blockingImports(scanAddonImports(files));
+    if (findings.length) return res.status(422).json({ error: "imports", findings });
+    const taken = Object.keys(manifest.tools).filter((t) => addonsRegistry.listNative().some((n) => n.name === t && n.addon !== name));
+    if (taken.length) return res.status(409).json({ error: "tool_taken", tools: taken });
+
+    const disk = await addonOnDisk(name);
+    // A folder of that name the user copied in by hand is theirs: never replaced from here.
+    if (disk && !disk.record) return res.status(409).json({ error: "name_taken" });
+    // Files the user edited since the install go with an update: only on their say-so.
+    if (disk && addonLocalEdits(disk).length && req.body?.replace !== true) return res.status(409).json({ error: "edited", files: addonLocalEdits(disk) });
+    const written = Object.fromEntries(files.map((f) => [f.path, f.sha256]));
+    const changes = disk?.record ? addonChanges({ manifest: disk.manifest, version: disk.record.version, files: disk.record.files }, { manifest, files: written }) : null;
+    const switchOff = !changes || changes.widens;
+
+    // The switches first: if anything after this fails, the worst left behind is a tool that is off.
+    const toolNames = Object.keys(manifest.tools);
+    const state: Record<string, unknown> = await readConfigJson("native_addons_state", {});
+    if (switchOff) for (const t of toolNames) state[t] = false;
+    await writeConfigJson("native_addons_state", state);
+    // An add-on removed and installed again before a restart: its switches are this install's now, not the removal's.
+    const removed = await readConfigJson(REMOVED_ADDON_TOOLS_KEY, []);
+    if (Array.isArray(removed) && removed.some((t) => toolNames.includes(t))) await writeConfigJson(REMOVED_ADDON_TOOLS_KEY, removed.filter((t) => !toolNames.includes(t)));
+
+    // Written whole in a folder beside (one the loader skips), then put in place: never half an add-on.
+    await mkdir(myAddonsDir, { recursive: true });
+    const root = await realpath(myAddonsDir);
+    incoming = path.join(root, `.incoming-${name}-${randomBytes(4).toString("hex")}`);
+    for (const f of files) {
+      const target = path.join(incoming, ...f.path.split("/"));
+      await mkdir(path.dirname(target), { recursive: true });
+      await writeFile(target, f.content, "utf-8");
+    }
+    const record: AddonInstallRecord = { source: "catalog", version: manifest.version, installedAt: new Date().toISOString(), files: written };
+    await writeFile(path.join(incoming, ADDON_INSTALL_FILE), JSON.stringify(record, null, 2) + "\n", "utf-8");
+    const final = path.join(root, name);
+    if (disk) {
+      const old = path.join(root, `.outgoing-${name}-${randomBytes(4).toString("hex")}`);
+      await rename(final, old);
+      try { await rename(incoming, final); } catch (err) { await rename(old, final).catch(() => {}); throw err; }
+      await rm(old, { recursive: true, force: true }).catch(() => {});
+    } else {
+      await rename(incoming, final);
+    }
+    incoming = null;
+    console.log(`[api] add-on '${name}' ${disk ? `updated ${disk.record!.version} → ` : "installed, "}${manifest.version} from the catalog${switchOff ? " (switched off)" : ""}`);
+    res.json({ success: true, version: manifest.version, updated: !!disk, switchedOff: switchOff });
+  } catch (err: any) {
+    console.error("[api] add-on install failed:", err?.message ?? err);
+    res.status(502).json({ error: "install_failed", detail: String(err?.message ?? err).slice(0, 200) });
+  } finally {
+    if (incoming) await rm(incoming, { recursive: true, force: true }).catch(() => {});
   }
 });
 

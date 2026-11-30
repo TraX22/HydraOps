@@ -1,0 +1,13 @@
+.catalog-box { background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 14px 16px; }
+.catalog-box .sec:first-child { margin-top: 0; }
+.catalog-hint { margin: 0 0 10px; }
+.pv-desc { font-size: 13px; margin: 0 0 10px; }
+.pv-box { border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 10px 12px; margin: 10px 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.pv-tool { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pv-tool code { font-size: 12px; }
+.pv-code-title { display: block; font-size: 13px; margin: 12px 0 6px; }
+.chg { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; padding: 1px 6px; border-radius: var(--radius-full); border: 1px solid var(--border-color); color: var(--text-secondary); margin-left: 4px; }
+.pv-tool .chg { margin-left: 0; min-width: 62px; text-align: center; }
+.chg.new { border-color: #16a34a; color: #15803d; }
+.chg.changed { border-color: #d97706; color: #b45309; }
+.chg.removed { border-color: #dc2626; color: #b91c1c; }

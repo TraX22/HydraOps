@@ -3,9 +3,9 @@
   <p class="addons-desc">{{ 'addons.description' | translate }}</p>
 
   <!-- The user's add-ons: one card per folder of my_addons -->
-  @if (packages().length || addonProblems().length) {
-    <section class="addons-section own-addons">
+  <section class="addons-section own-addons">
       <h3>{{ 'addons.yoursTitle' | translate }} <span class="count">{{ packages().length }}</span></h3>
+      @if (!packages().length && !addonProblems().length) { <p class="addons-desc none-yet">{{ 'addons.noneYet' | translate }}</p> }
       <div class="addons-grid">
         @for (p of packages(); track p.folder) {
           <div class="addon-card pkg" [class.dimmed]="!packageOn(p)">
@@ -15,6 +15,10 @@
                   {{ p.manifest?.title || p.folder }}
                   @if (p.manifest; as m) { <span class="pkg-version">{{ m.version }}</span> }
                   @else { <span class="addon-badge" [title]="'addons.manualHint' | translate">{{ 'addons.manual' | translate }}</span> }
+                  @if (p.install) { <span class="addon-badge key-ok">{{ 'addons.fromCatalog' | translate }}</span> }
+                  @if (catalogUpdates()[p.folder]; as v) {
+                    <button class="addon-badge update-badge" (click)="catalog.open(p.folder)">{{ 'addons.newVersion' | translate:{ v } }}</button>
+                  }
                 </span>
                 @if (p.manifest; as m) {
                   <span class="addon-type">{{ m.description }}</span>
@@ -32,6 +36,9 @@
                 {{ packageOn(p) ? 'ON' : 'OFF' }}
               </button>
             </div>
+            @if (p.restart) {
+              <div class="pkg-restart" role="status">{{ (p.restart === 'install' ? 'addons.restartInstall' : 'addons.restartUpdate') | translate:{ v: p.install?.version } }}</div>
+            }
             <div class="pkg-tools">
               <span class="pkg-label">{{ (p.tools.length === 1 ? 'addons.toolsOne' : 'addons.toolsMany') | translate:{ n: p.tools.length } }}</span>
               @for (t of p.tools; track t.name) {
@@ -81,8 +88,8 @@
         </div>
       }
       </div>
-    </section>
-  }
+      <app-addon-catalog #catalog (changed)="loadAddons()" (updates)="catalogUpdates.set($event)" />
+  </section>
 
   <!-- Native addons -->
   <section class="addons-section">
