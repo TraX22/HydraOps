@@ -1480,6 +1480,11 @@
     },
     "keyConfigured": "Chave salva",
     "keyMissing": "Sem chave",
+    "keyOptional": "Chave opcional",
+    "removeKey": "Remover",
+    "connectionKeyNote": "A chave fica no cofre criptografado, não na entrada desta conexão: nem os agentes nem «Editar JSON» a veem.",
+    "localSecret": "Esta conexão nomeia uma chave ({{name}}), mas é um programa iniciado neste computador. O HydraOps guarda chaves apenas para conexões alcançadas por uma URL: escreva o valor na entrada dela.",
+    "insecureSecret": "Esta conexão nomeia uma chave e o endereço dela é http sem criptografia na internet: a chave viajaria às claras. O HydraOps não guarda nenhuma para ela. Use um endereço https (http simples serve para este computador ou sua rede local).",
     "saveKey": "Salvar chave",
     "getKey": "Obter uma chave"
   },

@@ -48,12 +48,27 @@ MCP (Model Context Protocol) is the standard for connecting third-party tools ov
   "mcpServers": {
     "duckduckgo": {
       "url": "https://example.com/mcp",
-      "headers": { "Authorization": "Bearer …" },
+      "headers": { "Authorization": "Bearer {{secret:API_KEY}}" },
       "switch": "on"
     }
   }
 }
 ```
+
+### A connection's key
+
+Do not write a key in that box. Write its **name**, as `{{secret:NAME}}`, where the key goes in a header (`NAME` in capitals, like an environment variable). The connection's card then shows a field for it: what you type there is saved in the encrypted key store, with your other keys, and never in the connection's entry.
+
+- The entry keeps only the name, so the key is not in the database, the backups or the **Edit JSON** box.
+- The agents and the workers never have it. A worker reaches that connection through the key-proxy, which adds the key on the way out, to the address the entry gives and to no other; a redirect is handed back, not followed.
+- A key belongs to one connection at one address. Rename the connection or point it at another host and it has no key until you type it again: a key is never sent somewhere it was not typed for.
+- The address must be `https`. Plain `http` is accepted only for this computer or your local network (a Home Assistant at home); over the internet the key would travel in the clear, so none is kept and the card says so.
+- The card says whether the key is set and has a button to remove it. Removing the connection removes its key.
+- A connection from the catalog that needs a key declares it the same way, with a link to where you get it. A key the service works without is marked as optional, and without it the request goes out with no key.
+
+This works for connections reached by a **URL**. A connection that is a program started on your computer (`command`) would have to be handed the key, which the key-proxy never does: an entry like that with `{{secret:…}}` in it is not started, and its card says why. For those, the key goes in the entry as before (its `env` or its arguments), with what that means: it is stored with the entry.
+
+A key you already wrote straight into a header keeps working. To move it, replace it with `{{secret:NAME}}` and type it in the card.
 
 Every server has its own switch, and the view shows its real status as reported by the workers: Connected, Connecting…, Connection error, Timed out, Off.
 

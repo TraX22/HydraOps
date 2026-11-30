@@ -1480,6 +1480,11 @@
     },
     "keyConfigured": "Chiave salvata",
     "keyMissing": "Nessuna chiave",
+    "keyOptional": "Chiave facoltativa",
+    "removeKey": "Rimuovi",
+    "connectionKeyNote": "La chiave è salvata nell'archivio cifrato, non nella voce di questa connessione: né gli agenti né «Modifica JSON» la vedono.",
+    "localSecret": "Questa connessione nomina una chiave ({{name}}) ma è un programma avviato su questo computer. HydraOps conserva le chiavi solo per le connessioni raggiunte tramite URL: scrivi il valore nella sua voce.",
+    "insecureSecret": "Questa connessione nomina una chiave e il suo indirizzo è http non cifrato su Internet: la chiave viaggerebbe in chiaro. HydraOps non ne conserva nessuna. Usa un indirizzo https (l'http semplice va bene per questo computer o la tua rete locale).",
     "saveKey": "Salva chiave",
     "getKey": "Ottieni una chiave"
   },

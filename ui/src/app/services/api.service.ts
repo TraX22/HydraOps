@@ -740,6 +740,21 @@ export interface McpServerStatus {
   toolCount: number;
   transport: string;
   error?: string;
+  /** The keys this connection takes: saved in the key store, never in its entry. */
+  secrets?: ConnectionSecret[];
+  /** Keys named in a connection that is a program started on this computer: they cannot be kept. */
+  localSecrets?: string[];
+  /** The connection names a key and its address would carry it in the clear (plain http on the internet): no key is kept for it. */
+  insecureSecret?: 'cleartext' | 'not_http';
+}
+
+/** One key of a connection: its name, what to call it, and whether it is stored (never its value). */
+export interface ConnectionSecret {
+  name: string;
+  label?: string;
+  helpUrl?: string;
+  optional?: boolean;
+  configured: boolean;
 }
 
 export interface McpStatusResponse {
@@ -1230,6 +1245,11 @@ export class ApiService {
   // ── Native addons ──
   getNativeAddons(): Observable<{ addons: NativeAddon[]; problems?: AddonProblem[] }> {
     return this.http.get<{ addons: NativeAddon[]; problems?: AddonProblem[] }>(`${this.base}/system/addons`);
+  }
+
+  /** Saves one key of a connection in the key store (an empty value removes it). */
+  setConnectionSecret(server: string, name: string, value: string): Observable<{ success: boolean; secrets: ConnectionSecret[] }> {
+    return this.http.put<{ success: boolean; secrets: ConnectionSecret[] }>(`${this.base}/connections/${encodeURIComponent(server)}/secrets`, { name, value });
   }
 
   saveNativeAddons(state: Record<string, boolean>): Observable<void> {

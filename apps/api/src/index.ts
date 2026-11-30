@@ -24,7 +24,8 @@ import {
   envFile,
   keyStoreFile,
   keyStoreDir,
-  readLocalLlmEnv, scenesDir, skillsDir, resultsDir, readStore, writeStore, keystoreStatus } from "@hydraops/config";
+  readLocalLlmEnv, scenesDir, skillsDir, resultsDir, readStore, writeStore, keystoreStatus,
+  CONNECTIONS_REGISTRY_FILE, SECRET_NAME_RE, connectionKeyName, connectionRegistry, connectionSecretsOf, insecureSecretUrl, isConnectionKeyName, localSecretRefs } from "@hydraops/config";
 import { createRequire } from "node:module";
 import { resolveLatestRelease, type LatestFailure } from "./latest-release.js";
 import { changedAppFiles, STATUS_ARGS } from "./update-check.js";
@@ -2236,7 +2237,7 @@ async function syncConfigToDb() {
 }
 
 // Perform sync on startup, then pull real keys out of DB/.env into the key store
-syncConfigToDb().then(() => migrateKeysToStore());
+syncConfigToDb().then(() => migrateKeysToStore()).then(async () => syncConnectionSecrets(await readMcpConfig())).catch(() => {});
 
 /**
  * One change of the configuration at a time. A save reads the key store and the .env, changes
@@ -2248,6 +2249,47 @@ function oneConfigChangeAtATime<T>(change: () => Promise<T>): Promise<T> {
   const run = configTurn.then(change);
   configTurn = run.catch(() => {});
   return run;
+}
+
+// --- The keys of the connections (see @hydraops/config connection-secrets.ts) ---
+
+const CONNECTIONS_REGISTRY_PATH = path.join(keyStoreDir, CONNECTIONS_REGISTRY_FILE);
+let connectionsRegistryWritten = "";
+
+/**
+ * Called whenever the connections' configuration is written, and once at start: tells the
+ * key-proxy which connections have a key (their address and the headers that carry it), and
+ * forgets the keys of the connections that are no longer there. A failure here is logged and
+ * leaves the configuration saved: the connection then says it has no key, which is true.
+ */
+async function syncConnectionSecrets(cfg: { mcpServers?: Record<string, any> } | null | undefined): Promise<void> {
+  try {
+    const registry = connectionRegistry(cfg ?? {});
+    const text = JSON.stringify(registry);
+    if (text !== connectionsRegistryWritten) {
+      await writeStore(CONNECTIONS_REGISTRY_PATH, registry);
+      connectionsRegistryWritten = text;
+    }
+    // The names the stored keys may have now: one per secret of each connection, at its address.
+    // A connection that was removed, renamed or moved to another host leaves none of its keys.
+    const current = new Set<string>();
+    for (const [name, entry] of Object.entries<any>(cfg?.mcpServers ?? {})) for (const sec of connectionSecretsOf(entry)) current.add(connectionKeyName(name, entry?.url, sec.name));
+    await oneConfigChangeAtATime(async () => {
+      const store = await loadKeyStore();
+      const gone = Object.keys(store).filter((k) => isConnectionKeyName(k) && !current.has(k));
+      if (!gone.length) return;
+      for (const k of gone) delete store[k];
+      await saveKeyStore(store);
+      console.log(`[api] key store: forgot ${gone.length} connection key(s) whose connection was removed, renamed or moved to another address`);
+    });
+  } catch (err: any) {
+    console.error("[api] syncing the connections' keys failed:", err?.message ?? err);
+  }
+}
+
+/** The keys a connection takes and whether each one is stored: names and flags, never a value. */
+function connectionSecretsStatus(name: string, entry: any, store: Record<string, string>) {
+  return connectionSecretsOf(entry).map((s) => ({ ...s, configured: isRealKeyValue(store[connectionKeyName(name, entry?.url, s.name)] || "") }));
 }
 
 api.post("/config", (req, res) => oneConfigChangeAtATime(async () => {
@@ -3325,6 +3367,7 @@ api.post("/system/mcp", async (req, res) => {
       .values({ key: "mcp_servers_config", value, updatedAt: new Date() })
       .onConflictDoUpdate({ target: systemConfigs.key, set: { value, updatedAt: new Date() } })
       .run();
+    await syncConnectionSecrets(req.body);
     res.json({ success: true });
   } catch (err: any) {
     console.error("[api] POST /system/mcp failed", err);
@@ -5987,6 +6030,7 @@ async function writeMcpConfig(cfg: { mcpServers: Record<string, any> }): Promise
   const value = JSON.stringify(cfg);
   await (db as any).insert(systemConfigs).values({ key: "mcp_servers_config", value, updatedAt: new Date() })
     .onConflictDoUpdate({ target: systemConfigs.key, set: { value, updatedAt: new Date() } }).run();
+  await syncConnectionSecrets(cfg);
 }
 /** The best state any worker reports for each server (a worker only connects what its agents use). */
 async function mcpStatusByServer(): Promise<Map<string, any>> {
@@ -6007,6 +6051,7 @@ async function mcpStatusByServer(): Promise<Map<string, any>> {
 api.get("/connections", connectionsLimiter, async (_req, res) => {
   try {
     const [config, status] = await Promise.all([readMcpConfig(), mcpStatusByServer()]);
+    const keyStore = await loadKeyStore().catch(() => ({} as Record<string, string>));
     // Which agents were given each server: the same rule the gate applies to tools.md.
     const dirs = await readdir(agentsDir, { withFileTypes: true }).catch(() => []);
     const agentLines: { name: string; lines: string[] }[] = [];
@@ -6029,6 +6074,7 @@ api.get("/connections", connectionsLimiter, async (_req, res) => {
         preset: marker ? { name: marker.name, version: marker.version, modified: isPresetEntryModified(cfg) } : null,
         classified: !!(cfg?.toolRisk && typeof cfg.toolRisk === "object" && Object.keys(cfg.toolRisk).length),
         launcher: typeof cfg?.command === "string" ? cfg.command : cfg?.url ? "url" : "",
+        secrets: connectionSecretsStatus(name, cfg, keyStore),
         agents: agentLines.filter((a) => a.lines.some((l) => l === key || l.startsWith(key + "_"))).map((a) => a.name),
       };
     });
@@ -6141,6 +6187,48 @@ api.put("/connections/:server/env", connectionsLimiter, async (req, res) => {
     res.json({ success: true, env: installedEnvOf(entry), cwd: await resolvedCwdOf(entry) });
   } catch (err: any) {
     console.error("[api] PUT /connections/:server/env failed", err);
+    res.status(500).json({ error: "internal_error" });
+  }
+});
+
+// Add-ons → MCP servers → a connection's key field. The key goes to the encrypted key store,
+// under the connection's name; the entry keeps only its name ({{secret:NAME}}). An empty value
+// removes it. For any connection reached by a URL, from the catalog or written by hand.
+api.put("/connections/:server/secrets", connectionsLimiter, async (req, res) => {
+  try {
+    const server = String(req.params.server);
+    const name = String(req.body?.name ?? "");
+    const value = req.body?.value;
+    if (!SECRET_NAME_RE.test(name)) return res.status(400).json({ error: "invalid_name" });
+    if (typeof value !== "string" || value.length > 4000 || /[\u0000-\u001f\u007f]/.test(value)) return res.status(400).json({ error: "invalid_value" });
+    const config = await readMcpConfig();
+    if (!Object.prototype.hasOwnProperty.call(config.mcpServers, server)) return res.status(404).json({ error: "not_found" });
+    const entry = config.mcpServers[server];
+    // Only a key the connection's own headers name can be stored for it.
+    if (!connectionSecretsOf(entry).some((s) => s.name === name)) return res.status(400).json({ error: "unknown_secret" });
+    // A key is not stored for an address that would carry it in the clear over the internet.
+    if (insecureSecretUrl(entry)) return res.status(400).json({ error: "insecure_url" });
+    const trimmed = value.trim();
+    // A masked value sent back unchanged is not a new key.
+    if (trimmed.includes(KEY_MASK_DOTS)) return res.status(400).json({ error: "invalid_value" });
+    await oneConfigChangeAtATime(async () => {
+      const store = await loadKeyStore();
+      const keyName = connectionKeyName(server, entry?.url, name);
+      if (trimmed) store[keyName] = trimmed; else delete store[keyName];
+      await saveKeyStore(store);
+    });
+    // The key-proxy learns of the connection if this is the first time it has a key.
+    await syncConnectionSecrets(config);
+    // The connection is tried again at once with what was just saved, instead of on its next
+    // retry: the worker that runs it reads this on its heartbeat, as for the Reconnect button.
+    if (entry?.switch !== "off") {
+      const again = JSON.stringify({ server, at: Date.now() });
+      await (db as any).insert(systemConfigs).values({ key: "mcp_servers_reconnect", value: again, updatedAt: new Date() })
+        .onConflictDoUpdate({ target: systemConfigs.key, set: { value: again, updatedAt: new Date() } }).run();
+    }
+    res.json({ success: true, secrets: connectionSecretsStatus(server, entry, await loadKeyStore()) });
+  } catch (err: any) {
+    console.error("[api] PUT /connections/:server/secrets failed", err?.message ?? err);
     res.status(500).json({ error: "internal_error" });
   }
 });
@@ -6383,6 +6471,7 @@ api.get("/system/mcp/status", async (_req, res) => {
     ]);
     const config = cfgRows[0] ? JSON.parse(cfgRows[0].value) : { mcpServers: {} };
     const reports: any[][] = stRows.map((r: any) => { try { return JSON.parse(r.value); } catch { return []; } });
+    const keyStore = await loadKeyStore().catch(() => ({} as Record<string, string>));
 
     const STATE_RANK: Record<string, number> = { connected: 5, connecting: 4, timeout: 3, failed: 2, disconnected: 1 };
     const bestReport = (name: string) => {
@@ -6405,6 +6494,12 @@ api.get("/system/mcp/status", async (_req, res) => {
         unclassified: enabled ? (st?.unclassified ?? 0) : 0,
         transport: st?.transport ?? "unknown",
         error: st?.error,
+        // The keys this connection takes (names and whether each is stored, never a value).
+        secrets: connectionSecretsStatus(name, cfg, keyStore),
+        // A key named in a connection that is a program started here: it cannot be honoured.
+        ...(localSecretRefs(cfg).length ? { localSecrets: localSecretRefs(cfg) } : {}),
+        // A key named in a connection whose address would carry it in the clear: it is not kept.
+        ...(insecureSecretUrl(cfg) ? { insecureSecret: insecureSecretUrl(cfg) } : {}),
       };
     });
 

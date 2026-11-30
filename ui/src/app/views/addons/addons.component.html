@@ -113,9 +113,14 @@
       @if (mcpStatus(); as st) {
         @for (server of st.servers; track server.name) {
           <div class="addon-card" [class.dimmed]="server.state === 'off'" [appFoldCard]="'mcp:' + server.name">
+           <div class="addon-row">
             <span class="state-dot" [style.background]="stateColor(server.state)"></span>
             <div class="addon-info">
-              <span class="addon-name">{{ server.name }}</span>
+              <span class="addon-name">{{ server.name }}
+                @for (sec of (server.insecureSecret ? [] : server.secrets ?? []); track sec.name) {
+                  <span class="addon-badge" [class.key-ok]="sec.configured">{{ (sec.configured ? 'addons.keyConfigured' : sec.optional ? 'addons.keyOptional' : 'addons.keyMissing') | translate }}</span>
+                }
+              </span>
               <span class="addon-type">
                 {{ 'addons.state.' + server.state | translate }}
                 @if (server.toolCount > 0) {
@@ -128,10 +133,46 @@
               @if (server.error) {
                 <span class="addon-error">{{ server.error }}</span>
               }
+              @if (server.insecureSecret) {
+                <span class="addon-error">{{ 'addons.insecureSecret' | translate }}</span>
+              }
+              @if (server.localSecrets?.length) {
+                <span class="addon-error">{{ 'addons.localSecret' | translate:{ name: server.localSecrets![0] } }}</span>
+              }
             </div>
             <button class="toggle-btn" [class.on]="server.switch === 'on'" (click)="toggleServer(server.name)">
               {{ server.switch === 'on' ? 'ON' : 'OFF' }}
             </button>
+           </div>
+            @for (sec of (server.insecureSecret ? [] : server.secrets ?? []); track sec.name) {
+              <div class="addon-keyrow">
+                <input
+                  type="password"
+                  class="key-input"
+                  autocomplete="off"
+                  [attr.aria-label]="sec.label || sec.name"
+                  [placeholder]="sec.configured ? '••••••••••••' : (sec.label || sec.name)"
+                  [value]="keyInput()[secretField(server.name, sec.name)] ?? ''"
+                  (input)="updateKeyInput(secretField(server.name, sec.name), $any($event.target).value)"
+                  (keyup.enter)="saveConnectionSecret(server.name, sec.name)"
+                />
+                <button class="btn-primary key-save" [disabled]="!(keyInput()[secretField(server.name, sec.name)] || '').trim()" (click)="saveConnectionSecret(server.name, sec.name)">
+                  {{ 'addons.saveKey' | translate }}
+                </button>
+                @if (sec.configured) {
+                  <button class="btn-secondary key-save" (click)="removeConnectionSecret(server.name, sec.name)">{{ 'addons.removeKey' | translate }}</button>
+                }
+                @if (keySaved()[secretField(server.name, sec.name)]) {
+                  <span class="saved-msg">✓ {{ 'common.saved' | translate }}</span>
+                }
+                @if (sec.helpUrl) {
+                  <a class="key-help" [href]="sec.helpUrl" target="_blank" rel="noopener">{{ 'addons.getKey' | translate }}</a>
+                }
+              </div>
+            }
+            @if (server.secrets?.length && !server.insecureSecret) {
+              <span class="addon-type key-note">{{ 'addons.connectionKeyNote' | translate }}</span>
+            }
           </div>
         }
         @if (st.servers.length === 0) {

@@ -88,6 +88,27 @@ export class AddonsComponent implements OnInit {
     });
   }
 
+  // ── A connection's key: saved in the key store, never in the connection's entry ──
+  secretField(server: string, secret: string): string { return `mcp:${server}:${secret}`; }
+
+  saveConnectionSecret(server: string, secret: string): void {
+    const field = this.secretField(server, secret);
+    const value = (this.keyInput()[field] || '').trim();
+    if (!value) return;
+    this.api.setConnectionSecret(server, secret, value).subscribe(r => {
+      this.mcpStatus.update(st => st && { ...st, servers: st.servers.map(s => (s.name === server ? { ...s, secrets: r.secrets } : s)) });
+      this.keyInput.update(m => ({ ...m, [field]: '' }));
+      this.keySaved.update(m => ({ ...m, [field]: true }));
+      setTimeout(() => this.keySaved.update(m => ({ ...m, [field]: false })), 2000);
+    });
+  }
+
+  removeConnectionSecret(server: string, secret: string): void {
+    this.api.setConnectionSecret(server, secret, '').subscribe(r => {
+      this.mcpStatus.update(st => st && { ...st, servers: st.servers.map(s => (s.name === server ? { ...s, secrets: r.secrets } : s)) });
+    });
+  }
+
   // ── MCP servers ──
   toggleServer(name: string): void {
     const cfg = this.mcpConfig();
