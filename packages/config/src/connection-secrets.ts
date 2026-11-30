@@ -90,7 +90,16 @@ function originOf(url: unknown): string {
  * does one connection before and after its address moves to another host.
  */
 export function connectionKeyName(server: string, url: unknown, secret: string): string {
-  const slug = String(server).trim().toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 24) || "CONNECTION";
+  // The readable part, built one character at a time: runs of anything else become one "_",
+  // none at either end. (No pattern runs over the name, however long or odd it is.)
+  let slug = "";
+  for (const ch of String(server).slice(0, 200).toUpperCase()) {
+    if ((ch >= "A" && ch <= "Z") || (ch >= "0" && ch <= "9")) slug += ch;
+    else if (slug && !slug.endsWith("_")) slug += "_";
+    if (slug.length >= 24) break;
+  }
+  if (slug.endsWith("_")) slug = slug.slice(0, -1);
+  if (!slug) slug = "CONNECTION";
   const id = createHash("sha256").update(`${String(server)}\n${originOf(url)}`).digest("hex").slice(0, 16).toUpperCase();
   return `MCP__${slug}_${id}__${secret}`;
 }
