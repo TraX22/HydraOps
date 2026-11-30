@@ -19,9 +19,9 @@
                 @if (p.manifest; as m) {
                   <span class="addon-type">{{ m.description }}</span>
                   <span class="addon-type pkg-meta">
-                    @if (m.author) { {{ 'addons.by' | translate:{ author: m.author } }} }
-                    @if (m.license) { · {{ m.license }} }
-                    · <code>my_addons/{{ p.folder }}</code>
+                    @if (m.author) { {{ 'addons.by' | translate:{ author: m.author } }} · }
+                    @if (m.license) { {{ m.license }} · }
+                    <code>my_addons/{{ p.folder }}</code>
                     @if (m.homepage) { · <a [href]="m.homepage" target="_blank" rel="noopener">{{ 'addons.homepage' | translate }}</a> }
                   </span>
                 } @else {
