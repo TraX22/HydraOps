@@ -96,6 +96,8 @@ Cada servidor tiene su interruptor, y la vista muestra su estado real según lo 
 
 Los servidores empiezan a conectarse **cuando arranca la app**, no con la primera tarea. Cada worker conecta solo los servidores que usan sus agentes: uno que ningún agente tiene en sus herramientas no se arranca. Si uno no conectó (docker todavía levantando, la aplicación que maneja estaba cerrada), se **reintenta solo** en la tarea siguiente, como mucho una vez por minuto; y si un servidor avisa que perdió su conexión (cerraste y reabriste Blender, por ejemplo), HydraOps lo reinicia para que se reconecte. No hace falta tocar la configuración.
 
+Cuando una conexión que es un programa en tu computadora no arranca, su tarjeta dice por qué: lo que el programa escribió antes de irse (un paquete que no encontró, una dirección en uso, una opción equivocada), sin la traza. Antes se quita de ahí todo lo que sea una clave, incluidas las de la propia conexión.
+
 Cuando un agente le pasa a una conexión un archivo que la conversación nombra (un adjunto, que aparece como `storage/uploads/<nombre>`, o un archivo que produjo esta tarea), la conexión recibe la ruta completa del archivo en esta computadora, así lo encuentra; una conexión en otra máquina recibe el nombre tal como está escrito.
 
 ### Imágenes que devuelve una herramienta

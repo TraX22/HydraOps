@@ -700,7 +700,9 @@ export interface ConnectionPreview {
   preset: {
     name: string; title: string; description: string; version: string; author: string; homepage?: string;
     requires: { launcher: string; notes: string[]; setup: { run?: string; then?: string }[] };
-    server: { command?: string; args?: string[]; cwd?: string; env?: Record<string, string>; url?: string; toolTimeoutSeconds?: number };
+    server: { command?: string; args?: string[]; cwd?: string; env?: Record<string, string>; url?: string; headers?: Record<string, string>; toolTimeoutSeconds?: number };
+    /** The keys the connection takes: typed in its card after installing, kept in the key store. */
+    secrets?: { name: string; label?: string; helpUrl?: string; optional?: boolean }[];
     toolRisk: Record<string, McpToolClass>;
     toolsMd: string;
     tips: string[];

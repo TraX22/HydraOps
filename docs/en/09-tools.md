@@ -427,6 +427,8 @@ A **connection** is an MCP server that is already configured: Blender, a real br
 
 Connections come from the same public catalog as skills ([HydraOps-Skills](https://github.com/TraX22/HydraOps-Skills), the `presets/` folder). A connection is **configuration, not code**: installing one writes an entry in your MCP configuration and nothing else. The server program is published by a third party and fetched by the launcher it uses.
 
+A connection can need a **key** (Context7, say). The catalog entry never carries one: it names the keys it takes, and the preview lists them before you install, each marked optional or required, with a link to where it is obtained. You type the key afterwards, on the connection's card in [Add-ons](./08-addons.md#a-connections-key), and it is saved in the encrypted key store.
+
 ### What each one needs
 
 Each connection uses the lightest launcher that works:

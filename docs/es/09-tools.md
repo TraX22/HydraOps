@@ -427,6 +427,8 @@ Una **conexión** es un servidor MCP ya configurado: Blender, un navegador real,
 
 Las conexiones salen del mismo catálogo público que las skills ([HydraOps-Skills](https://github.com/TraX22/HydraOps-Skills), carpeta `presets/`). Una conexión es **configuración, no código**: instalarla escribe una entrada en tu configuración MCP y nada más. El programa del servidor lo publica un tercero y lo trae el lanzador que corresponda.
 
+Una conexión puede necesitar una **clave** (Context7, por ejemplo). La entrada del catálogo nunca trae una: nombra las claves que pide, y la vista previa las lista antes de instalar, cada una marcada como opcional u obligatoria, con un enlace a dónde se consigue. La clave la escribes después, en la tarjeta de la conexión en [Add-ons](./08-addons.md#la-clave-de-una-conexión), y se guarda en el almacén cifrado.
+
 ### Qué necesita cada una
 
 Cada conexión usa el lanzador más liviano que sirva:

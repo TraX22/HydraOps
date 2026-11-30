@@ -48,3 +48,5 @@
 .env-actions small.bad { color: #ef4444; }
 .cwd-label { white-space: nowrap; }
 .req-row .mark { width: auto; }
+/* The keys a connection takes, in its preview. */
+.key-link { margin-left: 6px; font-size: 12px; }
