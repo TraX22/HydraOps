@@ -162,6 +162,23 @@
         }
       </div>
 
+      <!-- The keys it takes: said before installing, typed after, in the connection's card -->
+      @if (d.preset.secrets?.length) {
+        <div class="box keys-box">
+          <h4>{{ 'herramientas.connections.keys' | translate }}</h4>
+          @for (k of d.preset.secrets; track k.name) {
+            <div class="req-row">
+              <span class="mark" [class.q]="k.optional" [class.bad]="!k.optional">{{ k.optional ? '○' : '●' }}</span>
+              <span><b>{{ k.label || k.name }}</b>
+                <small> — {{ (k.optional ? 'herramientas.connections.keyOptional' : 'herramientas.connections.keyRequired') | translate }}</small>
+                @if (k.helpUrl) { <a class="hint-link key-link" [href]="k.helpUrl" target="_blank" rel="noopener">{{ 'addons.getKey' | translate }}</a> }
+              </span>
+            </div>
+          }
+          <div class="req-row"><small>{{ 'herramientas.connections.keysHint' | translate }}</small></div>
+        </div>
+      }
+
       <div class="box">
         <h4>{{ 'herramientas.connections.startsWith' | translate }}</h4>
         <pre>{{ d.commandLine }}</pre>

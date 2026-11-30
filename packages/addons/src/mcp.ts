@@ -6,6 +6,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { HydraTool } from "./types.js";
 import { classifyMcpTool } from "./provenance.js";
+import { redactSecrets } from "./guard.js";
 import path from "node:path";
 import { readFile, stat } from "node:fs/promises";
 import { MIN_TOOL_TIMEOUT_SECONDS, MAX_TOOL_TIMEOUT_SECONDS, expandServerArgs, expandServerCwd } from "./presets.js";
@@ -203,6 +204,50 @@ async function localSecretsFor(serverName: string): Promise<Record<string, strin
   return secrets;
 }
 
+/** How much of what a program wrote to its error output is kept, to say why it did not start. */
+const STDERR_TAIL_CHARS = 4000;
+const NOISE_HAS_WORD = /[A-Za-z0-9]{2}/;
+const NOISE_RUNTIME = /^(Node\.js v\d|node:internal\/|Traceback \(most recent call last\))/;
+// "Error: …", "ModuleNotFoundError: …", "error: …", "fatal: …", "panic: …"
+const ERROR_LINE = /^([A-Za-z_.]{0,60}(Error|Exception)|error|fatal|panic)\b[:\s]/;
+
+/**
+ * The last words of a program that did not start, short enough for its card: its last few
+ * lines of error output, without colour codes, with anything that looks like a key taken
+ * out. Empty when it wrote nothing.
+ */
+export function programLastWords(stderr: string, maxLines = 4, maxChars = 500): string {
+  const plain = String(stderr ?? "")
+    // Colour and cursor codes of a terminal.
+    .replace(/\u001b\[[0-9;?]*[ -\/]*[@-~]/g, "")
+    .replace(/\r/g, "");
+  // Without what says nothing by itself: the frames of a stack, a lone bracket, the caret
+  // under a line of code, the runtime's signature.
+  const noise = (l: string) => l.startsWith("at ") || !NOISE_HAS_WORD.test(l) || l === "throw err;" || NOISE_RUNTIME.test(l) || l.startsWith('File "');
+  const lines = plain.split("\n").map((l) => l.trim()).filter((l) => l && !noise(l));
+  if (!lines.length) return "";
+  // The line that names the error leads, with what follows it; a program that names none
+  // gives its last lines.
+  let from = -1;
+  for (let i = lines.length - 1; i >= 0; i--) if (ERROR_LINE.test(lines[i])) { from = i; break; }
+  const picked = from >= 0 ? lines.slice(from, from + maxLines) : lines.slice(-maxLines);
+  let text = redactSecrets(picked.join(" · "));
+  if (text.length > maxChars) text = from >= 0 ? text.slice(0, maxChars - 1) + "…" : "…" + text.slice(-(maxChars - 1));
+  return text;
+}
+
+/**
+ * What a connection's card says when its program could not be started: the error, and what
+ * the program itself said before it went. "Connection closed" alone tells the user nothing:
+ * the reason (a missing package, a wrong argument, an address in use) is in its last lines.
+ */
+export function startFailureMessage(error: string, stderr: string): string {
+  const said = programLastWords(stderr);
+  const base = /Connection closed/i.test(error) ? "The program ended before it answered" : error;
+  if (!said) return /Connection closed/i.test(error) ? `${base}, without saying why.` : base;
+  return `${base}. It said: ${said}`;
+}
+
 // A server that did not connect, or connected with nothing to offer, is retried by the next
 // task or heartbeat, not more often than this.
 const RETRY_COOLDOWN_MS = 60_000;
@@ -297,6 +342,9 @@ export class McpClientManager {
   // says back (a tool's result, an error): a server that repeats its own key does not get it
   // to the model, the task's record or a log.
   private handedSecrets = new Map<string, string[]>();
+
+  // The end of what each started program wrote to its error output, to say why it did not start.
+  private lastStderr = new Map<string, string>();
 
   /** `text` without the keys the server's program was started with. */
   private withoutSecrets(serverName: string, text: string): string {
@@ -500,6 +548,16 @@ export class McpClientManager {
               args,
               env: { ...process.env, ...childEnv } as Record<string, string>,
               ...(cwd ? { cwd } : {}),
+              // Read here instead of going straight to this process's own error output: its
+              // last lines are what the card shows when the program does not start.
+              stderr: "pipe",
+            });
+            this.lastStderr.set(serverName, "");
+            transport.stderr?.on("data", (chunk: unknown) => {
+              // The program's keys never reach a log, even when the program prints them.
+              const text = this.withoutSecrets(serverName, String(chunk));
+              process.stderr.write(text);
+              this.lastStderr.set(serverName, ((this.lastStderr.get(serverName) ?? "") + text).slice(-STDERR_TAIL_CHARS));
             });
             client = new Client({ name: "hydraops", version: "1.0.0" }, { capabilities: {} });
             await client.connect(transport);
@@ -588,7 +646,9 @@ export class McpClientManager {
       } catch (err: any) {
         const isTimeout = err.message?.includes('Timeout');
         const state: McpServerState = isTimeout ? 'timeout' : 'failed';
-        const errorMsg = this.withoutSecrets(serverName, err.message || 'Unknown error');
+        const rawError = this.withoutSecrets(serverName, err.message || 'Unknown error');
+        // A program that did not start: what it said before it went is the reason.
+        const errorMsg = config.command && !isTimeout ? startFailureMessage(rawError, this.lastStderr.get(serverName) ?? "") : rawError;
 
         console.error(`[MCP] ❌ Server ${serverName} ${state}: ${errorMsg}`);
 
