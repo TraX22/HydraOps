@@ -3381,6 +3381,31 @@ api.post("/system/mcp", async (req, res) => {
 // The registry is only used to enumerate tools for the UI — execute() never runs here.
 const addonsRegistry = await createRegistry();
 
+// Removing an add-on switches its tools off so that no process still holding them serves
+// them. That switch is only for the processes of that moment: here, in a start after it, it is
+// cleared, or the same add-on copied in again would come back switched off with no reason.
+const REMOVED_ADDON_TOOLS_KEY = "addons_removed_tools";
+const readConfigJson = async (key: string, fallback: any) => {
+  const rows = await (db as any).select().from(systemConfigs).where(eq(systemConfigs.key, key)).limit(1);
+  try { return rows[0] ? JSON.parse(rows[0].value) : fallback; } catch { return fallback; }
+};
+const writeConfigJson = async (key: string, data: unknown) => {
+  const value = JSON.stringify(data);
+  await (db as any).insert(systemConfigs).values({ key, value, updatedAt: new Date() })
+    .onConflictDoUpdate({ target: systemConfigs.key, set: { value, updatedAt: new Date() } }).run();
+};
+try {
+  const removed = await readConfigJson(REMOVED_ADDON_TOOLS_KEY, []);
+  if (Array.isArray(removed) && removed.length) {
+    const state = await readConfigJson("native_addons_state", {});
+    for (const name of removed) if (typeof name === "string" && state[name] === false) delete state[name];
+    await writeConfigJson("native_addons_state", state);
+    await writeConfigJson(REMOVED_ADDON_TOOLS_KEY, []);
+  }
+} catch (err: any) {
+  console.error("[api] could not clear the switches of removed add-ons", err?.message ?? err);
+}
+
 // UI-friendly Spanish descriptions for the built-in tools; custom addons show their own
 const ADDON_DESCRIPTION_OVERRIDES: Record<string, string> = {
   web_search: "Busca información actualizada en internet (DuckDuckGo).",
@@ -3489,12 +3514,11 @@ api.delete("/system/addons/:folder", addonsLimiter, async (req, res) => {
     const known = addonsRegistry.loadedAddons.find((a) => a.folder === folder);
     const tools = known?.tools ?? [];
     if (tools.length) {
-      const rows = await (db as any).select().from(systemConfigs).where(eq(systemConfigs.key, "native_addons_state")).limit(1);
-      const state: Record<string, unknown> = rows[0] ? JSON.parse(rows[0].value) : {};
+      const state: Record<string, unknown> = await readConfigJson("native_addons_state", {});
       for (const name of tools) state[name] = false;
-      const value = JSON.stringify(state);
-      await (db as any).insert(systemConfigs).values({ key: "native_addons_state", value, updatedAt: new Date() })
-        .onConflictDoUpdate({ target: systemConfigs.key, set: { value, updatedAt: new Date() } }).run();
+      await writeConfigJson("native_addons_state", state);
+      const removed = await readConfigJson(REMOVED_ADDON_TOOLS_KEY, []);
+      await writeConfigJson(REMOVED_ADDON_TOOLS_KEY, [...new Set([...(Array.isArray(removed) ? removed : []), ...tools])]);
     }
     await rm(real, { recursive: true, force: true });
     addonsRegistry.forgetAddon(folder);
