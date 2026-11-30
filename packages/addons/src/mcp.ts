@@ -9,6 +9,7 @@ import { classifyMcpTool } from "./provenance.js";
 import { redactSecrets } from "./guard.js";
 import path from "node:path";
 import { readFile, stat } from "node:fs/promises";
+import { StringDecoder } from "node:string_decoder";
 import { MIN_TOOL_TIMEOUT_SECONDS, MAX_TOOL_TIMEOUT_SECONDS, expandServerArgs, expandServerCwd } from "./presets.js";
 import { LOCAL_SECRETS_ROUTE, PROXY_TOKEN_FILE, PROXY_TOKEN_HEADER, fillLocalSecrets, insecureSecretUrl, isSecretLocal, isSecretRemote, keyStoreDir, proxiedConnection } from "@hydraops/config";
 
@@ -204,6 +205,68 @@ async function localSecretsFor(serverName: string): Promise<Record<string, strin
   return secrets;
 }
 
+/**
+ * Takes a program's output as it arrives, in pieces cut anywhere (in the middle of a line, of
+ * a key, of a character), and gives it back in whole lines, each gone through by `scrub`
+ * before it is given to `emit`. Looking for a key piece by piece would miss one that came in
+ * two halves. A line that never ends is not held for ever: past `maxCarry` characters it is
+ * scrubbed and given back, except its last `keep` characters, which wait for the rest (so a
+ * key cut there is still found whole). `end` gives back what is left.
+ */
+export function lineScrubber(scrub: (line: string) => string, emit: (text: string) => void, maxCarry = 16384, keep = 4096) {
+  const decoder = new StringDecoder("utf8");
+  let carry = "";
+  const drain = () => {
+    let at: number;
+    while ((at = carry.indexOf("\n")) >= 0) {
+      emit(scrub(carry.slice(0, at + 1)));
+      carry = carry.slice(at + 1);
+    }
+    if (carry.length > maxCarry) {
+      const clean = scrub(carry);
+      emit(clean.slice(0, Math.max(0, clean.length - keep)));
+      carry = clean.slice(Math.max(0, clean.length - keep));
+    }
+  };
+  return {
+    write(chunk: unknown): void {
+      carry += typeof chunk === "string" ? chunk : Buffer.isBuffer(chunk) ? decoder.write(chunk) : String(chunk ?? "");
+      drain();
+    },
+    end(): void {
+      carry += decoder.end();
+      drain();
+      if (carry) { emit(scrub(carry)); carry = ""; }
+    },
+  };
+}
+
+/** A variable or an option whose name says its value is a secret. */
+const SECRET_NAME = /(key|token|secret|passw|pwd|auth|credential|bearer)/i;
+
+/**
+ * The values an entry holds, written by hand, under a name that says they are secret: the
+ * value of a variable called API_KEY or GITHUB_TOKEN, the argument after `--api-key` or
+ * `--token`, the value in `--password=…`. A program that prints one of them when it fails
+ * must not get it onto its card or into a log. A value that only names a key
+ * (`{{secret:NAME}}`) or is too short to be one is left out.
+ */
+export function sensitiveLiteralsOf(entry: unknown): string[] {
+  const e = entry && typeof entry === "object" ? (entry as Record<string, unknown>) : {};
+  const out: string[] = [];
+  const take = (v: unknown) => { if (typeof v === "string" && v.trim().length >= 8 && !v.includes("{{") && !out.includes(v.trim())) out.push(v.trim()); };
+  const env = e.env && typeof e.env === "object" && !Array.isArray(e.env) ? (e.env as Record<string, unknown>) : {};
+  for (const [name, value] of Object.entries(env)) if (SECRET_NAME.test(name)) take(value);
+  const args = Array.isArray(e.args) ? e.args.filter((a): a is string => typeof a === "string") : [];
+  for (let i = 0; i < args.length; i++) {
+    if (!args[i].startsWith("-") || !SECRET_NAME.test(args[i])) continue;
+    const eq = args[i].indexOf("=");
+    if (eq > 0) take(args[i].slice(eq + 1));
+    else if (i + 1 < args.length && !args[i + 1].startsWith("-")) take(args[i + 1]);
+  }
+  return out;
+}
+
 /** How much of what a program wrote to its error output is kept, to say why it did not start. */
 const STDERR_TAIL_CHARS = 4000;
 const NOISE_HAS_WORD = /[A-Za-z0-9]{2}/;
@@ -345,12 +408,21 @@ export class McpClientManager {
 
   // The end of what each started program wrote to its error output, to say why it did not start.
   private lastStderr = new Map<string, string>();
+  // What flushes the rest of a program's error output (a last line without its line break).
+  private stderrFlush = new Map<string, () => void>();
 
   /** `text` without the keys the server's program was started with. */
   private withoutSecrets(serverName: string, text: string): string {
     let out = text;
     for (const secret of this.handedSecrets.get(serverName) ?? []) if (secret.length >= 6) out = out.split(secret).join("[key removed]");
     return out;
+  }
+
+  /** Forgets what a server's program wrote and was given: called when it is stopped or started again. */
+  private forgetProgramOutput(serverName: string): void {
+    this.lastStderr.delete(serverName);
+    this.stderrFlush.delete(serverName);
+    this.handedSecrets.delete(serverName);
   }
 
   // The config the servers were last (re)connected from, and the connection round in
@@ -420,6 +492,7 @@ export class McpClientManager {
     try { await this.clients.get(serverName)?.close(); } catch (_) {}
     this.clients.delete(serverName);
     this.transports.delete(serverName);
+    this.forgetProgramOutput(serverName);
     for (const toolName of this.serverTools.get(serverName) ?? []) this.mcpTools.delete(toolName);
     this.serverTools.delete(serverName);
     this.serverStatuses.delete(serverName);
@@ -535,14 +608,18 @@ export class McpClientManager {
             // A program that names a key ({{secret:NAME}} in an argument or a variable) is given
             // it now, for this start: asked of the key-proxy, put where the entry says, and not
             // kept by this process beyond what it needs to take it out of the program's answers.
-            this.handedSecrets.delete(serverName);
+            this.forgetProgramOutput(serverName);
+            // What must never come back out of this program: the keys it is handed, and what
+            // its entry holds under a name that says "secret" (a token written there by hand).
+            const neverShown = sensitiveLiteralsOf(config);
             if (isSecretLocal(config)) {
               const secrets = await localSecretsFor(serverName);
               const filled = fillLocalSecrets(args, config.env || {}, secrets);
               args = filled.args;
               childEnv = filled.env;
-              this.handedSecrets.set(serverName, Object.values(secrets));
+              neverShown.push(...Object.values(secrets));
             }
+            this.handedSecrets.set(serverName, neverShown);
             transport = new StdioClientTransport({
               command: config.command,
               args,
@@ -553,12 +630,19 @@ export class McpClientManager {
               stderr: "pipe",
             });
             this.lastStderr.set(serverName, "");
-            transport.stderr?.on("data", (chunk: unknown) => {
-              // The program's keys never reach a log, even when the program prints them.
-              const text = this.withoutSecrets(serverName, String(chunk));
-              process.stderr.write(text);
-              this.lastStderr.set(serverName, ((this.lastStderr.get(serverName) ?? "") + text).slice(-STDERR_TAIL_CHARS));
-            });
+            // The program's keys never reach a log, even when the program prints them. Its
+            // output arrives in pieces cut anywhere, so it is taken line by line: a key is
+            // looked for in whole lines, never in a piece that may hold half of it.
+            const lines = lineScrubber(
+              (line) => redactSecrets(this.withoutSecrets(serverName, line)),
+              (text) => {
+                process.stderr.write(text);
+                this.lastStderr.set(serverName, ((this.lastStderr.get(serverName) ?? "") + text).slice(-STDERR_TAIL_CHARS));
+              },
+            );
+            this.stderrFlush.set(serverName, () => lines.end());
+            transport.stderr?.on("data", (chunk: unknown) => lines.write(chunk));
+            transport.stderr?.on("end", () => lines.end());
             client = new Client({ name: "hydraops", version: "1.0.0" }, { capabilities: {} });
             await client.connect(transport);
           } else if (config.url) {
@@ -647,8 +731,13 @@ export class McpClientManager {
         const isTimeout = err.message?.includes('Timeout');
         const state: McpServerState = isTimeout ? 'timeout' : 'failed';
         const rawError = this.withoutSecrets(serverName, err.message || 'Unknown error');
-        // A program that did not start: what it said before it went is the reason.
-        const errorMsg = config.command && !isTimeout ? startFailureMessage(rawError, this.lastStderr.get(serverName) ?? "") : rawError;
+        // A program that did not start: what it said before it went is the reason. Its last
+        // line may have come without a line break: it is taken in (and gone through) first.
+        this.stderrFlush.get(serverName)?.();
+        const errorMsg = config.command && !isTimeout ? this.withoutSecrets(serverName, startFailureMessage(rawError, this.lastStderr.get(serverName) ?? "")) : rawError;
+        // Kept no longer than it takes to say it.
+        this.lastStderr.delete(serverName);
+        this.stderrFlush.delete(serverName);
 
         console.error(`[MCP] ❌ Server ${serverName} ${state}: ${errorMsg}`);
 
