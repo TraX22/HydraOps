@@ -111,3 +111,7 @@
 .builtin-folded { margin: 0; }
 /* The grid is a flex box, which would otherwise win over the hidden attribute. */
 .addons-grid[hidden] { display: none; }
+.pkg-restart { font-size: 12px; border: 1px solid color-mix(in srgb, #d97706 45%, var(--border-color)); color: #b45309; border-radius: var(--radius-sm); padding: 7px 10px; }
+.update-badge { cursor: pointer; border: 1px solid #16a34a; color: #15803d; background: transparent; font-family: inherit; }
+.none-yet { margin: 0 0 10px; }
+.own-addons app-addon-catalog { display: block; margin-top: 12px; }

@@ -67,7 +67,18 @@ Each of your add-ons has one card in the Add-ons view: its name, version, author
 
 **Remove** deletes the add-on's folder from `my_addons/`. Its tools are switched off at once, so no agent can use them from that moment, and they are gone for good the next time HydraOps starts. An agent that had it keeps the name in its tools, without effect.
 
-Careful: your add-ons are your code and run unrestricted. Treat them as such.
+### Add-ons from the catalog
+
+Below your add-ons, the Add-ons view lists the ones published in the HydraOps catalog. **View and install** opens a preview before anything is written: what the add-on is, each of its tools with what it does, and every file of its code.
+
+- **It is installed switched off.** Its folder is written in `my_addons/`, it loads the next time HydraOps starts, and no agent can use its tools until you switch it on in its card. Then add its tools to the agents that should have them.
+- **What you install is what you read.** If the catalog changes between the preview and the install, nothing is written and you are asked to look again.
+- **Code that cannot load is refused.** An add-on may import `zod`, what Node.js brings and its own files. One that imports anything else, or a file outside its folder, has no install button, and the preview names the import.
+- **Your own folders are never replaced.** If `my_addons/` already has a folder of that name that you copied in yourself, the catalog one cannot be installed over it.
+
+When the catalog has a newer version, the add-on's card says so. The preview of an update shows what changes: each tool marked new, changed or the same, and the files that change. If the tools are the same and do the same, the add-on keeps its switch as you left it. If the update brings a new tool, or a tool that does something else than before, the add-on is switched off after updating and you switch it on again once you have read it. Files of the add-on you edited yourself are replaced by an update, and you are asked first.
+
+Careful: an add-on is code and runs unrestricted, whether you wrote it or installed it. The preview is there so you can read it; install only what you trust.
 
 Tell HydraOps what your tool does by adding a `risk` field to the exported object: `{ readsExternal: true }` if it returns text written by third parties (a page, a feed, an inbox), `{ sensitive: true }` if it acts or sends something out, or both. A tool that declares nothing is treated as both — the safe assumption. See [Security](./13-security.md).
 

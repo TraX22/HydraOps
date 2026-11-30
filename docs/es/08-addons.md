@@ -67,7 +67,18 @@ Cada add-on tuyo tiene una tarjeta en la vista Add-ons: su nombre, versión, aut
 
 **Quitar** borra la carpeta del add-on de `my_addons/`. Sus herramientas quedan apagadas en el momento, así que ningún agente puede usarlas desde entonces, y desaparecen del todo la próxima vez que arranque HydraOps. Un agente que lo tenía conserva el nombre en sus herramientas, sin efecto.
 
-Ojo: tus add-ons son código tuyo y se ejecutan sin restricción. Trátalos como tal.
+### Add-ons del catálogo
+
+Debajo de tus add-ons, la vista Add-ons lista los publicados en el catálogo de HydraOps. **Ver e instalar** abre una vista previa antes de escribir nada: qué es el add-on, cada una de sus herramientas con lo que hace, y todos los archivos de su código.
+
+- **Se instala apagado.** Su carpeta se escribe en `my_addons/`, se carga la próxima vez que arranque HydraOps, y ningún agente puede usar sus herramientas hasta que lo prendas en su tarjeta. Después suma sus herramientas a los agentes que deban tenerlas.
+- **Lo que instalas es lo que leíste.** Si el catálogo cambia entre la vista previa y la instalación, no se escribe nada y se te pide mirar de nuevo.
+- **El código que no puede cargar se rechaza.** Un add-on puede importar `zod`, lo que trae Node.js y sus propios archivos. Uno que importa otra cosa, o un archivo fuera de su carpeta, no tiene botón de instalar, y la vista previa nombra la importación.
+- **Tus carpetas nunca se reemplazan.** Si en `my_addons/` ya hay una carpeta con ese nombre que copiaste tú, el del catálogo no se puede instalar encima.
+
+Cuando el catálogo tiene una versión más nueva, la tarjeta del add-on lo dice. La vista previa de una actualización muestra qué cambia: cada herramienta marcada como nueva, cambiada o igual, y los archivos que cambian. Si las herramientas son las mismas y hacen lo mismo, el add-on conserva su interruptor como lo dejaste. Si la actualización trae una herramienta nueva, o una que hace otra cosa que antes, el add-on queda apagado después de actualizar y lo prendes de nuevo cuando lo hayas leído. Los archivos del add-on que editaste tú se reemplazan al actualizar, y antes se te pregunta.
+
+Ojo: un add-on es código y se ejecuta sin restricción, lo hayas escrito tú o lo hayas instalado. La vista previa está para que lo leas; instala solo lo que te da confianza.
 
 Decile a HydraOps qué hace tu herramienta agregando un campo `risk` al objeto exportado: `{ readsExternal: true }` si devuelve texto escrito por terceros (una página, un feed, una bandeja de entrada), `{ sensitive: true }` si actúa o manda algo hacia afuera, o ambos. Una herramienta que no declara nada se trata como las dos cosas — la suposición segura. Ver [Seguridad](./13-security.md).
 

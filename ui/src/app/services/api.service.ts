@@ -320,6 +320,38 @@ export interface AddonPackage {
   manifest: { name: string; title: string; version: string; description: string; author: string; license: string; homepage?: string } | null;
   tools: { name: string; description: string; class?: McpToolClass; enabled: boolean }[];
   agents: string[];
+  /** Installed by HydraOps (from the catalog), and the version written on disk. Absent for one copied in by hand. */
+  install?: { source: 'catalog'; version: string };
+  /** Installed or updated since HydraOps started: what is on disk loads at the next start. */
+  restart?: 'install' | 'update';
+}
+
+/** An add-on of the catalog, and what installing it would do on this computer. */
+export interface CatalogAddon {
+  name: string; title: string; description: string; version: string; author: string; license: string;
+  tools: Record<string, McpToolClass>;
+  fileCount: number;
+  state: 'install' | 'installed' | 'update' | 'taken';
+  installedVersion?: string;
+}
+
+export interface AddonImportFinding { file: string; kind: 'package' | 'outside' | 'dynamic'; detail: string }
+export interface AddonToolChange { name: string; class?: McpToolClass; was?: McpToolClass; change: 'new' | 'changed' | 'same' | 'removed' }
+
+/** What a catalog add-on would write, read before installing or updating it. */
+export interface AddonPreview {
+  manifest: { name: string; title: string; version: string; description: string; author: string; license: string; homepage?: string; tools: Record<string, McpToolClass> };
+  files: { path: string; content: string }[];
+  findings: AddonImportFinding[];
+  /** Names exactly these files: the install gives it back, so what is written is what was shown. */
+  digest: string;
+  /** The code imports something an add-on cannot have: it cannot be installed. */
+  blocked: boolean;
+  /** Tool names something else on this computer already has. */
+  taken: string[];
+  state: CatalogAddon['state'];
+  installed?: { version: string; edited: string[] };
+  changes?: { from: string; to: string; tools: AddonToolChange[]; files: { path: string; change: 'new' | 'changed' | 'removed' }[]; widens: boolean };
 }
 
 /** A folder of my_addons that did not load, or a tool of it that did not, and why. */
@@ -1258,6 +1290,19 @@ export class ApiService {
   // ── Native addons ──
   getNativeAddons(): Observable<{ addons: NativeAddon[]; problems?: AddonProblem[]; packages?: AddonPackage[] }> {
     return this.http.get<{ addons: NativeAddon[]; problems?: AddonProblem[]; packages?: AddonPackage[] }>(`${this.base}/system/addons`);
+  }
+
+  getAddonsCatalog(refresh = false): Observable<{ source: string; addons: CatalogAddon[] }> {
+    return this.http.get<{ source: string; addons: CatalogAddon[] }>(`${this.base}/addons/catalog${refresh ? '?refresh=1' : ''}`);
+  }
+
+  previewCatalogAddon(name: string): Observable<AddonPreview> {
+    return this.http.get<AddonPreview>(`${this.base}/addons/catalog/${encodeURIComponent(name)}`);
+  }
+
+  /** Installs or updates a catalog add-on. `replace` also drops the edits the user made to its files. */
+  installCatalogAddon(name: string, digest: string, replace = false): Observable<{ success: boolean; version: string; updated: boolean; switchedOff: boolean }> {
+    return this.http.post<{ success: boolean; version: string; updated: boolean; switchedOff: boolean }>(`${this.base}/addons/catalog/${encodeURIComponent(name)}/install`, { digest, replace });
   }
 
   /** Removes one of the user's add-ons: its folder in my_addons. Its tools are switched off at once. */
