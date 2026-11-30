@@ -87,3 +87,27 @@
 .addon-problem-hint { display: block; margin-top: 4px; opacity: .8; }
 /* A connection's key: where it is kept, under its field. */
 .key-note { display: block; margin-top: 8px; opacity: .8; }
+/* The user's add-ons: one card each, with what it brings. */
+.addons-section h3 .count { font-weight: 400; color: var(--text-secondary); margin-left: 4px; }
+.addon-card.pkg { flex-direction: column; align-items: stretch; gap: 10px; }
+.pkg-version { font-size: 12px; font-weight: 400; color: var(--text-secondary); margin-left: 6px; }
+.pkg-meta { display: block; margin-top: 2px; }
+.pkg-meta code, .pkg-tool code { font-size: 12px; }
+.pkg-tools { display: flex; flex-direction: column; gap: 5px; background: var(--bg-surface-alt); border-radius: var(--radius-sm); padding: 10px 12px; }
+.pkg-label { font-size: 11px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.4px; }
+.pkg-tool { display: flex; align-items: baseline; gap: 8px; font-size: 13px; min-width: 0; }
+.pkg-tool-desc { color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.pkg-tool .cls { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; padding: 1px 8px; border-radius: var(--radius-full); border: 1px solid var(--border-color); color: var(--text-secondary); flex-shrink: 0; }
+.pkg-tool .cls.acts, .pkg-tool .cls.both, .pkg-tool .cls.approve { border-color: color-mix(in srgb, #d97706 45%, var(--border-color)); color: #b45309; }
+.pkg-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pkg-used { font-size: 12px; color: var(--text-secondary); flex: 1; min-width: 0; }
+.pkg-remove { padding: 5px 12px; font-size: 12px; }
+.pkg-confirm { display: flex; flex-direction: column; gap: 6px; font-size: 13px; border: 1px solid var(--status-error, #dc2626); border-radius: var(--radius-sm); padding: 12px 14px; }
+.pkg-confirm .pkg-actions { justify-content: flex-end; margin-top: 4px; }
+.pkg-warn { color: #b45309; }
+.btn-danger { padding: 6px 14px; font-size: 13px; border-radius: var(--radius-sm); border: 1px solid var(--status-error, #dc2626); background: var(--status-error, #dc2626); color: #fff; cursor: pointer; }
+.btn-danger:disabled { opacity: 0.6; cursor: default; }
+.builtin-toggle { padding: 5px 12px; font-size: 12px; margin-left: auto; }
+.builtin-folded { margin: 0; }
+/* The grid is a flex box, which would otherwise win over the hidden attribute. */
+.addons-grid[hidden] { display: none; }

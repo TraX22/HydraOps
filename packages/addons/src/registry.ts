@@ -1,4 +1,5 @@
 import type { AddonProblem } from './loader.js';
+import type { LoadedAddon } from './addon-manifest.js';
 import { harvestMediaFiles, connectionOrigins } from './harvest-files.js';
 import { tool } from 'ai';
 import { HydraTool, ToolContext, ToolKeyRequirement } from './types.js';
@@ -84,6 +85,8 @@ export class ToolRegistry {
   private nativeTools = new Map<string, HydraTool>();
   /** What kept a folder of my_addons from loading, for the Add-ons view (see loader.ts). */
   addonProblems: AddonProblem[] = [];
+  /** The user's add-ons that loaded something: each folder of my_addons, what its file says, its tools. */
+  loadedAddons: LoadedAddon[] = [];
   public mcpManager = new McpClientManager();
 
   async initializeMcp(mcpConfig: any) {
@@ -92,6 +95,15 @@ export class ToolRegistry {
 
   registerNative(t: HydraTool) {
     this.nativeTools.set(t.name, t);
+  }
+
+  /** Forgets a user's add-on in this process: its tools, its entry and its problems. Returns the tools it had. */
+  forgetAddon(folder: string): string[] {
+    const names = [...this.nativeTools.values()].filter((t) => t.source === 'my_addons' && t.addon === folder).map((t) => t.name);
+    for (const n of names) this.nativeTools.delete(n);
+    this.loadedAddons = this.loadedAddons.filter((a) => a.folder !== folder);
+    this.addonProblems = this.addonProblems.filter((p) => p.folder !== folder);
+    return names;
   }
 
   // Names of every registered native/my_addons tool (for building allow-lists)
@@ -161,12 +173,13 @@ export class ToolRegistry {
   }
 
   // Metadata for the UI (no schema/execute)
-  listNative(): { name: string; title?: string; description: string; source: string; requiresKey?: ToolKeyRequirement; risk: ToolRisk }[] {
+  listNative(): { name: string; title?: string; description: string; source: string; addon?: string; requiresKey?: ToolKeyRequirement; risk: ToolRisk }[] {
     return [...this.nativeTools.values()].filter(t => !t.scope).map(t => ({
       name: t.name,
       ...(t.title ? { title: t.title } : {}),
       description: t.description,
       source: t.source ?? 'native',
+      ...(t.addon ? { addon: t.addon } : {}),
       ...(t.requiresKey ? { requiresKey: t.requiresKey } : {}),
       risk: resolveToolRisk(t, t.source ?? 'native'),
     }));
@@ -180,6 +193,16 @@ export class ToolRegistry {
   // SAME object to getRawTools and getAiSdkTools so both views share one taint.
   // `vault` (see vault.ts) keeps long results whole; when given, the model also gets
   // the vault_read / vault_find tools, instrumented like the rest.
+  /**
+   * The names an agent was granted, without the native tools switched off in the Add-ons view.
+   * getRawTools leaves those out when it builds the tools; whatever lists tools for the model
+   * (the index it loads from) must leave them out too, or it offers a tool that is not there:
+   * `load_tools` answered "Loaded" for a tool that was switched off, and the call then failed.
+   */
+  switchedOn(allowedNames: string[], globalNativeState: Record<string, boolean>): string[] {
+    return allowedNames.filter((name) => !(this.nativeTools.has(name) && globalNativeState?.[name] === false));
+  }
+
   getRawTools(allowedNames: string[], globalNativeState: Record<string, boolean>, sink?: ToolUsageSink, context?: ToolContext, sourceSink?: ToolSourceSink, security?: TaskSecurity, progress?: ToolProgressSink, vault?: TaskVault): HydraTool[] {
     const activeTools: HydraTool[] = [];
 

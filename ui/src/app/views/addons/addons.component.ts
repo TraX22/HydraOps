@@ -1,4 +1,4 @@
-import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { TranslatePipe } from '@ngx-translate/core';
 import { FoldCardDirective } from '../../shared/fold-card.directive';
@@ -9,6 +9,7 @@ import {
   McpStatusResponse,
   NativeAddon,
   AddonProblem,
+  AddonPackage,
 } from '../../services/api.service';
 
 const STATUS_POLL_MS = 15_000;
@@ -26,6 +27,21 @@ export class AddonsComponent implements OnInit {
   nativeAddons = signal<NativeAddon[]>([]);
   /** The user's add-ons that did not load, each with its reason. */
   addonProblems = signal<AddonProblem[]>([]);
+  /** The user's add-ons, one per folder of my_addons: what each is and what it brings. */
+  packages = signal<AddonPackage[]>([]);
+  /** The tools HydraOps brings, without the user's own (those have their add-on's card). */
+  builtinAddons = computed(() => this.nativeAddons().filter(a => a.source !== 'my_addons'));
+  /** HydraOps's own tools are shown folded once the user has add-ons of their own; what they chose is remembered. */
+  private builtinChoice = signal<boolean | null>(AddonsComponent.storedBuiltinChoice());
+  builtinOpen = computed(() => this.builtinChoice() ?? (this.packages().length === 0 && this.addonProblems().length === 0));
+  /** The add-on whose removal is being confirmed, and one being removed. */
+  removing = signal<string | null>(null);
+  removeBusy = signal(false);
+  removeError = signal('');
+
+  private static storedBuiltinChoice(): boolean | null {
+    try { const v = localStorage.getItem('hydra_addons_builtin_open'); return v === '1' ? true : v === '0' ? false : null; } catch { return null; }
+  }
   mcpConfig = signal<McpConfig>({ mcpServers: {} });
   mcpStatus = signal<McpStatusResponse | null>(null);
 
@@ -46,13 +62,51 @@ export class AddonsComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    this.api.getNativeAddons().subscribe(r => { this.nativeAddons.set(r.addons); this.addonProblems.set(r.problems ?? []); });
+    this.loadAddons();
     this.api.getMcpConfig().subscribe(c => this.mcpConfig.set(c));
     this.refreshStatus();
   }
 
   refreshStatus(): void {
     this.api.getMcpStatus().subscribe(s => this.mcpStatus.set(s));
+  }
+
+  private loadAddons(): void {
+    this.api.getNativeAddons().subscribe(r => { this.nativeAddons.set(r.addons); this.addonProblems.set(r.problems ?? []); this.packages.set(r.packages ?? []); });
+  }
+
+  toggleBuiltin(): void {
+    const next = !this.builtinOpen();
+    this.builtinChoice.set(next);
+    try { localStorage.setItem('hydra_addons_builtin_open', next ? '1' : '0'); } catch { /* storage unavailable */ }
+  }
+
+  // ── The user's add-ons ──
+  /** An add-on is on when every one of its tools is. */
+  packageOn(p: AddonPackage): boolean { return p.tools.length > 0 && p.tools.every(t => t.enabled); }
+
+  /** The add-on's switch: all its tools on, or all off. */
+  togglePackage(p: AddonPackage): void {
+    const enabled = !this.packageOn(p);
+    const names = new Set(p.tools.map(t => t.name));
+    this.packages.update(list => list.map(x => (x.folder === p.folder ? { ...x, tools: x.tools.map(t => ({ ...t, enabled })) } : x)));
+    const updated = this.nativeAddons().map(a => (names.has(a.name) ? { ...a, enabled } : a));
+    this.nativeAddons.set(updated);
+    const state: Record<string, boolean> = {};
+    for (const a of updated) state[a.name] = a.enabled;
+    this.api.saveNativeAddons(state).subscribe();
+  }
+
+  askRemove(p: AddonPackage): void { this.removeError.set(''); this.removing.set(p.folder); }
+  cancelRemove(): void { if (!this.removeBusy()) this.removing.set(null); }
+
+  confirmRemove(p: AddonPackage): void {
+    if (this.removeBusy()) return;
+    this.removeBusy.set(true);
+    this.api.removeAddon(p.folder).subscribe({
+      next: () => { this.removeBusy.set(false); this.removing.set(null); this.loadAddons(); },
+      error: () => { this.removeBusy.set(false); this.removeError.set('addons.removeFailed'); },
+    });
   }
 
   // ── Native addons ──

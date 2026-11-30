@@ -2,11 +2,97 @@
   <h2>{{ 'addons.title' | translate }}</h2>
   <p class="addons-desc">{{ 'addons.description' | translate }}</p>
 
+  <!-- The user's add-ons: one card per folder of my_addons -->
+  @if (packages().length || addonProblems().length) {
+    <section class="addons-section own-addons">
+      <h3>{{ 'addons.yoursTitle' | translate }} <span class="count">{{ packages().length }}</span></h3>
+      <div class="addons-grid">
+        @for (p of packages(); track p.folder) {
+          <div class="addon-card pkg" [class.dimmed]="!packageOn(p)">
+            <div class="addon-row">
+              <div class="addon-info">
+                <span class="addon-name">
+                  {{ p.manifest?.title || p.folder }}
+                  @if (p.manifest; as m) { <span class="pkg-version">{{ m.version }}</span> }
+                  @else { <span class="addon-badge" [title]="'addons.manualHint' | translate">{{ 'addons.manual' | translate }}</span> }
+                </span>
+                @if (p.manifest; as m) {
+                  <span class="addon-type">{{ m.description }}</span>
+                  <span class="addon-type pkg-meta">
+                    @if (m.author) { {{ 'addons.by' | translate:{ author: m.author } }} · }
+                    @if (m.license) { {{ m.license }} · }
+                    <code>my_addons/{{ p.folder }}</code>
+                    @if (m.homepage) { · <a [href]="m.homepage" target="_blank" rel="noopener">{{ 'addons.homepage' | translate }}</a> }
+                  </span>
+                } @else {
+                  <span class="addon-type pkg-meta">{{ 'addons.manualDesc' | translate }} <code>my_addons/{{ p.folder }}</code></span>
+                }
+              </div>
+              <button class="toggle-btn" [class.on]="packageOn(p)" [attr.aria-pressed]="packageOn(p)" (click)="togglePackage(p)">
+                {{ packageOn(p) ? 'ON' : 'OFF' }}
+              </button>
+            </div>
+            <div class="pkg-tools">
+              <span class="pkg-label">{{ (p.tools.length === 1 ? 'addons.toolsOne' : 'addons.toolsMany') | translate:{ n: p.tools.length } }}</span>
+              @for (t of p.tools; track t.name) {
+                <div class="pkg-tool">
+                  <code>{{ t.name }}</code>
+                  @if (t.class) { <span class="cls" [class]="'cls ' + t.class">{{ 'herramientas.connections.cls.' + t.class | translate }}</span> }
+                  <span class="pkg-tool-desc" [title]="t.description">{{ t.description }}</span>
+                </div>
+              }
+            </div>
+            @if (removing() === p.folder) {
+              <div class="pkg-confirm" role="alertdialog" [attr.aria-label]="'addons.removeTitle' | translate:{ name: p.manifest?.title || p.folder }">
+                <strong>{{ 'addons.removeTitle' | translate:{ name: p.manifest?.title || p.folder } }}</strong>
+                <span>{{ 'addons.removeWhat' | translate:{ folder: p.folder, n: p.tools.length } }}</span>
+                @if (p.agents.length) { <span class="pkg-warn">{{ 'addons.removeAgents' | translate:{ agents: p.agents.join(', ') } }}</span> }
+                @if (removeError()) { <span class="addon-error">{{ removeError() | translate }}</span> }
+                <div class="pkg-actions">
+                  <button class="btn-secondary" [disabled]="removeBusy()" (click)="cancelRemove()">{{ 'common.cancel' | translate }}</button>
+                  <button class="btn-danger" [disabled]="removeBusy()" (click)="confirmRemove(p)">{{ 'addons.remove' | translate }}</button>
+                </div>
+              </div>
+            } @else {
+              <div class="pkg-actions">
+                @if (p.agents.length) { <span class="pkg-used">{{ 'addons.usedBy' | translate:{ agents: p.agents.join(', ') } }}</span> }
+                @else { <span class="pkg-used">{{ 'addons.usedByNone' | translate }}</span> }
+                <button class="btn-secondary pkg-remove" (click)="askRemove(p)">{{ 'addons.remove' | translate }}</button>
+              </div>
+            }
+          </div>
+        }
+      @for (p of addonProblems(); track p.folder + ':' + p.kind + ':' + (p.tool ?? '')) {
+        <div class="addon-card problem">
+          <div class="addon-row">
+            <div class="addon-info">
+              <span class="addon-name">
+                my_addons/{{ p.folder }}
+                <span class="addon-badge">{{ 'addons.custom' | translate }}</span>
+                <span class="addon-badge not-loaded">{{ 'addons.notLoaded' | translate }}</span>
+              </span>
+              <span class="addon-type">{{ 'addons.problems.' + p.kind | translate: { tool: p.tool ?? '', detail: p.detail ?? '' } }}</span>
+              @if ((p.kind === 'load_error' || p.kind === 'bad_manifest') && p.detail) {
+                <pre class="addon-problem-detail">{{ p.detail }}</pre>
+              }
+              <span class="addon-type addon-problem-hint">{{ 'addons.problemHint' | translate }}</span>
+            </div>
+          </div>
+        </div>
+      }
+      </div>
+    </section>
+  }
+
   <!-- Native addons -->
   <section class="addons-section">
-    <h3>{{ 'addons.nativeTitle' | translate }}</h3>
-    <div class="addons-grid">
-      @for (addon of nativeAddons(); track addon.name) {
+    <div class="section-header">
+      <h3>{{ 'addons.nativeTitle' | translate }} <span class="count">{{ builtinAddons().length }}</span></h3>
+      <button class="btn-secondary builtin-toggle" [attr.aria-expanded]="builtinOpen()" (click)="toggleBuiltin()">{{ (builtinOpen() ? 'addons.hide' : 'addons.show') | translate }}</button>
+    </div>
+    @if (!builtinOpen()) { <p class="addons-desc builtin-folded">{{ 'addons.nativeFolded' | translate }}</p> }
+    <div class="addons-grid builtin-grid" [hidden]="!builtinOpen()">
+      @for (addon of builtinAddons(); track addon.name) {
         <div class="addon-card" [class.has-key]="addon.requiresKey" [appFoldCard]="'addon:' + addon.name">
           <div class="addon-row">
             <div class="addon-info">
@@ -50,24 +136,6 @@
               }
             </div>
           }
-        </div>
-      }
-      @for (p of addonProblems(); track p.folder + ':' + p.kind + ':' + (p.tool ?? '')) {
-        <div class="addon-card problem">
-          <div class="addon-row">
-            <div class="addon-info">
-              <span class="addon-name">
-                my_addons/{{ p.folder }}
-                <span class="addon-badge">{{ 'addons.custom' | translate }}</span>
-                <span class="addon-badge not-loaded">{{ 'addons.notLoaded' | translate }}</span>
-              </span>
-              <span class="addon-type">{{ 'addons.problems.' + p.kind | translate: { tool: p.tool ?? '', detail: p.detail ?? '' } }}</span>
-              @if (p.kind === 'load_error' && p.detail) {
-                <pre class="addon-problem-detail">{{ p.detail }}</pre>
-              }
-              <span class="addon-type addon-problem-hint">{{ 'addons.problemHint' | translate }}</span>
-            </div>
-          </div>
         </div>
       }
     </div>

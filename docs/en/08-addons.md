@@ -31,9 +31,41 @@ All of them go through a **security guard** that blocks credential paths, catast
 
 ## Your add-ons (`my_addons/`)
 
-You can write your own tools: each is a folder inside `my_addons/` (in the data folder) with a small module exporting the tool. They are loaded when HydraOps starts, so restart it after adding or editing one, and they appear in the Add-ons view as "Custom". The folder is yours: nothing the application ships lives in it, and in an installation from source Git ignores it. A commented example to copy is in [`examples/my_addons`](https://github.com/TraX22/HydraOps/tree/main/examples/my_addons).
+You can write your own tools: each is a folder inside `my_addons/` (in the data folder) with a small module exporting the tool. They are loaded when HydraOps starts, so restart it after adding or editing one, and each appears in the Add-ons view with a card of its own. The folder is yours: nothing the application ships lives in it, and in an installation from source Git ignores it. A commented example to copy is in [`examples/my_addons`](https://github.com/TraX22/HydraOps/tree/main/examples/my_addons).
 
 An add-on that does not load is not simply missing: the Add-ons view shows a card for its folder, marked **Not loaded**, with the reason. That is what the runtime said for a syntax error or a package it could not find (with the file and line), a folder without `index.ts` or `index.js`, a module that exports no tool, or a tool that lacks its `name`, `description`, `schema` or `execute`. A tool cannot take the name of one that already exists, native or of another add-on: it is not loaded and the card says so, so an add-on never quietly replaces a tool an agent was granted.
+
+### What an add-on is: `addon.json`
+
+Next to its code, an add-on can have an `addon.json` that says what it is and what it brings:
+
+```json
+{
+  "schema": 1,
+  "name": "home-lights",
+  "title": "Home lights",
+  "version": "1.0.0",
+  "author": "you",
+  "license": "MIT",
+  "description": "Turns the lights on and off, and says which are on.",
+  "tools": {
+    "lights_status": "read",
+    "lights_on": "acts"
+  }
+}
+```
+
+`name` is the folder's name. `tools` names every tool the code exports, each with what it does: `neutral`, `read` (it brings in text written by third parties), `acts` (it changes or sends something), `both`, or `approve` (every call waits for you).
+
+With that file HydraOps knows what the add-on is before running any of its code, and holds the code to it: a tool the code exports and the file does not name is not loaded, and a tool runs under the class the file gives it, whatever the code says of itself. A file that cannot be used loads nothing of the add-on, and its card says what is wrong.
+
+An add-on without the file still works as it always did, marked "Copied in by hand".
+
+### An add-on's card
+
+Each of your add-ons has one card in the Add-ons view: its name, version, author and license, its tools with what each does, a switch that turns all of them on or off, and which agents have it. The tools HydraOps brings are shown together under their own heading, folded once you have add-ons of your own.
+
+**Remove** deletes the add-on's folder from `my_addons/`. Its tools are switched off at once, so no agent can use them from that moment, and they are gone for good the next time HydraOps starts. An agent that had it keeps the name in its tools, without effect.
 
 Careful: your add-ons are your code and run unrestricted. Treat them as such.
 

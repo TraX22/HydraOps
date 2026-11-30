@@ -645,7 +645,8 @@ ${EXTERNAL_CONTENT_RULE}
     // start loaded. Off with TOOLS_ON_DEMAND=off (Config).
     const onDemand = setupToolsOnDemand({
       sources: globalRegistry.indexSources(),
-      allowedNames: allowedTools,
+      // Without what is switched off in Add-ons: the index must not offer a tool the task will not have.
+      allowedNames: globalRegistry.switchedOn(allowedTools, globalNativeState),
       enabled: getGlobalConfig("TOOLS_ON_DEMAND", "on").trim().toLowerCase() !== "off",
       text: userPrompt,
       stablePreload: projectToolNames,

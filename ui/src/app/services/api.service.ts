@@ -307,14 +307,25 @@ export interface NativeAddon {
   description: string;
   enabled: boolean;
   source?: 'native' | 'my_addons';
+  /** The folder of my_addons a user's tool came from. */
+  addon?: string;
   requiresKey?: ToolKeyRequirement;
   keyConfigured?: boolean;
+}
+
+/** One of the user's add-ons: a folder of my_addons, what its addon.json says, its tools, who uses it. */
+export interface AddonPackage {
+  folder: string;
+  /** Null for an add-on copied in by hand, without an addon.json. */
+  manifest: { name: string; title: string; version: string; description: string; author: string; license: string; homepage?: string } | null;
+  tools: { name: string; description: string; class?: McpToolClass; enabled: boolean }[];
+  agents: string[];
 }
 
 /** A folder of my_addons that did not load, or a tool of it that did not, and why. */
 export interface AddonProblem {
   folder: string;
-  kind: 'no_entry' | 'load_error' | 'no_tools' | 'incomplete_tool' | 'name_taken';
+  kind: 'no_entry' | 'load_error' | 'no_tools' | 'incomplete_tool' | 'name_taken' | 'bad_manifest' | 'undeclared_tool' | 'missing_tool';
   tool?: string;
   detail?: string;
 }
@@ -1245,8 +1256,13 @@ export class ApiService {
   }
 
   // ── Native addons ──
-  getNativeAddons(): Observable<{ addons: NativeAddon[]; problems?: AddonProblem[] }> {
-    return this.http.get<{ addons: NativeAddon[]; problems?: AddonProblem[] }>(`${this.base}/system/addons`);
+  getNativeAddons(): Observable<{ addons: NativeAddon[]; problems?: AddonProblem[]; packages?: AddonPackage[] }> {
+    return this.http.get<{ addons: NativeAddon[]; problems?: AddonProblem[]; packages?: AddonPackage[] }>(`${this.base}/system/addons`);
+  }
+
+  /** Removes one of the user's add-ons: its folder in my_addons. Its tools are switched off at once. */
+  removeAddon(folder: string): Observable<{ success: boolean; tools: string[] }> {
+    return this.http.delete<{ success: boolean; tools: string[] }>(`${this.base}/system/addons/${encodeURIComponent(folder)}`);
   }
 
   /** Saves one key of a connection in the key store (an empty value removes it). */

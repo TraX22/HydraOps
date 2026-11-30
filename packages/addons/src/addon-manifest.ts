@@ -1,0 +1,112 @@
+/**
+ * addon-manifest.ts — `addon.json`, the file that says what an add-on is and what it brings.
+ *
+ * An add-on is a folder in my_addons. Without this file it is what it always was: a module
+ * whose exported tools are loaded, and nothing is known of it until its code has run. With
+ * it, HydraOps can say what the add-on is BEFORE running a line of it: its name, version,
+ * author and license, and each tool it brings with what that tool does (reads outside
+ * content, acts, both). That is what a preview shows before installing, what an update is
+ * compared against, and what the loader holds the code to: a tool the file does not declare
+ * is not loaded, and a declared tool runs under the class the file gives it, whatever the
+ * code says of itself.
+ *
+ * This first version describes tools. A connection, skills and keys join the same file when
+ * installing an add-on exists to put them in their place.
+ */
+import { isMcpToolClass, riskOfClass, type McpToolClass, type ToolRisk } from './provenance.js';
+
+export const ADDON_MANIFEST_FILE = 'addon.json';
+/** The only `schema` this version reads. A newer one is refused, with the reason, not guessed at. */
+export const ADDON_SCHEMA = 1;
+
+export interface AddonManifest {
+  schema: number;
+  /** The add-on's id: the name of its folder. */
+  name: string;
+  /** What the interface calls it. */
+  title: string;
+  version: string;
+  description: string;
+  author: string;
+  license: string;
+  homepage?: string;
+  /** The tools it brings, each with what it does. */
+  tools: Record<string, McpToolClass>;
+}
+
+// A folder's name as well as an id: lower case, digits, single "-" or "_" between them.
+const NAME_RE = /^[a-z0-9]+(?:[_-][a-z0-9]+)*$/;
+const TITLE_RE = /^[^\u0000-\u001f\u007f<>]{1,60}$/;
+const VERSION_RE = /^\d+\.\d+\.\d+(?:[.-][0-9A-Za-z.-]{1,40})?$/;
+const TOOL_RE = /^[a-z][a-z0-9_]{1,63}$/;
+const MAX_TOOLS = 40;
+
+export const isValidAddonName = (v: unknown): v is string => typeof v === 'string' && v.length <= 64 && NAME_RE.test(v);
+
+const text = (v: unknown, max: number): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+
+/**
+ * Validates an `addon.json` already parsed as JSON, for the add-on in `folder`. Strict on
+ * what decides behaviour (the name, the tools and their classes), lenient on the prose.
+ */
+export function parseAddonManifest(raw: unknown, folder: string): { manifest: AddonManifest } | { error: string } {
+  const m = raw as any;
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return { error: 'it is not a JSON object' };
+  if (m.schema !== ADDON_SCHEMA) {
+    return { error: typeof m.schema === 'number' && m.schema > ADDON_SCHEMA ? `it is written for a newer HydraOps (schema ${m.schema}); update HydraOps to use it` : '"schema" must be 1' };
+  }
+  if (!isValidAddonName(m.name)) return { error: '"name" must be lower-case letters and digits, with single "-" or "_" between them' };
+  if (m.name !== folder) return { error: `"name" is "${m.name}" and its folder is "${folder}": they must be the same` };
+  if (typeof m.title !== 'string' || !TITLE_RE.test(m.title.trim())) return { error: '"title" is missing or not valid (60 characters at most)' };
+  if (typeof m.version !== 'string' || !VERSION_RE.test(m.version)) return { error: '"version" must look like 1.0.0' };
+  const description = text(m.description, 500);
+  if (!description) return { error: '"description" is missing' };
+  if (!m.tools || typeof m.tools !== 'object' || Array.isArray(m.tools)) return { error: '"tools" must be a map of each tool to what it does' };
+  const entries = Object.entries(m.tools);
+  if (!entries.length) return { error: '"tools" names no tool' };
+  if (entries.length > MAX_TOOLS) return { error: `"tools" names more than ${MAX_TOOLS} tools` };
+  const tools: Record<string, McpToolClass> = {};
+  for (const [tool, cls] of entries) {
+    if (!TOOL_RE.test(tool)) return { error: `tool name "${String(tool).slice(0, 40)}" is not valid (lower case, digits and "_", starting with a letter)` };
+    if (!isMcpToolClass(cls)) return { error: `tools.${tool} must be one of: neutral, read, acts, both, approve` };
+    tools[tool] = cls;
+  }
+  const homepage = text(m.homepage, 200);
+  if (homepage && !homepage.startsWith('https://')) return { error: '"homepage" must be an https address' };
+  return {
+    manifest: {
+      schema: ADDON_SCHEMA,
+      name: m.name,
+      title: m.title.trim(),
+      version: m.version,
+      description,
+      author: text(m.author, 80),
+      license: text(m.license, 40),
+      ...(homepage ? { homepage } : {}),
+      tools,
+    },
+  };
+}
+
+/** Reads the text of an `addon.json`: the manifest, or why it cannot be used. */
+export function readAddonManifest(source: string, folder: string): { manifest: AddonManifest } | { error: string } {
+  if (source.length > 64 * 1024) return { error: 'it is larger than 64 KB' };
+  let raw: unknown;
+  try { raw = JSON.parse(source.replace(/^﻿/, '')); } catch (e: any) { return { error: `it is not valid JSON (${String(e?.message ?? e).slice(0, 120)})` }; }
+  return parseAddonManifest(raw, folder);
+}
+
+/** What a declared tool may do, as the rest of HydraOps reads it. */
+export function manifestToolRisk(manifest: AddonManifest, tool: string): ToolRisk | null {
+  const cls = manifest.tools[tool];
+  return cls ? riskOfClass(cls) : null;
+}
+
+/** One add-on as the registry knows it: its folder, what its file says, and the tools that loaded. */
+export interface LoadedAddon {
+  folder: string;
+  /** Null for an add-on without an `addon.json` (copied in by hand, as before). */
+  manifest: AddonManifest | null;
+  /** The names of its tools that were loaded. */
+  tools: string[];
+}

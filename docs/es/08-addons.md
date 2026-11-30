@@ -31,9 +31,41 @@ Todos pasan por un **guard de seguridad** que bloquea rutas de credenciales, com
 
 ## Tus add-ons (`my_addons/`)
 
-Puedes escribir herramientas propias: cada una es una carpeta dentro de `my_addons/` (en la carpeta de datos) con un pequeño módulo que exporta la herramienta. Se cargan cuando HydraOps arranca, así que reinícialo después de añadir o editar uno, y aparecen en la vista Add-ons como "Personalizado". La carpeta es tuya: nada de lo que trae la aplicación vive en ella, y en una instalación desde el código Git la ignora. Hay un ejemplo comentado para copiar en [`examples/my_addons`](https://github.com/TraX22/HydraOps/tree/main/examples/my_addons).
+Puedes escribir herramientas propias: cada una es una carpeta dentro de `my_addons/` (en la carpeta de datos) con un pequeño módulo que exporta la herramienta. Se cargan cuando HydraOps arranca, así que reinícialo después de añadir o editar uno, y cada uno aparece en la vista Add-ons con una tarjeta propia. La carpeta es tuya: nada de lo que trae la aplicación vive en ella, y en una instalación desde el código Git la ignora. Hay un ejemplo comentado para copiar en [`examples/my_addons`](https://github.com/TraX22/HydraOps/tree/main/examples/my_addons).
 
 Un add-on que no carga no desaparece sin más: la vista Add-ons muestra una tarjeta para su carpeta, marcada **No cargado**, con el motivo. Es lo que dijo el entorno ante un error de sintaxis o un paquete que no encontró (con el archivo y la línea), una carpeta sin `index.ts` ni `index.js`, un módulo que no exporta ninguna herramienta, o una herramienta a la que le falta `name`, `description`, `schema` o `execute`. Una herramienta no puede llevar el nombre de otra que ya existe, nativa o de otro add-on: no se carga y la tarjeta lo dice, así un add-on nunca reemplaza en silencio una herramienta que le diste a un agente.
+
+### Qué es un add-on: `addon.json`
+
+Junto a su código, un add-on puede tener un `addon.json` que dice qué es y qué trae:
+
+```json
+{
+  "schema": 1,
+  "name": "luces-casa",
+  "title": "Luces de casa",
+  "version": "1.0.0",
+  "author": "tú",
+  "license": "MIT",
+  "description": "Prende y apaga las luces, y dice cuáles están prendidas.",
+  "tools": {
+    "luces_estado": "read",
+    "luces_prender": "acts"
+  }
+}
+```
+
+`name` es el nombre de la carpeta. `tools` nombra cada herramienta que exporta el código, con lo que hace: `neutral`, `read` (trae texto escrito por terceros), `acts` (cambia o envía algo), `both`, o `approve` (cada llamada espera tu aprobación).
+
+Con ese archivo HydraOps sabe qué es el add-on antes de ejecutar nada de su código, y le exige al código lo que el archivo dice: una herramienta que el código exporta y el archivo no nombra no se carga, y una herramienta corre con la clase que le da el archivo, diga lo que diga el código de sí mismo. Un archivo que no se puede usar no carga nada del add-on, y su tarjeta dice qué está mal.
+
+Un add-on sin el archivo sigue funcionando como siempre, marcado "Copiado a mano".
+
+### La tarjeta de un add-on
+
+Cada add-on tuyo tiene una tarjeta en la vista Add-ons: su nombre, versión, autor y licencia, sus herramientas con lo que hace cada una, un interruptor que las prende o apaga todas, y qué agentes lo tienen. Las herramientas que trae HydraOps aparecen juntas bajo su propio título, plegadas una vez que tienes add-ons propios.
+
+**Quitar** borra la carpeta del add-on de `my_addons/`. Sus herramientas quedan apagadas en el momento, así que ningún agente puede usarlas desde entonces, y desaparecen del todo la próxima vez que arranque HydraOps. Un agente que lo tenía conserva el nombre en sus herramientas, sin efecto.
 
 Ojo: tus add-ons son código tuyo y se ejecutan sin restricción. Trátalos como tal.
 
