@@ -252,7 +252,8 @@ export function withTheirLines(values: string[]): string[] {
   for (const value of values) {
     if (typeof value !== "string") continue;
     add(value);
-    if (/[\r\n]/.test(value)) for (const line of value.split(/\r?\n/)) if (line.trim().length >= 12) add(line);
+    // (`add` keeps the same minimum for a line as for a whole value.)
+    if (/[\r\n]/.test(value)) for (const line of value.split(/\r?\n/)) add(line);
   }
   return out.sort((a, b) => b.length - a.length);
 }
