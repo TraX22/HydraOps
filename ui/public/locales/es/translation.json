@@ -1483,7 +1483,7 @@
     "keyOptional": "Key opcional",
     "removeKey": "Quitar",
     "connectionKeyNote": "La clave se guarda en el almacén cifrado, no en la entrada de esta conexión: ni los agentes ni «Editar JSON» la ven.",
-    "localSecret": "Esta conexión nombra una clave ({{name}}) pero es un programa que arranca en esta computadora. HydraOps guarda claves solo para conexiones a las que se llega por una URL: escribí el valor en su entrada.",
+    "connectionKeyNoteLocal": "La clave se guarda en el almacén cifrado, no en la entrada de esta conexión. Esta conexión es un programa que arranca en esta computadora: recibe la clave al arrancar. Ni los agentes ni «Editar JSON» la ven.",
     "insecureSecret": "Esta conexión nombra una clave y su dirección es http sin cifrar en internet: la clave viajaría a la vista. HydraOps no le guarda ninguna. Usá una dirección https (http sin cifrar sirve para esta computadora o tu red local).",
     "saveKey": "Guardar key",
     "getKey": "Conseguir una key"

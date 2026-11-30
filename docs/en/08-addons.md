@@ -66,7 +66,29 @@ Do not write a key in that box. Write its **name**, as `{{secret:NAME}}`, where 
 - The card says whether the key is set and has a button to remove it. Removing the connection removes its key.
 - A connection from the catalog that needs a key declares it the same way, with a link to where you get it. A key the service works without is marked as optional, and without it the request goes out with no key.
 
-This works for connections reached by a **URL**. A connection that is a program started on your computer (`command`) would have to be handed the key, which the key-proxy never does: an entry like that with `{{secret:…}}` in it is not started, and its card says why. For those, the key goes in the entry as before (its `env` or its arguments), with what that means: it is stored with the entry.
+**A program started on your computer** (an entry with a `command`) takes its key the same way, named in an argument or in a variable:
+
+```json
+{
+  "mcpServers": {
+    "homeassistant": {
+      "command": "uvx",
+      "args": ["some-mcp-server", "--token", "{{secret:TOKEN}}"],
+      "env": { "API_KEY": "{{secret:API_KEY}}" },
+      "switch": "on"
+    }
+  }
+}
+```
+
+The difference is in how the key gets there. A program cannot be reached through the key-proxy: it has to be **given** its key. So when HydraOps starts the program, the worker asks the key-proxy for that connection's keys, puts them in the program's arguments or environment, and keeps them nowhere else.
+
+- The key-proxy hands a key over only for a connection that is such a program (never a provider's key, never the key of a connection reached by a URL), and only to a caller that shows a token it writes at each start in a file only you can read. Another user of the machine, or a page in your browser, gets nothing.
+- The key belongs to that program: change the command, its arguments, its folder or the names of its variables and the connection has no key until you type it again.
+- If the program repeats its own key in an answer, it is taken out before it reaches the model, the task's record or a log.
+- An optional key you did not give is left out: its variable is not set, and its argument goes with the flag before it.
+
+What this does not change: **the program itself has the key**, as it must to use it, so install only the ones you trust. And, as with the whole key store, a program running as your own user can read what your user can.
 
 A key you already wrote straight into a header keeps working. To move it, replace it with `{{secret:NAME}}` and type it in the card.
 

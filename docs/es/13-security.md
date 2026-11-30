@@ -6,7 +6,7 @@ Lo que HydraOps hace por ti, y lo que te toca saber a ti.
 
 Las claves que pones en Configuración van a un almacén fuera de la aplicación (`%APPDATA%\hydraops\keys.json` en Windows; `~/.config/hydraops/keys.json` en Linux). Ni el repositorio, ni la base de datos, ni el `.env`, ni los agentes las ven: donde debería ir una clave hay un marcador literal, `proxy`, y un proceso local —el **key-proxy**— hace la sustitución solo en el momento de llamar al proveedor.
 
-Lo mismo vale para la clave de una conexión (un servidor MCP al que se llega por una URL) cuando su entrada la nombra como `{{secret:NOMBRE}}`: la clave se escribe en la tarjeta de la conexión y se guarda en ese almacén, y el key-proxy la añade solo camino a esa conexión. Una clave escrita directamente en la entrada de una conexión queda guardada con la entrada, en la base de datos; ver [Add-ons](./08-addons.md#la-clave-de-una-conexión).
+Lo mismo vale para la clave de una conexión (un servidor MCP) cuando su entrada la nombra como `{{secret:NOMBRE}}`: la clave se escribe en la tarjeta de la conexión y se guarda en ese almacén. Para una conexión a la que se llega por una URL, el key-proxy la añade solo camino a esa conexión. Un programa que arranca en tu computadora recibe su clave al arrancar, y solo ese programa: es el único caso en que una clave sale del key-proxy, y exige un token que solo tu usuario puede leer. Una clave escrita directamente en la entrada de una conexión queda guardada con la entrada, en la base de datos; ver [Add-ons](./08-addons.md#la-clave-de-una-conexión).
 
 Consecuencia práctica: puedes compartir tu carpeta del proyecto, tus logs o tu base de datos sin miedo a filtrar claves. Si alguna vez ves una clave real fuera de ese almacén, eso es un fallo — repórtalo.
 

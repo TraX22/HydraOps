@@ -1483,7 +1483,7 @@
     "keyOptional": "Clé facultative",
     "removeKey": "Retirer",
     "connectionKeyNote": "La clé est enregistrée dans le coffre chiffré, pas dans l'entrée de cette connexion : ni les agents ni « Modifier le JSON » ne la voient.",
-    "localSecret": "Cette connexion nomme une clé ({{name}}) mais c'est un programme lancé sur cet ordinateur. HydraOps ne conserve des clés que pour les connexions jointes par une URL : écrivez la valeur dans son entrée.",
+    "connectionKeyNoteLocal": "La clé est enregistrée dans le coffre chiffré, pas dans l'entrée de cette connexion. Cette connexion est un programme lancé sur cet ordinateur : il reçoit la clé au démarrage. Ni les agents ni « Modifier le JSON » ne la voient.",
     "insecureSecret": "Cette connexion nomme une clé et son adresse est en http non chiffré sur Internet : la clé circulerait en clair. HydraOps ne lui en conserve aucune. Utilisez une adresse https (le http simple convient pour cet ordinateur ou votre réseau local).",
     "saveKey": "Enregistrer la clé",
     "getKey": "Obtenir une clé"

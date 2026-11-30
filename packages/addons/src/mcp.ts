@@ -7,9 +7,9 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { HydraTool } from "./types.js";
 import { classifyMcpTool } from "./provenance.js";
 import path from "node:path";
-import { stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { MIN_TOOL_TIMEOUT_SECONDS, MAX_TOOL_TIMEOUT_SECONDS, expandServerArgs, expandServerCwd } from "./presets.js";
-import { insecureSecretUrl, isSecretRemote, localSecretRefs, proxiedConnection } from "@hydraops/config";
+import { LOCAL_SECRETS_ROUTE, PROXY_TOKEN_FILE, PROXY_TOKEN_HEADER, fillLocalSecrets, insecureSecretUrl, isSecretLocal, isSecretRemote, keyStoreDir, proxiedConnection } from "@hydraops/config";
 
 // --- Server state types ---
 export type McpServerState = 'connecting' | 'connected' | 'failed' | 'timeout' | 'disconnected';
@@ -179,6 +179,30 @@ function sanitizeMcpContent(content: any[], toolName: string): string {
   return out;
 }
 
+/**
+ * The keys a program is started with, asked of the key-proxy for this one start. The token it
+ * asks for is in a file next to the key store that only the user can read. What comes back is
+ * put in the program's arguments or environment by the caller and kept nowhere else.
+ */
+async function localSecretsFor(serverName: string): Promise<Record<string, string>> {
+  const base = (process.env.KEY_PROXY_URL || "").trim().replace(/\/$/, "");
+  if (!base) throw new Error("this connection has a key, and the key-proxy that holds it is not running");
+  let token = "";
+  try { token = (await readFile(path.join(keyStoreDir, PROXY_TOKEN_FILE), "utf-8")).trim(); } catch { /* answered below */ }
+  if (!token) throw new Error("this connection has a key, and the key-proxy's token could not be read (is the key-proxy running?)");
+  let res: Response;
+  try {
+    res = await fetch(`${base}${LOCAL_SECRETS_ROUTE}${encodeURIComponent(serverName)}`, { method: "POST", headers: { [PROXY_TOKEN_HEADER]: token } });
+  } catch {
+    throw new Error("this connection has a key, and the key-proxy that holds it did not answer");
+  }
+  const body: any = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(typeof body?.error === "string" && body.error ? body.error : `the key-proxy answered ${res.status} when asked for this connection's key`);
+  const secrets: Record<string, string> = {};
+  for (const [k, v] of Object.entries(body?.secrets ?? {})) if (typeof v === "string") secrets[k] = v;
+  return secrets;
+}
+
 // A server that did not connect, or connected with nothing to offer, is retried by the next
 // task or heartbeat, not more often than this.
 const RETRY_COOLDOWN_MS = 60_000;
@@ -269,6 +293,17 @@ export class McpClientManager {
 
   // Store original config per server for reconnection
   private serverConfigs = new Map<string, any>();
+  // The keys each started program was given, kept only to take them out of what that program
+  // says back (a tool's result, an error): a server that repeats its own key does not get it
+  // to the model, the task's record or a log.
+  private handedSecrets = new Map<string, string[]>();
+
+  /** `text` without the keys the server's program was started with. */
+  private withoutSecrets(serverName: string, text: string): string {
+    let out = text;
+    for (const secret of this.handedSecrets.get(serverName) ?? []) if (secret.length >= 6) out = out.split(secret).join("[key removed]");
+    return out;
+  }
 
   // The config the servers were last (re)connected from, and the connection round in
   // flight, so that a worker's start-up warm-up and its first task share one round.
@@ -440,21 +475,30 @@ export class McpClientManager {
       try {
         await withTimeout((async () => {
           let client: Client;
-          // A key is kept for a connection reached by a URL only (the key-proxy adds it on the
-          // way out). A program started here would be handed the placeholder as its key.
-          const localRefs = localSecretRefs(config);
-          if (localRefs.length) throw new Error(`this connection names a key ({{secret:${localRefs[0]}}}) but is a program started on this computer; HydraOps keeps keys only for connections reached by a URL`);
           if (config.command) {
             // The entry may name the folder the program starts in (a ComfyUI install, a project),
             // with {{VAR}} placeholders like the arguments; a folder that is not there is said so.
             const cwd = expandServerCwd(config.cwd, config.env || {});
             if (cwd && !(await stat(cwd).then((s) => s.isDirectory()).catch(() => false))) throw new Error(`working folder not found: ${cwd}`);
             console.log(`[MCP] Connecting to ${serverName} via STDIO (${config.command}${cwd ? `, in ${cwd}` : ""})...`);
+            // A catalog entry's arguments may carry {{VAR}} placeholders filled in from its env.
+            let args = expandServerArgs(config.args || [], config.env || {});
+            let childEnv: Record<string, string> = { ...(config.env || {}) };
+            // A program that names a key ({{secret:NAME}} in an argument or a variable) is given
+            // it now, for this start: asked of the key-proxy, put where the entry says, and not
+            // kept by this process beyond what it needs to take it out of the program's answers.
+            this.handedSecrets.delete(serverName);
+            if (isSecretLocal(config)) {
+              const secrets = await localSecretsFor(serverName);
+              const filled = fillLocalSecrets(args, config.env || {}, secrets);
+              args = filled.args;
+              childEnv = filled.env;
+              this.handedSecrets.set(serverName, Object.values(secrets));
+            }
             transport = new StdioClientTransport({
               command: config.command,
-              // A catalog entry's arguments may carry {{VAR}} placeholders filled in from its env.
-              args: expandServerArgs(config.args || [], config.env || {}),
-              env: { ...process.env, ...(config.env || {}) },
+              args,
+              env: { ...process.env, ...childEnv } as Record<string, string>,
               ...(cwd ? { cwd } : {}),
             });
             client = new Client({ name: "hydraops", version: "1.0.0" }, { capabilities: {} });
@@ -544,7 +588,7 @@ export class McpClientManager {
       } catch (err: any) {
         const isTimeout = err.message?.includes('Timeout');
         const state: McpServerState = isTimeout ? 'timeout' : 'failed';
-        const errorMsg = err.message || 'Unknown error';
+        const errorMsg = this.withoutSecrets(serverName, err.message || 'Unknown error');
 
         console.error(`[MCP] ❌ Server ${serverName} ${state}: ${errorMsg}`);
 
@@ -600,13 +644,13 @@ export class McpClientManager {
           `tool call ${toolOriginalName}`
         );
 
-        const text = sanitizeMcpContent(res.content, toolOriginalName);
+        const text = this.withoutSecrets(serverName, sanitizeMcpContent(res.content, toolOriginalName));
         // The server answered, but says it lost what IT talks to (Blender closed and
         // reopened, a browser gone): a fresh server process reconnects on start.
         if (DOWNSTREAM_LOST.test(text.slice(0, 400))) this.scheduleRestart(serverName, 'the server reports a lost connection');
         return res.isError ? `MCP Server Error: ${text}` : text;
       } catch (execErr: any) {
-        const errMsg = execErr.message || 'Unknown execution error';
+        const errMsg = this.withoutSecrets(serverName, execErr.message || 'Unknown execution error');
         console.error(`[MCP Tool Exec] ❌ ${toolOriginalName} on ${serverName} failed: ${errMsg}`);
 
         // Mark server as failed if connection is dead

@@ -29,7 +29,7 @@ export interface ConnectionPreset {
   author: string;
   homepage?: string;
   server: { command?: string; args?: string[]; cwd?: string; env?: Record<string, string>; url?: string; headers?: Record<string, string>; toolTimeoutSeconds?: number };
-  /** The keys a connection reached by a URL takes: each named in a header as `{{secret:NAME}}`, saved in the key store. */
+  /** The keys the connection takes, saved in the key store: each named as `{{secret:NAME}}` in a header (a connection reached by a URL) or in an argument or a variable (a program started here). */
   secrets?: ConnectionSecretInfo[];
   requires: { launcher: PresetLauncher; notes: string[]; setup: { run?: string; then?: string }[] };
   toolRisk: Record<string, McpToolClass>;
@@ -118,11 +118,11 @@ export function parsePreset(raw: unknown): { preset: ConnectionPreset } | { erro
     }
   }
 
-  // The headers a connection reached by a URL is called with. A key is never written here: a
-  // header names it as {{secret:NAME}}, and every name used must be declared in `secrets`.
+  // A key is never written in a catalog entry: the entry names it as {{secret:NAME}}, in a
+  // header for a connection reached by a URL, in an argument or a variable for a program
+  // started here, and every name used must be declared in `secrets`.
   const secrets: ConnectionSecretInfo[] = [];
   if (p.secrets !== undefined) {
-    if (!server.url) return { error: 'secrets need a server.url: a key is kept only for a connection reached by a URL' };
     if (!Array.isArray(p.secrets) || p.secrets.length > 6) return { error: 'secrets must be a short list' };
     for (const raw of p.secrets) {
       if (!raw || typeof raw !== 'object' || typeof raw.name !== 'string' || !SECRET_NAME_RE.test(raw.name)) return { error: 'a secret has no valid name' };
@@ -146,8 +146,16 @@ export function parsePreset(raw: unknown): { preset: ConnectionPreset } | { erro
     }
     if (Object.keys(headers).length) server.headers = headers;
   }
+  // Where a key may be named: the headers of a remote entry, the arguments and variables of a local one.
+  const carriers = server.url ? Object.values(server.headers ?? {}) : [...(server.args ?? []), ...Object.values(server.env ?? {})];
+  for (const text of [...(server.args ?? []), ...Object.values(server.env ?? {}), ...(server.cwd ? [server.cwd] : [])]) {
+    for (const ref of secretRefsIn(text)) {
+      if (server.cwd && secretRefsIn(server.cwd).includes(ref)) return { error: 'server.cwd cannot name a secret' };
+      if (!secrets.some((x) => x.name === ref)) return { error: `server uses {{secret:${ref}}}, which secrets does not declare` };
+    }
+  }
   for (const sec of secrets) {
-    if (!Object.values(server.headers ?? {}).some((v) => secretRefsIn(v).includes(sec.name))) return { error: `secret ${sec.name} is declared and no header uses it` };
+    if (!carriers.some((v) => secretRefsIn(v).includes(sec.name))) return { error: `secret ${sec.name} is declared and ${server.url ? 'no header' : 'no argument or variable'} uses it` };
   }
 
   // How long one tool call of this server may take (see toolCallTimeoutMs in mcp.ts). Only a

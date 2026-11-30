@@ -742,8 +742,8 @@ export interface McpServerStatus {
   error?: string;
   /** The keys this connection takes: saved in the key store, never in its entry. */
   secrets?: ConnectionSecret[];
-  /** Keys named in a connection that is a program started on this computer: they cannot be kept. */
-  localSecrets?: string[];
+  /** The connection is a program started on this computer: its key is handed to that program when it starts. */
+  localProgram?: boolean;
   /** The connection names a key and its address would carry it in the clear (plain http on the internet): no key is kept for it. */
   insecureSecret?: 'cleartext' | 'not_http';
 }

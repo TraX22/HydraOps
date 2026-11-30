@@ -66,7 +66,29 @@ No escribas una clave en ese cuadro. Escribe su **nombre**, como `{{secret:NOMBR
 - La tarjeta dice si la clave está puesta y tiene un botón para quitarla. Al quitar la conexión se quita su clave.
 - Una conexión del catálogo que necesita clave la declara igual, con un enlace a dónde se consigue. Una clave sin la cual el servicio igual responde aparece como opcional, y sin ella el pedido sale sin clave.
 
-Esto vale para las conexiones a las que se llega por una **URL**. A una conexión que es un programa que arranca en tu computadora (`command`) habría que entregarle la clave, cosa que el key-proxy no hace nunca: una entrada así con `{{secret:…}}` no se arranca, y su tarjeta dice por qué. Para esas, la clave va en la entrada como antes (en su `env` o en sus argumentos), con lo que eso implica: queda guardada con la entrada.
+**Un programa que arranca en tu computadora** (una entrada con `command`) recibe su clave igual, nombrada en un argumento o en una variable:
+
+```json
+{
+  "mcpServers": {
+    "homeassistant": {
+      "command": "uvx",
+      "args": ["algun-servidor-mcp", "--token", "{{secret:TOKEN}}"],
+      "env": { "API_KEY": "{{secret:API_KEY}}" },
+      "switch": "on"
+    }
+  }
+}
+```
+
+La diferencia está en cómo le llega la clave. A un programa no se llega a través del key-proxy: hay que **entregarle** la clave. Entonces, cuando HydraOps arranca el programa, el worker le pide al key-proxy las claves de esa conexión, las pone en los argumentos o en el entorno del programa y no las guarda en ningún otro lado.
+
+- El key-proxy entrega una clave solo para una conexión que es un programa así (nunca la de un proveedor, nunca la de una conexión a la que se llega por una URL), y solo a quien presente un token que escribe en cada arranque en un archivo que solo tú puedes leer. Otro usuario de la máquina, o una página en tu navegador, no recibe nada.
+- La clave pertenece a ese programa: si cambias el comando, sus argumentos, su carpeta o los nombres de sus variables, la conexión queda sin clave hasta que la escribas de nuevo.
+- Si el programa repite su propia clave en una respuesta, se quita antes de que llegue al modelo, al registro de la tarea o a un log.
+- Una clave opcional que no diste se omite: su variable no se define, y su argumento se va junto con la opción que lo precede.
+
+Lo que esto no cambia: **el programa mismo tiene la clave**, como debe para usarla, así que instala solo los que te merezcan confianza. Y, como con todo el almacén de claves, un programa que corre con tu propio usuario puede leer lo que tu usuario puede leer.
 
 Una clave que ya escribiste directamente en una cabecera sigue funcionando. Para mudarla, reemplázala por `{{secret:NOMBRE}}` y escríbela en la tarjeta.
 
