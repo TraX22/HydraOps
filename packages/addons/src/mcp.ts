@@ -241,6 +241,22 @@ export function lineScrubber(scrub: (line: string) => string, emit: (text: strin
   };
 }
 
+/**
+ * The values to take out of a program's output, longest first, each with its own lines when it
+ * has several (a certificate, a private key): the output is gone through line by line, and a
+ * value of several lines would otherwise never be found in any one of them.
+ */
+export function withTheirLines(values: string[]): string[] {
+  const out: string[] = [];
+  const add = (v: string) => { const t = v.trim(); if (t.length >= 6 && !out.includes(t)) out.push(t); };
+  for (const value of values) {
+    if (typeof value !== "string") continue;
+    add(value);
+    if (/[\r\n]/.test(value)) for (const line of value.split(/\r?\n/)) if (line.trim().length >= 12) add(line);
+  }
+  return out.sort((a, b) => b.length - a.length);
+}
+
 /** A variable or an option whose name says its value is a secret. */
 const SECRET_NAME = /(key|token|secret|passw|pwd|auth|credential|bearer)/i;
 
@@ -619,7 +635,7 @@ export class McpClientManager {
               childEnv = filled.env;
               neverShown.push(...Object.values(secrets));
             }
-            this.handedSecrets.set(serverName, neverShown);
+            this.handedSecrets.set(serverName, withTheirLines(neverShown));
             transport = new StdioClientTransport({
               command: config.command,
               args,
