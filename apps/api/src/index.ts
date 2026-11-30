@@ -3597,6 +3597,12 @@ async function loadAddonsCatalog(refresh = false): Promise<CatalogAddon[]> {
 }
 
 const sha256Hex = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
+/**
+ * One value for the exact set of files of an add-on. The preview gives it and the install must
+ * give it back: what is written is what the user was shown, and not whatever the catalog
+ * holds a moment later.
+ */
+const addonDigest = (files: { path: string; sha256: string }[]) => sha256Hex(files.map((f) => `${f.path}:${f.sha256}`).sort().join("|"));
 
 /** Downloads every file of a catalog add-on, each checked against the index, and reads its addon.json. */
 async function downloadCatalogAddon(entry: CatalogAddon): Promise<{ manifest: AddonManifest; files: { path: string; content: string; sha256: string }[] }> {
@@ -3680,7 +3686,7 @@ api.get("/addons/catalog/:name", addonsLimiter, async (req, res) => {
     const taken = Object.keys(manifest.tools).filter((t) => addonsRegistry.listNative().some((n) => n.name === t && n.addon !== name));
     const state = catalogAddonState(entry, disk);
     res.json({
-      manifest, files: files.map(({ path: p, content }) => ({ path: p, content })), findings,
+      manifest, files: files.map(({ path: p, content }) => ({ path: p, content })), findings, digest: addonDigest(files),
       blocked: blockingImports(findings).length > 0, taken, state,
       ...(disk?.record ? {
         installed: { version: disk.record.version, edited: addonLocalEdits(disk) },
@@ -3701,6 +3707,9 @@ api.post("/addons/catalog/:name/install", addonsLimiter, async (req, res) => {
     const entry = (await loadAddonsCatalog(true)).find((a) => a.name === name);
     if (!entry) return res.status(404).json({ error: "not_found" });
     const { manifest, files } = await downloadCatalogAddon(entry);
+    // Only what was previewed is installed: the catalog moved on since, and the user reads it again.
+    const seen = String(req.body?.digest ?? "");
+    if (!/^[0-9a-f]{64}$/.test(seen) || seen !== addonDigest(files)) return res.status(409).json({ error: "changed" });
     const findings = blockingImports(scanAddonImports(files));
     if (findings.length) return res.status(422).json({ error: "imports", findings });
     const taken = Object.keys(manifest.tools).filter((t) => addonsRegistry.listNative().some((n) => n.name === t && n.addon !== name));
@@ -3709,6 +3718,8 @@ api.post("/addons/catalog/:name/install", addonsLimiter, async (req, res) => {
     const disk = await addonOnDisk(name);
     // A folder of that name the user copied in by hand is theirs: never replaced from here.
     if (disk && !disk.record) return res.status(409).json({ error: "name_taken" });
+    // Installed already: only a newer version replaces it. The same or an older one is not an update.
+    if (disk?.record && !isNewerVersion(manifest.version, disk.record.version)) return res.status(409).json({ error: "not_newer" });
     // Files the user edited since the install go with an update: only on their say-so.
     if (disk && addonLocalEdits(disk).length && req.body?.replace !== true) return res.status(409).json({ error: "edited", files: addonLocalEdits(disk) });
     const written = Object.fromEntries(files.map((f) => [f.path, f.sha256]));

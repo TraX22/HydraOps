@@ -1501,7 +1501,9 @@
         "tool_taken": "One of its tools has a name already in use on this computer.",
         "name_taken": "A folder with that name in my_addons is yours, not one installed from here.",
         "edited": "You changed its files; confirm to replace them.",
-        "install_failed": "The add-on could not be installed."
+        "install_failed": "The add-on could not be installed.",
+        "changed": "The catalog changed since you opened this preview. Close it and look again: what you install must be what you read.",
+        "not_newer": "The installed version is this one or a newer one."
       }
     },
     "yoursTitle": "Your add-ons",

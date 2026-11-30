@@ -343,6 +343,8 @@ export interface AddonPreview {
   manifest: { name: string; title: string; version: string; description: string; author: string; license: string; homepage?: string; tools: Record<string, McpToolClass> };
   files: { path: string; content: string }[];
   findings: AddonImportFinding[];
+  /** Names exactly these files: the install gives it back, so what is written is what was shown. */
+  digest: string;
   /** The code imports something an add-on cannot have: it cannot be installed. */
   blocked: boolean;
   /** Tool names something else on this computer already has. */
@@ -1299,8 +1301,8 @@ export class ApiService {
   }
 
   /** Installs or updates a catalog add-on. `replace` also drops the edits the user made to its files. */
-  installCatalogAddon(name: string, replace = false): Observable<{ success: boolean; version: string; updated: boolean; switchedOff: boolean }> {
-    return this.http.post<{ success: boolean; version: string; updated: boolean; switchedOff: boolean }>(`${this.base}/addons/catalog/${encodeURIComponent(name)}/install`, { replace });
+  installCatalogAddon(name: string, digest: string, replace = false): Observable<{ success: boolean; version: string; updated: boolean; switchedOff: boolean }> {
+    return this.http.post<{ success: boolean; version: string; updated: boolean; switchedOff: boolean }>(`${this.base}/addons/catalog/${encodeURIComponent(name)}/install`, { digest, replace });
   }
 
   /** Removes one of the user's add-ons: its folder in my_addons. Its tools are switched off at once. */

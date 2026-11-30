@@ -1501,7 +1501,9 @@
         "tool_taken": "Una de sus herramientas tiene un nombre que ya está en uso en esta computadora.",
         "name_taken": "En my_addons hay una carpeta con ese nombre que es tuya, no una instalada desde acá.",
         "edited": "Cambiaste sus archivos; confirmá para reemplazarlos.",
-        "install_failed": "No se pudo instalar el add-on."
+        "install_failed": "No se pudo instalar el add-on.",
+        "changed": "El catálogo cambió desde que abriste esta vista previa. Cerrala y mirá de nuevo: lo que instalás tiene que ser lo que leíste.",
+        "not_newer": "La versión instalada es esta o una más nueva."
       }
     },
     "yoursTitle": "Tus add-ons",

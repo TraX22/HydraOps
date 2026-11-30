@@ -1501,7 +1501,9 @@
         "tool_taken": "L'un de ses outils porte un nom déjà utilisé sur cet ordinateur.",
         "name_taken": "Un dossier de ce nom dans my_addons est à vous, pas installé d'ici.",
         "edited": "Vous avez modifié ses fichiers ; confirmez pour les remplacer.",
-        "install_failed": "L'add-on n'a pas pu être installé."
+        "install_failed": "L'add-on n'a pas pu être installé.",
+        "changed": "Le catalogue a changé depuis l'ouverture de cet aperçu. Fermez-le et regardez de nouveau : ce que vous installez doit être ce que vous avez lu.",
+        "not_newer": "La version installée est celle-ci ou une plus récente."
       }
     },
     "yoursTitle": "Vos add-ons",

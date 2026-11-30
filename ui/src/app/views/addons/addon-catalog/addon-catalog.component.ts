@@ -108,7 +108,7 @@ export class AddonCatalogComponent implements OnInit {
     if (d.installed?.edited.length && !this.confirmReplace()) { this.confirmReplace.set(true); return; }
     this.busy.set(p.name);
     this.problem.set('');
-    this.api.installCatalogAddon(p.name, this.confirmReplace()).subscribe({
+    this.api.installCatalogAddon(p.name, d.digest, this.confirmReplace()).subscribe({
       next: r => {
         this.busy.set('');
         this.preview.set(null);
@@ -120,7 +120,7 @@ export class AddonCatalogComponent implements OnInit {
       error: err => {
         this.busy.set('');
         const code = String(err?.error?.error ?? '');
-        const known = ['imports', 'tool_taken', 'name_taken', 'edited'].includes(code) ? code : 'install_failed';
+        const known = ['imports', 'tool_taken', 'name_taken', 'edited', 'changed', 'not_newer'].includes(code) ? code : 'install_failed';
         this.problem.set(this.translate.instant('addons.catalog.errors.' + known) + (known === 'install_failed' && err?.error?.detail ? ` (${err.error.detail})` : ''));
       },
     });

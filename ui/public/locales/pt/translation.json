@@ -1501,7 +1501,9 @@
         "tool_taken": "Uma das ferramentas dele tem um nome já em uso neste computador.",
         "name_taken": "Uma pasta com esse nome em my_addons é sua, não instalada daqui.",
         "edited": "Você alterou os arquivos dele; confirme para substituí-los.",
-        "install_failed": "Não foi possível instalar o add-on."
+        "install_failed": "Não foi possível instalar o add-on.",
+        "changed": "O catálogo mudou desde que você abriu esta prévia. Feche-a e olhe de novo: o que você instala tem de ser o que você leu.",
+        "not_newer": "A versão instalada é esta ou uma mais nova."
       }
     },
     "yoursTitle": "Seus add-ons",
