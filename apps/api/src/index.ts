@@ -25,7 +25,7 @@ import {
   keyStoreFile,
   keyStoreDir,
   readLocalLlmEnv, scenesDir, skillsDir, resultsDir, readStore, writeStore, keystoreStatus,
-  CONNECTIONS_REGISTRY_FILE, SECRET_NAME_RE, connectionKeyName, connectionRegistry, connectionSecretsOf, insecureSecretUrl, isConnectionKeyName, localSecretRefs } from "@hydraops/config";
+  CONNECTIONS_REGISTRY_FILE, SECRET_NAME_RE, connectionBinding, connectionKeyName, connectionRegistry, connectionSecretsOf, insecureSecretUrl, isConnectionKeyName, isSecretLocal, localConnectionRegistry, secretRefsIn } from "@hydraops/config";
 import { createRequire } from "node:module";
 import { resolveLatestRelease, type LatestFailure } from "./latest-release.js";
 import { changedAppFiles, STATUS_ARGS } from "./update-check.js";
@@ -2264,7 +2264,8 @@ let connectionsRegistryWritten = "";
  */
 async function syncConnectionSecrets(cfg: { mcpServers?: Record<string, any> } | null | undefined): Promise<void> {
   try {
-    const registry = connectionRegistry(cfg ?? {});
+    // The connections reached by a URL (their address and headers) and the programs started here (which one, which keys).
+    const registry = { ...connectionRegistry(cfg ?? {}), ...localConnectionRegistry(cfg ?? {}) };
     const text = JSON.stringify(registry);
     if (text !== connectionsRegistryWritten) {
       await writeStore(CONNECTIONS_REGISTRY_PATH, registry);
@@ -2273,7 +2274,7 @@ async function syncConnectionSecrets(cfg: { mcpServers?: Record<string, any> } |
     // The names the stored keys may have now: one per secret of each connection, at its address.
     // A connection that was removed, renamed or moved to another host leaves none of its keys.
     const current = new Set<string>();
-    for (const [name, entry] of Object.entries<any>(cfg?.mcpServers ?? {})) for (const sec of connectionSecretsOf(entry)) current.add(connectionKeyName(name, entry?.url, sec.name));
+    for (const [name, entry] of Object.entries<any>(cfg?.mcpServers ?? {})) for (const sec of connectionSecretsOf(entry)) current.add(connectionKeyName(name, connectionBinding(entry), sec.name));
     await oneConfigChangeAtATime(async () => {
       const store = await loadKeyStore();
       const gone = Object.keys(store).filter((k) => isConnectionKeyName(k) && !current.has(k));
@@ -2289,7 +2290,7 @@ async function syncConnectionSecrets(cfg: { mcpServers?: Record<string, any> } |
 
 /** The keys a connection takes and whether each one is stored: names and flags, never a value. */
 function connectionSecretsStatus(name: string, entry: any, store: Record<string, string>) {
-  return connectionSecretsOf(entry).map((s) => ({ ...s, configured: isRealKeyValue(store[connectionKeyName(name, entry?.url, s.name)] || "") }));
+  return connectionSecretsOf(entry).map((s) => ({ ...s, configured: isRealKeyValue(store[connectionKeyName(name, connectionBinding(entry), s.name)] || "") }));
 }
 
 api.post("/config", (req, res) => oneConfigChangeAtATime(async () => {
@@ -6154,7 +6155,8 @@ api.post("/connections/catalog/:name/install", connectionsLimiter, async (req, r
 /** The environment variables of an installed entry, string values only. */
 function installedEnvOf(entry: any): Record<string, string> {
   const env = entry?.env && typeof entry.env === "object" && !Array.isArray(entry.env) ? entry.env : {};
-  return Object.fromEntries(Object.entries(env).filter(([, v]) => typeof v === "string")) as Record<string, string>;
+  // A variable that names a key ({{secret:NAME}}) is not a value to edit here: its key has its own field.
+  return Object.fromEntries(Object.entries(env).filter(([, v]) => typeof v === "string" && !secretRefsIn(v).length)) as Record<string, string>;
 }
 /** The folder an entry starts in once its placeholders are filled, and whether it is on this computer. */
 async function resolvedCwdOf(entry: any): Promise<{ path: string | null; found: boolean | null }> {
@@ -6213,7 +6215,7 @@ api.put("/connections/:server/secrets", connectionsLimiter, async (req, res) => 
     if (trimmed.includes(KEY_MASK_DOTS)) return res.status(400).json({ error: "invalid_value" });
     await oneConfigChangeAtATime(async () => {
       const store = await loadKeyStore();
-      const keyName = connectionKeyName(server, entry?.url, name);
+      const keyName = connectionKeyName(server, connectionBinding(entry), name);
       if (trimmed) store[keyName] = trimmed; else delete store[keyName];
       await saveKeyStore(store);
     });
@@ -6496,8 +6498,8 @@ api.get("/system/mcp/status", async (_req, res) => {
         error: st?.error,
         // The keys this connection takes (names and whether each is stored, never a value).
         secrets: connectionSecretsStatus(name, cfg, keyStore),
-        // A key named in a connection that is a program started here: it cannot be honoured.
-        ...(localSecretRefs(cfg).length ? { localSecrets: localSecretRefs(cfg) } : {}),
+        // The connection is a program started here: its key is handed to that program when it starts.
+        ...(isSecretLocal(cfg) ? { localProgram: true } : {}),
         // A key named in a connection whose address would carry it in the clear: it is not kept.
         ...(insecureSecretUrl(cfg) ? { insecureSecret: insecureSecretUrl(cfg) } : {}),
       };

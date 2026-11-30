@@ -6,7 +6,7 @@ What HydraOps does for you, and what you should know yourself.
 
 The keys you enter in Settings go to a store outside the application (`%APPDATA%\hydraops\keys.json` on Windows; `~/.config/hydraops/keys.json` on Linux). Neither the repository, nor the database, nor the `.env`, nor the agents see them: wherever a key should appear there is a literal placeholder, `proxy`, and a local process — the **key-proxy** — does the substitution only at the moment of calling the provider.
 
-The same goes for the key of a connection (an MCP server reached by a URL) when its entry names it as `{{secret:NAME}}`: the key is typed in the connection's card and saved in that store, and the key-proxy adds it on the way to that connection alone. A key written straight into a connection's entry is stored with the entry, in the database; see [Add-ons](./08-addons.md#a-connections-key).
+The same goes for the key of a connection (an MCP server) when its entry names it as `{{secret:NAME}}`: the key is typed in the connection's card and saved in that store. For a connection reached by a URL the key-proxy adds it on the way to that connection alone. A program started on your computer is given its key when it starts, and only that program: it is the one case where a key leaves the key-proxy, and it takes a token only your user can read. A key written straight into a connection's entry is stored with the entry, in the database; see [Add-ons](./08-addons.md#a-connections-key).
 
 Practical consequence: you can share your project folder, your logs or your database without fear of leaking keys. If you ever see a real key outside that store, that is a bug — report it.
 

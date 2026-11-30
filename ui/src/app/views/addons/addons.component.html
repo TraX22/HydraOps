@@ -136,9 +136,6 @@
               @if (server.insecureSecret) {
                 <span class="addon-error">{{ 'addons.insecureSecret' | translate }}</span>
               }
-              @if (server.localSecrets?.length) {
-                <span class="addon-error">{{ 'addons.localSecret' | translate:{ name: server.localSecrets![0] } }}</span>
-              }
             </div>
             <button class="toggle-btn" [class.on]="server.switch === 'on'" (click)="toggleServer(server.name)">
               {{ server.switch === 'on' ? 'ON' : 'OFF' }}
@@ -171,7 +168,7 @@
               </div>
             }
             @if (server.secrets?.length && !server.insecureSecret) {
-              <span class="addon-type key-note">{{ 'addons.connectionKeyNote' | translate }}</span>
+              <span class="addon-type key-note">{{ (server.localProgram ? 'addons.connectionKeyNoteLocal' : 'addons.connectionKeyNote') | translate }}</span>
             }
           </div>
         }

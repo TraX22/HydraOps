@@ -18,7 +18,7 @@ import { handleControl as chatgptControl, isConnected as chatgptConnected, proxy
 import { handleControl as xControl, hasAccounts as xHasAccounts } from "./x.js";
 import { handleControl as gmailControl, hasAccounts as gmailHasAccounts } from "./gmail.js";
 import { proxyGit } from "./github-git.js";
-import { proxyConnection } from "./connections.js";
+import { handLocalSecrets, proxyConnection, startProxyToken } from "./connections.js";
 import { callerGone, fetchForCaller, relayBody } from "./upstream.js";
 
 const PORT = Number(process.env.KEY_PROXY_PORT || 9099);
@@ -143,6 +143,8 @@ const server = http.createServer(async (req, res) => {
 
     // A connection (an MCP server over HTTP) that has a key: to its own address, with its key (connections.ts).
     if (url.startsWith("/connection/")) return await proxyConnection(req, res, url.slice("/connection/".length), await loadKeys());
+    // A program HydraOps starts on this computer: its key, to whoever shows this run's token (connections.ts).
+    if (url.startsWith("/connection-secrets/")) return await handLocalSecrets(req, res, url.slice("/connection-secrets/".length), await loadKeys());
 
     const match = url.match(/^\/([a-z]+)(\/.*)?$/);
     const provider = match ? PROVIDERS[match[1]] : undefined;
@@ -216,6 +218,9 @@ const server = http.createServer(async (req, res) => {
 securePrivateDir(keyStoreDir).then((failed) => {
   if (failed.length) console.warn(`[key-proxy] could not restrict permissions of: ${failed.join(", ")}`);
 }).catch(() => {});
+
+// The token asked of whoever wants the key of a program HydraOps starts: new on every start.
+startProxyToken().catch(() => {});
 
 server.listen(PORT, "127.0.0.1", () => {
   console.log(`[key-proxy] listening on http://127.0.0.1:${PORT} — keys file: ${KEYS_PATH}`);

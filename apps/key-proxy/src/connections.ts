@@ -10,12 +10,26 @@
  * - Only the connection's own address is reached: no path can be added to it, and a redirect
  *   is handed back, never followed, so the key cannot be sent anywhere else.
  * - What the caller sends as Authorization, a key header or a cookie is dropped.
- * - A key is never returned: it is only ever put in the outgoing request.
+ * - On that route a key is never returned: it is only ever put in the outgoing request.
+ *
+ * A program HydraOps starts on this computer cannot be reached that way: it has to be given
+ * its key. `/connection-secrets/<server>` is the one place a key is handed over, and only
+ *  - for a connection registered as such a program (never a provider's key, never the key
+ *    of a connection reached by a URL),
+ *  - to a caller that shows the token this process wrote at start in a file only the user
+ *    can read (another user of the machine, or a page in a browser, cannot),
+ *  - and only the keys that program's entry names.
+ * The key is saved under the program it was typed for, so an entry changed to run something
+ * else gets none.
  */
 import http from "node:http";
 import path from "node:path";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { stat } from "node:fs/promises";
-import { CONNECTIONS_REGISTRY_FILE, KeystoreError, keyStoreDir, parseConnectionRegistry, readStore, resolveConnectionHeaders, type ConnectionRegistry } from "@hydraops/config";
+import {
+  CONNECTIONS_REGISTRY_FILE, KeystoreError, PROXY_TOKEN_FILE, PROXY_TOKEN_HEADER, keyStoreDir, parseConnectionRegistry, parseLocalConnectionRegistry,
+  readStore, resolveConnectionHeaders, resolveLocalSecrets, writePrivateFile, type ConnectionRegistry, type LocalConnectionRegistry,
+} from "@hydraops/config";
 import { fetchForCaller, relayBody } from "./upstream.js";
 
 const REGISTRY_PATH = path.join(keyStoreDir, CONNECTIONS_REGISTRY_FILE);
@@ -29,24 +43,53 @@ const DROPPED_REQUEST_HEADERS = new Set([
 ]);
 const DROPPED_RESPONSE_HEADERS = new Set(["content-encoding", "content-length", "transfer-encoding", "connection", "keep-alive", "set-cookie"]);
 
-let cache: { mtimeMs: number; registry: ConnectionRegistry } = { mtimeMs: -1, registry: {} };
+let cache: { mtimeMs: number; registry: ConnectionRegistry; local: LocalConnectionRegistry } = { mtimeMs: -1, registry: {}, local: {} };
 let complaint = "";
-async function loadRegistry(): Promise<ConnectionRegistry> {
+async function loadRegistries(): Promise<{ registry: ConnectionRegistry; local: LocalConnectionRegistry }> {
   try {
     const st = await stat(REGISTRY_PATH);
     if (st.mtimeMs !== cache.mtimeMs) {
-      cache = { mtimeMs: st.mtimeMs, registry: parseConnectionRegistry(await readStore(REGISTRY_PATH)) };
+      const raw = await readStore(REGISTRY_PATH);
+      cache = { mtimeMs: st.mtimeMs, registry: parseConnectionRegistry(raw), local: parseLocalConnectionRegistry(raw) };
       complaint = "";
     }
   } catch (e) {
     if (e instanceof KeystoreError) {
       // Undecryptable is not "no connections": keep what was read before and say so once.
       if (complaint !== e.message) { complaint = e.message; console.error(`[key-proxy] ${e.message}`); }
-      return cache.registry;
+      return cache;
     }
-    cache = { mtimeMs: -1, registry: {} };
+    cache = { mtimeMs: -1, registry: {}, local: {} };
   }
-  return cache.registry;
+  return cache;
+}
+const loadRegistry = async (): Promise<ConnectionRegistry> => (await loadRegistries()).registry;
+
+// ─── The token that asking for a program's key takes ──────────────────────────
+
+let proxyToken: string | null = null;
+
+/**
+ * Makes this run's token and writes it where only the user can read it. Called once at start.
+ * Without it (the file could not be written) no key is ever handed over: the route says so.
+ */
+export async function startProxyToken(): Promise<void> {
+  const token = randomBytes(32).toString("hex");
+  try {
+    await writePrivateFile(path.join(keyStoreDir, PROXY_TOKEN_FILE), token + "\n");
+    proxyToken = token;
+  } catch (e: any) {
+    proxyToken = null;
+    console.error(`[key-proxy] could not write ${PROXY_TOKEN_FILE}; the keys of the programs HydraOps starts will not be handed over: ${e?.message ?? e}`);
+  }
+}
+
+/** True when the caller showed this run's token (compared in constant time, by digest). */
+function showsToken(req: http.IncomingMessage): boolean {
+  const given = req.headers[PROXY_TOKEN_HEADER];
+  if (!proxyToken || typeof given !== "string" || !given) return false;
+  const digest = (v: string) => createHash("sha256").update(v).digest();
+  return timingSafeEqual(digest(given.trim()), digest(proxyToken));
 }
 
 function sendJson(res: http.ServerResponse, status: number, body: unknown) {
@@ -107,4 +150,28 @@ export async function proxyConnection(req: http.IncomingMessage, res: http.Serve
   });
   res.writeHead(upstream.status, out);
   relayBody(res, upstream);
+}
+
+/**
+ * Answers `POST /connection-secrets/<server>`: the keys the program of that connection is
+ * started with. `rest` is what follows `/connection-secrets/`; `keys` is the key store now.
+ */
+export async function handLocalSecrets(req: http.IncomingMessage, res: http.ServerResponse, rest: string, keys: Record<string, string>): Promise<void> {
+  const noStore = { "content-type": "application/json", "cache-control": "no-store" };
+  const send = (status: number, body: unknown) => { res.writeHead(status, noStore); res.end(JSON.stringify(body)); };
+  // A browser page cannot set this header on a request to another origin, and cannot read the file.
+  if (req.method !== "POST") return send(405, { error: "Use POST" });
+  if (!proxyToken) return send(503, { error: "The key-proxy has no token for this run; the keys of local connections cannot be handed over." });
+  if (!showsToken(req)) return send(401, { error: "Not allowed" });
+  const namePart = rest.replace(/\?.*$/, "");
+  if (!namePart || namePart.includes("/")) return send(404, { error: "Unknown connection path" });
+  let name: string;
+  try { name = decodeURIComponent(namePart); } catch { return send(400, { error: "Invalid connection name" }); }
+  const { local } = await loadRegistries();
+  const connection = Object.prototype.hasOwnProperty.call(local, name) ? local[name] : undefined;
+  if (!connection) return send(404, { error: `No connection named '${name}' is a program with a key in HydraOps.` });
+  const resolved = resolveLocalSecrets(name, connection, keys);
+  if ("missing" in resolved) return send(404, { error: `The connection '${name}' has no key stored (${resolved.missing}). Add it in HydraOps, in Add-ons, on the connection's card.` });
+  console.log(`[key-proxy] connection '${name}': ${Object.keys(resolved.secrets).length} key(s) handed to start its program`);
+  send(200, { secrets: resolved.secrets });
 }

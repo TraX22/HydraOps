@@ -9,15 +9,19 @@
  * key-proxy puts it in the request, to the address that entry gives and to no other. The
  * worker connects through the key-proxy and never has the key.
  *
- * This covers the connections reached over HTTP. A program HydraOps starts itself would have
- * to be handed the key, which the key-proxy never does for anyone; such an entry with a
- * `{{secret:…}}` in it is refused, with the reason, instead of being started with the
- * placeholder as its key.
+ * A program HydraOps starts itself (an entry with a `command`) cannot be reached that way:
+ * it has to be given its key, as a variable or an argument. For those, and only for those,
+ * the key-proxy hands the key over, to whoever shows the token it wrote at start in a file
+ * only the user can read. The worker asks for it when it starts the program, puts it in the
+ * program's environment or arguments and keeps it nowhere. That program then has the key, as
+ * it must; nothing else of HydraOps does.
  *
  * Two rules keep a key from going where it was not meant to:
  *  - A key belongs to one connection at one address. Its name in the key store is made from
  *    the connection's exact name and the origin of its address, so a connection whose name
  *    only looks like another's, or whose address was changed to another host, has no key.
+ *    For a program it is made from the command, its arguments, its folder and the names of
+ *    its variables: change what is run and the key typed for the other program is not its.
  *  - A key does not travel in the clear over the internet. The address must be https, or
  *    plain http to this computer or the local network (a Home Assistant at home).
  *
@@ -39,6 +43,12 @@ const HEADER_VALUE_MAX = 600;
 export const CONNECTIONS_REGISTRY_FILE = "connections.json";
 /** The key-proxy's path for a connection: `<proxy>/connection/<server name, URL-encoded>`. */
 export const CONNECTION_ROUTE = "/connection/";
+/** The key-proxy's path that hands a started program its keys: `<proxy>/connection-secrets/<server name>`. */
+export const LOCAL_SECRETS_ROUTE = "/connection-secrets/";
+/** The file, next to the key store, with the token that route asks for (written anew at each start of the key-proxy). */
+export const PROXY_TOKEN_FILE = "proxy.token";
+/** The header the token travels in. */
+export const PROXY_TOKEN_HEADER = "x-hydra-proxy-token";
 
 export interface ConnectionSecretInfo {
   name: string;
@@ -57,6 +67,14 @@ export interface RegisteredConnection {
   optional: string[];
 }
 export type ConnectionRegistry = Record<string, RegisteredConnection>;
+
+/** A program HydraOps starts, as the key-proxy needs it: which program (see localBinding) and the keys it takes. */
+export interface RegisteredLocalConnection {
+  local: string;
+  secrets: string[];
+  optional: string[];
+}
+export type LocalConnectionRegistry = Record<string, RegisteredLocalConnection>;
 
 const isMap = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -100,7 +118,9 @@ export function connectionKeyName(server: string, url: unknown, secret: string):
   }
   if (slug.endsWith("_")) slug = slug.slice(0, -1);
   if (!slug) slug = "CONNECTION";
-  const id = createHash("sha256").update(`${String(server)}\n${originOf(url)}`).digest("hex").slice(0, 16).toUpperCase();
+  // `url` is the connection's address, or what localBinding gives for a program ("cmd:…").
+  const where = typeof url === "string" && url.startsWith("cmd:") ? url : originOf(url);
+  const id = createHash("sha256").update(`${String(server)}\n${where}`).digest("hex").slice(0, 16).toUpperCase();
   return `MCP__${slug}_${id}__${secret}`;
 }
 /** Whether a name in the key store is a connection's secret. */
@@ -152,13 +172,38 @@ export function isSecretRemote(entry: unknown): boolean {
   return isMap(entry) && typeof entry.url === "string" && !entry.command && Object.keys(secretHeadersOf(entry)).length > 0;
 }
 
-/** The secrets named where they cannot be honoured: in the entry of a program HydraOps starts. */
+/** The secrets the entry of a program HydraOps starts names, in its arguments and its variables. */
 export function localSecretRefs(entry: unknown): string[] {
   if (!isMap(entry) || typeof entry.command !== "string") return [];
-  const texts: unknown[] = [entry.cwd, ...(Array.isArray(entry.args) ? entry.args : []), ...(isMap(entry.env) ? Object.values(entry.env) : []), ...(isMap(entry.headers) ? Object.values(entry.headers) : [])];
+  const texts: unknown[] = [...(Array.isArray(entry.args) ? entry.args : []), ...(isMap(entry.env) ? Object.values(entry.env) : [])];
   const out: string[] = [];
   for (const t of texts) for (const n of secretRefsIn(t)) if (!out.includes(n)) out.push(n);
   return out;
+}
+
+/** True for a program HydraOps starts whose arguments or variables name a secret. */
+export function isSecretLocal(entry: unknown): boolean {
+  return localSecretRefs(entry).length > 0;
+}
+
+/**
+ * What identifies the program a key was typed for: the command, its arguments, the folder it
+ * starts in and the names of its variables (their values are the user's to change: a port, a
+ * host). A key is saved under this, so an entry changed to run something else has no key.
+ */
+export function localBinding(entry: unknown): string {
+  const e = isMap(entry) ? entry : {};
+  const args = Array.isArray(e.args) ? e.args.filter((a): a is string => typeof a === "string") : [];
+  const envNames = isMap(e.env) ? Object.keys(e.env).sort() : [];
+  const what = JSON.stringify([String(e.command ?? ""), args, typeof e.cwd === "string" ? e.cwd : null, envNames]);
+  return `cmd:${createHash("sha256").update(what).digest("hex").slice(0, 32)}`;
+}
+
+/** What a connection's keys are saved under: its address, or its program. Null for an entry that takes no key. */
+export function connectionBinding(entry: unknown): string | null {
+  if (isSecretLocal(entry)) return localBinding(entry);
+  if (isSecretRemote(entry)) return String((entry as any).url);
+  return null;
 }
 
 /**
@@ -166,10 +211,11 @@ export function localSecretRefs(entry: unknown): string[] {
  * `secrets` map says about it (a label, where to get it, whether the service works without).
  */
 export function connectionSecretsOf(entry: unknown): ConnectionSecretInfo[] {
-  if (!isSecretRemote(entry)) return [];
+  const local = isSecretLocal(entry);
+  if (!local && !isSecretRemote(entry)) return [];
   const declared = isMap((entry as any).secrets) ? ((entry as any).secrets as Record<string, unknown>) : {};
-  const names: string[] = [];
-  for (const value of Object.values(secretHeadersOf(entry))) for (const n of secretRefsIn(value)) if (!names.includes(n)) names.push(n);
+  const names: string[] = local ? localSecretRefs(entry) : [];
+  if (!local) for (const value of Object.values(secretHeadersOf(entry))) for (const n of secretRefsIn(value)) if (!names.includes(n)) names.push(n);
   return names.map((name) => {
     const d = isMap(declared[name]) ? (declared[name] as Record<string, unknown>) : {};
     const label = typeof d.label === "string" ? d.label.trim().slice(0, 80) : "";
@@ -190,6 +236,77 @@ export function connectionRegistry(mcpConfig: unknown): ConnectionRegistry {
     out[name] = { url: url.href, headers: secretHeadersOf(entry), optional: connectionSecretsOf(entry).filter((s) => s.optional).map((s) => s.name) };
   }
   return out;
+}
+
+/** What the key-proxy is told of the programs HydraOps starts that take a key: which program, and which keys. */
+export function localConnectionRegistry(mcpConfig: unknown): LocalConnectionRegistry {
+  const servers = isMap(mcpConfig) && isMap(mcpConfig.mcpServers) ? mcpConfig.mcpServers : {};
+  const out: LocalConnectionRegistry = {};
+  for (const [name, entry] of Object.entries(servers)) {
+    if (!isSecretLocal(entry)) continue;
+    const secrets = connectionSecretsOf(entry);
+    out[name] = { local: localBinding(entry), secrets: secrets.map((x) => x.name), optional: secrets.filter((x) => x.optional).map((x) => x.name) };
+  }
+  return out;
+}
+
+/** Reads the programs of a registry written by another process: what does not look like one is left out. */
+export function parseLocalConnectionRegistry(raw: unknown): LocalConnectionRegistry {
+  const out: LocalConnectionRegistry = {};
+  if (!isMap(raw)) return out;
+  const names = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && SECRET_NAME_RE.test(x)) : []);
+  for (const [name, v] of Object.entries(raw)) {
+    if (!isMap(v) || typeof v.local !== "string" || !/^cmd:[0-9a-f]{32}$/.test(v.local)) continue;
+    out[name] = { local: v.local, secrets: names(v.secrets), optional: names(v.optional) };
+  }
+  return out;
+}
+
+/**
+ * The keys a program is started with, from the key store. An optional one that is not stored
+ * is left out; a required one that is not makes the answer `missing`, with its name.
+ */
+export function resolveLocalSecrets(server: string, connection: RegisteredLocalConnection, keys: Record<string, string | undefined>): { secrets: Record<string, string> } | { missing: string } {
+  const secrets: Record<string, string> = {};
+  for (const name of connection.secrets) {
+    const stored = String(keys[connectionKeyName(server, connection.local, name)] ?? "").trim();
+    if (stored) secrets[name] = stored;
+    else if (!connection.optional.includes(name)) return { missing: name };
+  }
+  return { secrets };
+}
+
+/**
+ * A program's arguments and variables with its keys filled in. An argument whose key is not
+ * there (an optional one the user did not give) is dropped, with the flag before it when
+ * there is one (`--api-key {{secret:API_KEY}}` goes whole); a variable in that case is left
+ * out. `args` are the arguments once their own `{{VAR}}` placeholders were filled.
+ */
+export function fillLocalSecrets(args: string[], env: Record<string, unknown>, secrets: Record<string, string>): { args: string[]; env: Record<string, string> } {
+  const fill = (text: string): string | null => {
+    let lacking = false;
+    const value = text.replace(SECRET_REF_RE, (_m, name: string) => {
+      if (Object.prototype.hasOwnProperty.call(secrets, name)) return secrets[name];
+      lacking = true;
+      return "";
+    });
+    return lacking ? null : value;
+  };
+  const outArgs: string[] = [];
+  for (const arg of args) {
+    if (!secretRefsIn(arg).length) { outArgs.push(arg); continue; }
+    const value = fill(arg);
+    if (value === null) { if (outArgs.length && outArgs[outArgs.length - 1].startsWith("-")) outArgs.pop(); continue; }
+    outArgs.push(value);
+  }
+  const outEnv: Record<string, string> = {};
+  for (const [k, v] of Object.entries(env)) {
+    if (typeof v !== "string") continue;
+    if (!secretRefsIn(v).length) { outEnv[k] = v; continue; }
+    const value = fill(v);
+    if (value !== null) outEnv[k] = value;
+  }
+  return { args: outArgs, env: outEnv };
 }
 
 /** Reads a registry written by another process: what does not look like one is left out. */
