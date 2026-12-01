@@ -95,7 +95,7 @@
                 <div class="name">{{ a.title }}</div>
                 <div class="desc" [title]="a.description">{{ a.description }}</div>
                 <div class="chips">
-                  <span class="chip">{{ (toolCount(a) === 1 ? 'addons.toolsOne' : 'addons.toolsMany') | translate:{ n: toolCount(a) } }}</span>
+                  <span class="chip">{{ (toolCount(a.tools) === 1 ? 'addons.toolsOne' : 'addons.toolsMany') | translate:{ n: toolCount(a.tools) } }}</span>
                   @if (a.license) { <span class="chip">{{ a.license }}</span> }
                 </div>
               </td>
