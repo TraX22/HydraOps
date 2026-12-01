@@ -13,10 +13,14 @@
  * It also names the services the add-on's code calls with a key (`services`): where each one
  * is and which headers carry the key. The key itself is typed by the user on the add-on's
  * card and put in the request by the key-proxy (see @hydraops/config addon-services.ts), so
- * the add-on's code never holds it. A connection and skills join the same file later.
+ * the add-on's code never holds it.
+ *
+ * And it names what the add-on brings besides its own tools: a connection (an MCP server) and
+ * skills (see addon-bundle.ts). An add-on can be only that, with no code of its own.
  */
 import { parseAddonServices, type AddonService } from '@hydraops/config';
 import { isMcpToolClass, riskOfClass, type McpToolClass, type ToolRisk } from './provenance.js';
+import { parseAddonConnection, parseAddonSkills, type AddonConnection } from './addon-bundle.js';
 
 export const ADDON_MANIFEST_FILE = 'addon.json';
 /** The only `schema` this version reads. A newer one is refused, with the reason, not guessed at. */
@@ -33,8 +37,12 @@ export interface AddonManifest {
   author: string;
   license: string;
   homepage?: string;
-  /** The tools it brings, each with what it does. */
+  /** The tools its code brings, each with what it does. Empty for an add-on that only brings a connection or skills. */
   tools: Record<string, McpToolClass>;
+  /** The connection (an MCP server) it brings. */
+  connection?: AddonConnection;
+  /** The skills it brings: the names of the folders under `skills/`. Absent when it has none. */
+  skills?: string[];
   /** The services its code calls through `hydra.fetch`, by name. Absent when it has none. */
   services?: Record<string, AddonService>;
 }
@@ -66,9 +74,21 @@ export function parseAddonManifest(raw: unknown, folder: string): { manifest: Ad
   if (typeof m.version !== 'string' || !VERSION_RE.test(m.version)) return { error: '"version" must look like 1.0.0' };
   const description = text(m.description, 500);
   if (!description) return { error: '"description" is missing' };
+  const title = m.title.trim();
+  let connection: AddonConnection | undefined;
+  if (m.connection !== undefined) {
+    const c = parseAddonConnection(m.connection, { title, version: m.version, description });
+    if ('error' in c) return { error: c.error };
+    connection = c.connection;
+  }
+  const s = parseAddonSkills(m.skills);
+  if ('error' in s) return { error: s.error };
+  const brings = !!connection || s.skills.length > 0;
+  // An add-on that brings a connection or skills may have no tools of its own.
+  if (m.tools === undefined && brings) m.tools = {};
   if (!m.tools || typeof m.tools !== 'object' || Array.isArray(m.tools)) return { error: '"tools" must be a map of each tool to what it does' };
   const entries = Object.entries(m.tools);
-  if (!entries.length) return { error: '"tools" names no tool' };
+  if (!entries.length && !brings) return { error: '"tools" names no tool' };
   if (entries.length > MAX_TOOLS) return { error: `"tools" names more than ${MAX_TOOLS} tools` };
   const tools: Record<string, McpToolClass> = {};
   for (const [tool, cls] of entries) {
@@ -84,7 +104,7 @@ export function parseAddonManifest(raw: unknown, folder: string): { manifest: Ad
     manifest: {
       schema: ADDON_SCHEMA,
       name: m.name,
-      title: m.title.trim(),
+      title,
       version: m.version,
       description,
       author: text(m.author, 80),
@@ -92,6 +112,8 @@ export function parseAddonManifest(raw: unknown, folder: string): { manifest: Ad
       ...(homepage ? { homepage } : {}),
       tools,
       ...(Object.keys(parsed.services).length ? { services: parsed.services } : {}),
+      ...(connection ? { connection } : {}),
+      ...(s.skills.length ? { skills: s.skills } : {}),
     },
   };
 }

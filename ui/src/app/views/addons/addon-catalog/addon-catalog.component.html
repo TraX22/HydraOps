@@ -193,6 +193,33 @@
         <p class="tool-hint">{{ 'addons.catalog.toolsHint' | translate }}</p>
       </div>
 
+      @if (d.bundle; as b) {
+        <div class="pv-box">
+          <strong>{{ 'addons.catalog.bringsTitle' | translate }}</strong>
+          @if (b.connection; as c) {
+            <div class="pv-tool pv-service">
+              @if (d.state === 'update' && d.changes?.connection; as ch) { <span class="chg" [class]="'chg ' + ch.change">{{ 'addons.catalog.change.' + ch.change | translate }}</span> }
+              <span class="chip">{{ 'addons.bringsConnection' | translate }}</span>
+              <code>{{ c.title }}</code>
+              <code>{{ c.commandLine }}</code>
+              @if (connectionTools(); as n) { <span class="chip">{{ (n === 1 ? 'herramientas.connections.toolCountOne' : 'herramientas.connections.toolCount') | translate:{ n } }}</span> }
+              @if (c.launcher !== 'none' && !c.launcherFound) { <span class="chip warn">{{ 'herramientas.connections.needs' | translate:{ what: c.launcher } }}</span> }
+            </div>
+            @if (c.taken) { <div class="scan warn">{{ 'addons.catalog.connectionTaken' | translate:{ name: c.title } }}</div> }
+          }
+          @for (k of b.skills; track k.name) {
+            <div class="pv-tool pv-service">
+              @if (d.state === 'update') { @for (ch of d.changes?.skills ?? []; track ch.name) { @if (ch.name === k.name) { <span class="chg" [class]="'chg ' + ch.change">{{ 'addons.catalog.change.' + ch.change | translate }}</span> } } }
+              <span class="chip">{{ 'addons.bringsSkill' | translate }}</span>
+              <code>{{ k.name }}</code>
+              @if (k.findings.length) { <span class="chip warn">{{ 'addons.catalog.skillFindings' | translate:{ n: k.findings.length } }}</span> }
+            </div>
+            @if (k.taken) { <div class="scan warn">{{ 'addons.catalog.skillTaken' | translate:{ name: k.name } }}</div> }
+          }
+          <p class="tool-hint">{{ 'addons.catalog.bringsHint' | translate }}</p>
+        </div>
+      }
+
       @if (servicesOf().length) {
         <div class="pv-box">
           <strong>{{ 'addons.catalog.servicesTitle' | translate }}</strong>

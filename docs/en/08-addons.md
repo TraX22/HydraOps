@@ -105,6 +105,53 @@ The preview of an add-on lists its services and the keys they ask for before you
 
 What this does not do: an add-on is code that runs on your computer as you, and code that sets out to find a key can look for it where you can. The key-proxy keeps the key out of the tool's hands, the model's context, the database and the backups; it does not make untrusted code safe. Read what you install.
 
+### A connection and skills in an add-on
+
+An add-on can bring more than tools written in its own code: a connection (an MCP server) and skills. It can even be only that, with no `index.ts` at all.
+
+```json
+{
+  "schema": 1,
+  "name": "docs-kit",
+  "title": "Docs kit",
+  "version": "1.0.0",
+  "description": "Up-to-date documentation for the agents, and how to use it.",
+  "connection": {
+    "title": "DocsKit",
+    "server": {
+      "url": "https://mcp.example.com/mcp",
+      "headers": { "Authorization": "Bearer {{secret:DOCS_KEY}}" }
+    },
+    "secrets": [{ "name": "DOCS_KEY", "label": "Docs key", "optional": true }],
+    "toolRisk": { "search": "read", "get_page": "read" }
+  },
+  "skills": ["docs-howto"]
+}
+```
+
+```
+my_addons/
+  docs-kit/
+    addon.json
+    skills/
+      docs-howto/
+        SKILL.md
+```
+
+- **`connection`** is written as a connection of the catalog is: `server` with a `command` (`uvx`, `npx`, `docker` or `unity`) and its `args`, or an https `url` with its `headers`; `secrets` for the keys it takes; `toolRisk` with what each of its tools does. Its `title` is the name it has among the connections, and the line an agent's tools need.
+- **`skills`** names folders under `skills/` in the add-on, each with its `SKILL.md` (Markdown and JSON files, one folder of references deep).
+
+HydraOps puts them where connections and skills always are: the connection appears in MCP servers and in Tools → Connections, the skills in Tools → Skills, each marked "From the add-on …". There they work as any other: the connection's key is typed on its card, its variables are filled in, an agent gets it by its line in its tools.
+
+They belong to the add-on, so they follow it:
+
+- **The add-on's switch is for all it brings.** Off, its tools are off, its connection is switched off and its skills are not installed. A newly installed add-on is off.
+- **Updating the add-on updates them.** The values you gave the connection's variables and its key are kept; an update that brings a connection or a skill it did not bring, or changes how the connection is started or what its tools do, leaves the add-on off until you switch it on.
+- **Removing the add-on removes them**, and forgets the connection's key. They cannot be removed one by one from their own views.
+- **Nothing of yours is replaced.** If you already have a connection or a skill of that name that is not this add-on's, yours stays and the add-on's card says its own was not added.
+
+The preview of an add-on shows what it brings before you install it: how the connection is started or where it is, and what a reading of each skill's text finds.
+
 ### An add-on's card
 
 Each of your add-ons has one card in the Add-ons view: its name, version, author and license, its tools with what each does, a switch that turns all of them on or off, and which agents have it. The tools HydraOps brings are shown together under their own heading, folded once you have add-ons of your own.

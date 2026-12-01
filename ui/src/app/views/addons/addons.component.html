@@ -49,7 +49,22 @@
             @if (p.restart) {
               <div class="pkg-restart" role="status">{{ (p.restart === 'install' ? 'addons.restartInstall' : 'addons.restartUpdate') | translate:{ v: p.install?.version } }}</div>
             }
-            <div class="pkg-tools">
+            @if (p.connection || p.skills?.length) {
+              <div class="pkg-tools pkg-brings">
+                <span class="pkg-label">{{ 'addons.bringsTitle' | translate }}</span>
+                @if (p.connection; as c) {
+                  <div class="pkg-tool"><span class="pkg-brings-kind">{{ 'addons.bringsConnection' | translate }}</span> <code>{{ c.title }}</code> <span class="pkg-tool-desc">{{ 'addons.bringsConnectionHint' | translate:{ line: c.toolsMd } }}</span></div>
+                }
+                @for (k of p.skills ?? []; track k) {
+                  <div class="pkg-tool"><span class="pkg-brings-kind">{{ 'addons.bringsSkill' | translate }}</span> <code>{{ k }}</code></div>
+                }
+                @if (!packageOn(p)) { <span class="addon-type key-note">{{ 'addons.bringsOff' | translate }}</span> }
+                @for (b of p.bundleProblems ?? []; track b.kind + b.name) {
+                  <span class="addon-error" role="alert">{{ 'addons.bundleProblem.' + b.kind | translate:{ name: b.name, detail: b.detail || '' } }}</span>
+                }
+              </div>
+            }
+            <div class="pkg-tools" [hidden]="!p.tools.length">
               <span class="pkg-label">{{ (p.tools.length === 1 ? 'addons.toolsOne' : 'addons.toolsMany') | translate:{ n: p.tools.length } }}</span>
               @for (t of p.tools; track t.name) {
                 <div class="pkg-tool">
@@ -253,6 +268,7 @@
             <span class="state-dot" [style.background]="stateColor(server.state)"></span>
             <div class="addon-info">
               <span class="addon-name">{{ server.name }}
+                @if (server.addon) { <span class="addon-badge" [title]="'addons.fromAddonHint' | translate">{{ 'addons.fromAddon' | translate:{ name: server.addon } }}</span> }
                 @for (sec of (server.insecureSecret ? [] : server.secrets ?? []); track sec.name) {
                   <span class="addon-badge" [class.key-ok]="sec.configured">{{ (sec.configured ? 'addons.keyConfigured' : sec.optional ? 'addons.keyOptional' : 'addons.keyMissing') | translate }}</span>
                 }

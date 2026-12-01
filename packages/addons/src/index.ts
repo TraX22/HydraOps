@@ -34,6 +34,7 @@ export { rememberTool };
 export { ToolRegistry };
 export type { AddonProblem } from './loader.js';
 export { ADDON_INSTALL_FILE, ADDON_LIMITS, isAllowedAddonPath, addonFilesProblem, scanAddonImports, blockingImports, addonChanges, parseInstallRecord, isNewerVersion, type AddonInstallRecord, type AddonFile, type AddonImportFinding, type AddonChanges, type AddonToolChange, type AddonServiceChange } from './addon-install.js';
+export { ADDON_SKILLS_DIR, addonConnectionEntry, addonMarkerOf, addonSkillFiles, addonContentsProblem, skillFilesDigest, type AddonConnection, type AddonConnectionMarker } from './addon-bundle.js';
 export { ADDON_MANIFEST_FILE, ADDON_SCHEMA, isValidAddonName, parseAddonManifest, readAddonManifest, type AddonManifest, type LoadedAddon } from './addon-manifest.js';
 export { guardTool, checkToolArgs, redactSecrets, assertPublicUrl } from './guard.js';
 export type { McpServerState, McpServerStatus } from './mcp.js';

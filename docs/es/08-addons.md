@@ -105,6 +105,53 @@ La vista previa de un add-on lista sus servicios y las claves que piden antes de
 
 Lo que esto no hace: un add-on es código que corre en tu computadora como tú, y un código que se proponga encontrar una clave puede buscarla donde tú puedes. El key-proxy mantiene la clave fuera de las manos de la herramienta, del contexto del modelo, de la base de datos y de las copias de seguridad; no vuelve seguro un código en el que no confías. Lee lo que instalas.
 
+### Una conexión y skills dentro de un add-on
+
+Un add-on puede traer más que herramientas escritas en su propio código: una conexión (un servidor MCP) y skills. Incluso puede ser solo eso, sin ningún `index.ts`.
+
+```json
+{
+  "schema": 1,
+  "name": "docs-kit",
+  "title": "Docs kit",
+  "version": "1.0.0",
+  "description": "Up-to-date documentation for the agents, and how to use it.",
+  "connection": {
+    "title": "DocsKit",
+    "server": {
+      "url": "https://mcp.example.com/mcp",
+      "headers": { "Authorization": "Bearer {{secret:DOCS_KEY}}" }
+    },
+    "secrets": [{ "name": "DOCS_KEY", "label": "Docs key", "optional": true }],
+    "toolRisk": { "search": "read", "get_page": "read" }
+  },
+  "skills": ["docs-howto"]
+}
+```
+
+```
+my_addons/
+  docs-kit/
+    addon.json
+    skills/
+      docs-howto/
+        SKILL.md
+```
+
+- **`connection`** se escribe como una conexión del catálogo: `server` con un `command` (`uvx`, `npx`, `docker` o `unity`) y sus `args`, o una `url` https con sus `headers`; `secrets` para las claves que pide; `toolRisk` con lo que hace cada una de sus herramientas. Su `title` es el nombre que tiene entre las conexiones, y la línea que necesitan las herramientas de un agente.
+- **`skills`** nombra carpetas dentro de `skills/` en el add-on, cada una con su `SKILL.md` (archivos Markdown y JSON, con una carpeta de referencias como máximo).
+
+HydraOps las pone donde están siempre las conexiones y las skills: la conexión aparece en Servidores MCP y en Herramientas → Conexiones, las skills en Herramientas → Skills, cada una marcada "Del add-on …". Ahí funcionan como cualquier otra: la clave de la conexión se escribe en su tarjeta, sus variables se completan, un agente la recibe por su línea en sus herramientas.
+
+Son del add-on, así que lo siguen:
+
+- **El interruptor del add-on vale para todo lo que trae.** Apagado, sus herramientas están apagadas, su conexión queda apagada y sus skills no se instalan. Un add-on recién instalado está apagado.
+- **Actualizar el add-on las actualiza.** Los valores que le diste a las variables de la conexión y su clave se conservan; una actualización que trae una conexión o una skill que no traía, o cambia cómo arranca la conexión o lo que hacen sus herramientas, deja el add-on apagado hasta que lo prendas.
+- **Quitar el add-on las quita**, y olvida la clave de la conexión. No se pueden quitar de a una desde sus propias vistas.
+- **Nada tuyo se reemplaza.** Si ya tienes una conexión o una skill con ese nombre que no es de este add-on, la tuya se queda y la tarjeta del add-on dice que la suya no se agregó.
+
+La vista previa de un add-on muestra lo que trae antes de que lo instales: cómo arranca la conexión o dónde está, y lo que encuentra una lectura del texto de cada skill.
+
 ### La tarjeta de un add-on
 
 Cada add-on tuyo tiene una tarjeta en la vista Add-ons: su nombre, versión, autor y licencia, sus herramientas con lo que hace cada una, un interruptor que las prende o apaga todas, y qué agentes lo tienen. Las herramientas que trae HydraOps aparecen juntas bajo su propio título, plegadas una vez que tienes add-ons propios.

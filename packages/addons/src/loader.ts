@@ -143,6 +143,11 @@ async function loadOneAddon(
     return { addon: null, problems };
   }
   const manifest = read.manifest;
+  // An add-on that only brings a connection or skills has no code to load: it is there, with no tools.
+  if (manifest && Object.keys(manifest.tools).length === 0) {
+    console.log(`[Addons] ${source}/${entry}: no tools of its own (it brings a connection or skills)`);
+    return { addon: { folder: entry, manifest, tools: [] }, problems };
+  }
 
   let moduleToImport: string | null = null;
   for (const name of ["index.ts", "index.js"]) {

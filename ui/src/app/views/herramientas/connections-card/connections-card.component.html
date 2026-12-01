@@ -77,6 +77,8 @@
                   <span class="chip ok">{{ 'herramientas.connections.fromCatalog' | translate:{ v: p.version } }}</span>
                   @if (p.modified) { <span class="chip warn" [title]="'herramientas.connections.modifiedWarn' | translate">{{ 'herramientas.connections.modified' | translate }}</span> }
                   @if (newerVersion(s); as v) { <span class="chip req">{{ 'herramientas.connections.newVersion' | translate:{ v } }}</span> }
+                } @else if (s.addon) {
+                  <span class="chip ok" [title]="'addons.fromAddonHint' | translate">{{ 'addons.fromAddon' | translate:{ name: s.addon } }}</span>
                 } @else {
                   <span class="chip">{{ 'herramientas.connections.manual' | translate }}</span>
                   @if (!s.classified) { <span class="chip bad" [title]="'herramientas.connections.unclassifiedHint' | translate">{{ 'herramientas.connections.unclassifiedAll' | translate }}</span> }

@@ -13,6 +13,7 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { ADDON_MANIFEST_FILE, readAddonManifest, type AddonManifest } from './addon-manifest.js';
+import { addonContentsProblem } from './addon-bundle.js';
 import { ADDON_LIMITS, isAllowedAddonPath } from './addon-install.js';
 import {
   GitHubError, headCommit, parseGitHubSkillUrl, rawText, repoInfo, tree,
@@ -140,10 +141,11 @@ export async function readGitHubAddon(input: string, opts: { fetch?: FetchLike; 
   const t = await tree(fetchImpl, ref, commit);
   const entries = addonFilesOf(t.files, ref.path, addonFoldersIn(t.files, ''));
   if (!entries.some((f) => f.path === ADDON_MANIFEST_FILE)) throw new GitHubError('not_an_addon', `No addon.json in "${ref.path || '/'}" of that repository.`);
-  if (!entries.some((f) => f.path === 'index.ts' || f.path === 'index.js')) throw new GitHubError('not_an_addon', `No index.ts nor index.js beside the addon.json in "${ref.path || '/'}".`);
   const at = (p: string) => (ref.path ? `${ref.path}/${p}` : p);
   const read = manifestFrom(await rawText(fetchImpl, ref, commit, at(ADDON_MANIFEST_FILE), 64 * 1024));
   if ('error' in read) throw new GitHubError('not_an_addon', `Its addon.json cannot be used: ${read.error}.`);
+  const lacking = addonContentsProblem(read.manifest, entries.map((f) => f.path));
+  if (lacking) throw new GitHubError('not_an_addon', `The add-on in "${ref.path || '/'}" is not complete: ${lacking}.`);
   const files: GitHubAddonDetail['files'] = [];
   const skipped: GitHubAddonDetail['skipped'] = [];
   let total = 0;

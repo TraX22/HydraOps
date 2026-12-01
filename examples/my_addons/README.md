@@ -94,6 +94,10 @@ execute: async ({ city }: { city: string }, context: any) => {
 
 The second argument of `execute` is the context HydraOps gives the tool; `context.hydra.fetch(service, path, init)` works like `fetch`. The manual has the rules: [A service with a key](../../docs/en/08-addons.md#a-service-with-a-key-services).
 
+## A connection and skills
+
+An add-on can also bring a connection (an MCP server) and skills, and can be only that, with no code. `addon.json` declares them (`connection`, in the words of a catalog connection, and `skills`, the names of folders under `skills/`), and HydraOps puts them where connections and skills always are, marked with the add-on; they are switched, updated and removed with it. The manual has the format: [A connection and skills in an add-on](../../docs/en/08-addons.md#a-connection-and-skills-in-an-add-on).
+
 ## In HydraOps
 
 - Add-ons are loaded when HydraOps starts and when you press **Reload** in the Add-ons view: press it after adding or editing one, nothing needs restarting.
