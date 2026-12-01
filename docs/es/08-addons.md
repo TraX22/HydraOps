@@ -68,6 +68,43 @@ Una instalación desde el código corre un add-on con un cargador de TypeScript;
 - **Tus propios archivos se pueden importar con o sin extensión.** `./lib/words`, `./lib/words.ts`, `./lib/words.js` (como lo escribe TypeScript) y una carpeta por su nombre (su `index.ts`) funcionan, en las dos.
 - **Escribe TypeScript al que solo haya que quitarle los tipos.** Un `enum`, o un constructor que declara campos (`constructor(private host: string)`), hay que reescribirlo para que corra: anda desde el código y falla en la app instalada. Usa un objeto `const` o una unión de textos en vez de un enum, y declara los campos en la clase. Un add-on que los tiene no se puede instalar del catálogo ni de GitHub: la vista previa dice dónde.
 
+### Un servicio con clave (`services`)
+
+Una herramienta que llama a un servicio que pide clave no tiene la clave. El `addon.json` del add-on nombra el servicio, y el código le pide a HydraOps que haga el pedido:
+
+```json
+"services": {
+  "weather": {
+    "url": "https://api.example.com/v1",
+    "headers": { "Authorization": "Bearer {{secret:WEATHER_API_KEY}}" },
+    "secrets": {
+      "WEATHER_API_KEY": { "label": "Weather API key", "helpUrl": "https://example.com/account/keys" }
+    }
+  }
+}
+```
+
+```ts
+execute: async ({ city }: { city: string }, context: any) => {
+  const res = await context.hydra.fetch("weather", "/forecast?city=" + encodeURIComponent(city));
+  if (!res.ok) return `The weather service answered ${res.status}.`;
+  return JSON.stringify(await res.json());
+},
+```
+
+`hydra.fetch(servicio, ruta, init)` funciona como `fetch`: `ruta` es lo que sigue a la dirección del servicio, `init` el método, las cabeceras y el cuerpo de siempre, y la respuesta es la del propio servicio. El pedido pasa por el key-proxy de HydraOps, que le pone la clave.
+
+- **La clave se escribe en la tarjeta del add-on**, debajo del servicio, y se guarda en el almacén cifrado. Nunca está en los archivos del add-on, en lo que recibe la herramienta ni en su entorno, y los agentes no la ven.
+- **Se envía a esa dirección y a ninguna otra.** Un pedido puede ir a cualquier ruta debajo de la `url` del servicio, nunca por encima ni a otro servidor, y una redirección se le devuelve a la herramienta en vez de seguirla. Una cabecera `Authorization` o una cookie que el código ponga por su cuenta se descarta.
+- **La dirección debe ser https**, o http sin cifrar hacia esta computadora o tu red local. Una cabecera que autentica (`Authorization`, `Cookie`) debe tomar su valor de un secreto: una clave escrita en el archivo se rechaza.
+- **Un servicio que cada persona corre en su casa** (un Home Assistant, un NAS) declara `"userUrl": true`: `url` es entonces donde suele estar, y la tarjeta tiene un campo para la dirección real. Una clave se escribe para una dirección, así que si mudas el servicio a otro equipo hay que escribirla de nuevo.
+- **Una clave sin la cual el servicio igual responde** se marca `"optional": true`: sin ella el pedido sale sin clave.
+- Antes de que des la clave, `hydra.fetch` lanza un error que nombra la que falta; una herramienta que lo deja pasar se lo dice al agente, y el agente a ti.
+
+La vista previa de un add-on lista sus servicios y las claves que piden antes de que lo instales. Una actualización que agrega un servicio, o apunta uno a otra dirección o le cambia las cabeceras, deja el add-on apagado hasta que lo prendas, y una clave escrita para el servidor anterior no se usa para el nuevo.
+
+Lo que esto no hace: un add-on es código que corre en tu computadora como tú, y un código que se proponga encontrar una clave puede buscarla donde tú puedes. El key-proxy mantiene la clave fuera de las manos de la herramienta, del contexto del modelo, de la base de datos y de las copias de seguridad; no vuelve seguro un código en el que no confías. Lee lo que instalas.
+
 ### La tarjeta de un add-on
 
 Cada add-on tuyo tiene una tarjeta en la vista Add-ons: su nombre, versión, autor y licencia, sus herramientas con lo que hace cada una, un interruptor que las prende o apaga todas, y qué agentes lo tienen. Las herramientas que trae HydraOps aparecen juntas bajo su propio título, plegadas una vez que tienes add-ons propios.

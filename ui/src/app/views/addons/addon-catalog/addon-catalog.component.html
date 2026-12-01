@@ -193,6 +193,23 @@
         <p class="tool-hint">{{ 'addons.catalog.toolsHint' | translate }}</p>
       </div>
 
+      @if (servicesOf().length) {
+        <div class="pv-box">
+          <strong>{{ 'addons.catalog.servicesTitle' | translate }}</strong>
+          @for (s of servicesOf(); track s.name) {
+            <div class="pv-tool pv-service">
+              @if (s.change) { <span class="chg" [class]="'chg ' + s.change">{{ 'addons.catalog.change.' + s.change | translate }}</span> }
+              <code>{{ s.name }}</code>
+              @if (s.was && s.change === 'changed' && s.was !== s.url) { <code class="was">{{ s.was }}</code> <span>→</span> }
+              <code>{{ s.url || s.was }}</code>
+              @if (s.userUrl) { <span class="chip">{{ 'addons.catalog.serviceUserUrl' | translate }}</span> }
+              @if (s.keys.length) { <span class="chip warn">{{ 'addons.catalog.serviceKeys' | translate:{ keys: s.keys.join(', ') } }}</span> }
+            </div>
+          }
+          <p class="tool-hint">{{ 'addons.catalog.servicesHint' | translate }}</p>
+        </div>
+      }
+
       @if (blocking().length) {
         <div class="scan bad">
           <strong>{{ 'addons.catalog.importsBad' | translate }}</strong>

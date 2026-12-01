@@ -68,6 +68,32 @@ With this file HydraOps can say what the add-on is before running any of its cod
 
 An add-on without `addon.json` still works as it always did: its card says "Copied in by hand", and a tool that declares no `risk` in its code is treated as `both`.
 
+## A service with a key
+
+A tool that calls a service needing a key does not hold it. `addon.json` names the service and the code asks HydraOps to make the request; the key is typed on the add-on's card and put in the request by HydraOps, only towards that address:
+
+```json
+"services": {
+  "weather": {
+    "url": "https://api.example.com/v1",
+    "headers": { "Authorization": "Bearer {{secret:WEATHER_API_KEY}}" },
+    "secrets": {
+      "WEATHER_API_KEY": { "label": "Weather API key", "helpUrl": "https://example.com/account/keys" }
+    }
+  }
+}
+```
+
+```ts
+execute: async ({ city }: { city: string }, context: any) => {
+  const res = await context.hydra.fetch("weather", "/forecast?city=" + encodeURIComponent(city));
+  if (!res.ok) return `The weather service answered ${res.status}.`;
+  return JSON.stringify(await res.json());
+},
+```
+
+The second argument of `execute` is the context HydraOps gives the tool; `context.hydra.fetch(service, path, init)` works like `fetch`. The manual has the rules: [A service with a key](../../docs/en/08-addons.md#a-service-with-a-key-services).
+
 ## In HydraOps
 
 - Add-ons are loaded when HydraOps starts and when you press **Reload** in the Add-ons view: press it after adding or editing one, nothing needs restarting.

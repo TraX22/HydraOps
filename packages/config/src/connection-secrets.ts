@@ -329,13 +329,17 @@ export function parseConnectionRegistry(raw: unknown): ConnectionRegistry {
  * A header whose secret is not stored is dropped when that secret is optional; otherwise the
  * request cannot be made, and `missing` says which key the user has yet to give.
  */
-export function resolveConnectionHeaders(server: string, connection: RegisteredConnection, keys: Record<string, string | undefined>): { headers: Record<string, string> } | { missing: string } {
+export function resolveConnectionHeaders(
+  server: string, connection: RegisteredConnection, keys: Record<string, string | undefined>,
+  // What a key is saved under: a connection's by default; an add-on's service gives its own (see addon-services.ts).
+  keyName: (server: string, url: string, secret: string) => string = connectionKeyName,
+): { headers: Record<string, string> } | { missing: string } {
   const headers: Record<string, string> = {};
   for (const [name, template] of Object.entries(connection.headers)) {
     let lacking: string | null = null;
     let required: string | null = null;
     const value = template.replace(SECRET_REF_RE, (_m, secret: string) => {
-      const stored = String(keys[connectionKeyName(server, connection.url, secret)] ?? "").trim();
+      const stored = String(keys[keyName(server, connection.url, secret)] ?? "").trim();
       if (stored) return stored;
       lacking = secret;
       if (!connection.optional.includes(secret)) required = secret;

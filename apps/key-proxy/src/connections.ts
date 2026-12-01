@@ -121,7 +121,16 @@ export async function proxyConnection(req: http.IncomingMessage, res: http.Serve
   const target = new URL(connection.url);
   // The caller's query is kept only when the entry's address has none of its own.
   if (query && !target.search) target.search = query;
+  await forwardWithKey(req, res, target.href, resolved.headers);
+}
 
+/**
+ * Sends the caller's request on to `target` with `keyed` (the headers that carry a key) put
+ * in it, and the answer back. What the caller sent to authenticate is dropped, and a
+ * redirect is handed back, never followed: the key goes to `target` and nowhere else.
+ */
+export async function forwardWithKey(req: http.IncomingMessage, res: http.ServerResponse, target: string, keyed: Record<string, string>): Promise<void> {
+  const resolved = { headers: keyed };
   const headers: Record<string, string> = {};
   for (const [h, value] of Object.entries(req.headers)) {
     if (typeof value === "string" && !DROPPED_REQUEST_HEADERS.has(h.toLowerCase())) headers[h] = value;
@@ -142,7 +151,7 @@ export async function proxyConnection(req: http.IncomingMessage, res: http.Serve
     init.body = Buffer.concat(chunks);
   }
 
-  const upstream = await fetchForCaller(res, target.href, init);
+  const upstream = await fetchForCaller(res, target, init);
   const out: Record<string, string> = {};
   upstream.headers.forEach((value, h) => {
     // A redirect's address is the service's own business: handed back, never followed with the key.

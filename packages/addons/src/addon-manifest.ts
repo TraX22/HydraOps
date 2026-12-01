@@ -10,9 +10,12 @@
  * is not loaded, and a declared tool runs under the class the file gives it, whatever the
  * code says of itself.
  *
- * This first version describes tools. A connection, skills and keys join the same file when
- * installing an add-on exists to put them in their place.
+ * It also names the services the add-on's code calls with a key (`services`): where each one
+ * is and which headers carry the key. The key itself is typed by the user on the add-on's
+ * card and put in the request by the key-proxy (see @hydraops/config addon-services.ts), so
+ * the add-on's code never holds it. A connection and skills join the same file later.
  */
+import { parseAddonServices, type AddonService } from '@hydraops/config';
 import { isMcpToolClass, riskOfClass, type McpToolClass, type ToolRisk } from './provenance.js';
 
 export const ADDON_MANIFEST_FILE = 'addon.json';
@@ -32,6 +35,8 @@ export interface AddonManifest {
   homepage?: string;
   /** The tools it brings, each with what it does. */
   tools: Record<string, McpToolClass>;
+  /** The services its code calls through `hydra.fetch`, by name. Absent when it has none. */
+  services?: Record<string, AddonService>;
 }
 
 // A folder's name as well as an id: lower case, digits, single "-" or "_" between them.
@@ -73,6 +78,8 @@ export function parseAddonManifest(raw: unknown, folder: string): { manifest: Ad
   }
   const homepage = text(m.homepage, 200);
   if (homepage && !homepage.startsWith('https://')) return { error: '"homepage" must be an https address' };
+  const parsed = parseAddonServices(m.services);
+  if ('error' in parsed) return { error: parsed.error };
   return {
     manifest: {
       schema: ADDON_SCHEMA,
@@ -84,6 +91,7 @@ export function parseAddonManifest(raw: unknown, folder: string): { manifest: Ad
       license: text(m.license, 40),
       ...(homepage ? { homepage } : {}),
       tools,
+      ...(Object.keys(parsed.services).length ? { services: parsed.services } : {}),
     },
   };
 }

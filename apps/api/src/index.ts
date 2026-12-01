@@ -25,6 +25,7 @@ import {
   keyStoreFile,
   keyStoreDir,
   readLocalLlmEnv, scenesDir, skillsDir, resultsDir, myAddonsDir, readStore, writeStore, keystoreStatus,
+  ADDON_SERVICES_REGISTRY_FILE, ADDON_SERVICE_NAME_RE, addonKeyName, addonServiceId, addonServiceRegistry, addonServiceUrl, addonServiceUrlProblem, isAddonKeyName, normalizeAddonServiceUrl, type AddonService,
   CONNECTIONS_REGISTRY_FILE, SECRET_NAME_RE, connectionBinding, connectionKeyName, connectionRegistry, connectionSecretsOf, insecureSecretUrl, isConnectionKeyName, isSecretLocal, localConnectionRegistry, secretRefsIn } from "@hydraops/config";
 import { createRequire } from "node:module";
 import { resolveLatestRelease, type LatestFailure } from "./latest-release.js";
@@ -3432,10 +3433,167 @@ async function reloadAddons(): Promise<AddonReload> {
     await writeConfigJson("native_addons_state", state);
     await writeConfigJson(REMOVED_ADDON_TOOLS_KEY, removed.filter((t: unknown) => !back.includes(t as string)));
   }
+  // The key-proxy learns of the services as they are now; the keys of the ones that left are forgotten.
+  await syncAddonServices();
   return result;
 }
 // The copies earlier runs imported from (see the loader) are of no use to anyone now.
 clearAddonCopies(myAddonsDir).catch(() => {});
+
+// What the Add-ons view asks of this process: at most one request a second, on average.
+const addonsLimiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: "draft-7", legacyHeaders: false });
+
+// --- The keys of the services an add-on's code calls (see @hydraops/config addon-services.ts) ---
+
+const ADDON_SERVICES_REGISTRY_PATH = path.join(keyStoreDir, ADDON_SERVICES_REGISTRY_FILE);
+/** The addresses the user gave for the services they run themselves, by `<folder>/<service>`. */
+const ADDON_SERVICE_URLS_KEY = "addon_service_urls";
+let addonServicesWritten = "";
+
+/** The add-ons in my_addons with a readable addon.json, and whether some folder has one that cannot be read. */
+async function addonManifestsOnDisk(): Promise<{ addons: { folder: string; manifest: AddonManifest }[]; unreadable: boolean }> {
+  const addons: { folder: string; manifest: AddonManifest }[] = [];
+  let unreadable = false;
+  for (const d of await readdir(myAddonsDir, { withFileTypes: true }).catch(() => [])) {
+    if (!d.isDirectory() || d.name.startsWith(".")) continue;
+    const raw = await readFile(path.join(myAddonsDir, d.name, ADDON_MANIFEST_FILE), "utf-8").catch(() => null);
+    if (raw === null) continue;
+    const read = readAddonManifest(raw, d.name);
+    if ("manifest" in read) addons.push({ folder: d.name, manifest: read.manifest }); else unreadable = true;
+  }
+  return { addons, unreadable };
+}
+
+/**
+ * Called whenever my_addons is read again, when a key or an address is saved, and once at
+ * start: tells the key-proxy which services the add-ons have (their address and the headers
+ * that carry a key), and forgets the keys of the services that are no longer there: the
+ * add-on was removed, or an update points the service somewhere else. A failure here is
+ * logged: the service then says it has no key, which is true.
+ */
+async function syncAddonServices(): Promise<void> {
+  try {
+    const { addons, unreadable } = await addonManifestsOnDisk();
+    const withServices = addons.map((a) => ({ folder: a.folder, services: a.manifest.services ?? {} }));
+    const ids = new Set(withServices.flatMap((a) => Object.keys(a.services).map((s) => addonServiceId(a.folder, s))));
+    const stored: Record<string, unknown> = await readConfigJson(ADDON_SERVICE_URLS_KEY, {});
+    // An address the user gave belongs to a service that is still there.
+    const userUrls = Object.fromEntries(Object.entries(stored && typeof stored === "object" ? stored : {}).filter(([id]) => ids.has(id)));
+    if (!unreadable && Object.keys(userUrls).length !== Object.keys(stored ?? {}).length) await writeConfigJson(ADDON_SERVICE_URLS_KEY, userUrls);
+    const registry = addonServiceRegistry(withServices, userUrls);
+    const text = JSON.stringify(registry);
+    if (text !== addonServicesWritten) {
+      await writeStore(ADDON_SERVICES_REGISTRY_PATH, registry);
+      addonServicesWritten = text;
+    }
+    // An addon.json that cannot be read now (an edit half done) says nothing of its services:
+    // no key is forgotten on its account.
+    if (unreadable) return;
+    const current = new Set<string>();
+    for (const a of withServices) for (const [name, service] of Object.entries(a.services)) {
+      for (const sec of service.secrets) current.add(addonKeyName(a.folder, name, registry[addonServiceId(a.folder, name)].url, sec.name));
+    }
+    await oneConfigChangeAtATime(async () => {
+      const store = await loadKeyStore();
+      const gone = Object.keys(store).filter((k) => isAddonKeyName(k) && !current.has(k));
+      if (!gone.length) return;
+      for (const k of gone) delete store[k];
+      await saveKeyStore(store);
+      console.log(`[api] key store: forgot ${gone.length} add-on key(s) whose service was removed or moved to another address`);
+    });
+  } catch (err: any) {
+    console.error("[api] syncing the add-ons' services failed:", err?.message ?? err);
+  }
+}
+await syncAddonServices();
+
+/** An add-on's services for its card: where each one is, the headers it takes and whether each key is stored. Never a value. */
+function addonServicesStatus(folder: string, manifest: AddonManifest | null, store: Record<string, string>, userUrls: Record<string, unknown>) {
+  return Object.entries(manifest?.services ?? {}).map(([name, service]) => {
+    const url = addonServiceUrl(service, userUrls[addonServiceId(folder, name)]);
+    return {
+      name, ...(service.label ? { label: service.label } : {}), url,
+      ...(service.userUrl ? { userUrl: true, defaultUrl: service.url } : {}),
+      headers: Object.keys(service.headers),
+      secrets: service.secrets.map((s) => ({ ...s, configured: isRealKeyValue(store[addonKeyName(folder, name, url, s.name)] || "") })),
+    };
+  });
+}
+
+/** The service a route names, read from the add-on's addon.json on disk now; null when there is none. */
+async function addonServiceOnDisk(folder: string, service: string): Promise<{ manifest: AddonManifest; service: AddonService } | null> {
+  if (!isValidAddonName(folder) || !ADDON_SERVICE_NAME_RE.test(service)) return null;
+  const raw = await readFile(path.join(myAddonsDir, folder, ADDON_MANIFEST_FILE), "utf-8").catch(() => null);
+  const read = raw === null ? null : readAddonManifest(raw, folder);
+  if (!read || !("manifest" in read)) return null;
+  const services = read.manifest.services ?? {};
+  // Its own entry: a name like "constructor" is not a service because every object has one.
+  return Object.prototype.hasOwnProperty.call(services, service) ? { manifest: read.manifest, service: services[service] } : null;
+}
+
+// Add-ons → an add-on's card → a service's key field. The key goes to the encrypted key
+// store, under the add-on, the service and the service's address; the add-on's files only
+// ever name it ({{secret:NAME}}). An empty value removes it.
+api.put("/system/addons/:folder/services/:service/secret", addonsLimiter, async (req, res) => {
+  try {
+    const folder = String(req.params.folder);
+    const serviceName = String(req.params.service);
+    const name = String(req.body?.name ?? "");
+    const value = req.body?.value;
+    if (!SECRET_NAME_RE.test(name)) return res.status(400).json({ error: "invalid_name" });
+    if (typeof value !== "string" || value.length > 4000 || /[\u0000-\u001f\u007f]/.test(value)) return res.status(400).json({ error: "invalid_value" });
+    const found = await addonServiceOnDisk(folder, serviceName);
+    if (!found) return res.status(404).json({ error: "not_found" });
+    // Only a key the service's own headers name can be stored for it.
+    if (!found.service.secrets.some((s) => s.name === name)) return res.status(400).json({ error: "unknown_secret" });
+    const trimmed = value.trim();
+    // A masked value sent back unchanged is not a new key.
+    if (trimmed.includes(KEY_MASK_DOTS)) return res.status(400).json({ error: "invalid_value" });
+    const userUrls: Record<string, unknown> = await readConfigJson(ADDON_SERVICE_URLS_KEY, {});
+    const url = addonServiceUrl(found.service, userUrls[addonServiceId(folder, serviceName)]);
+    // The key is for the address the card showed. If the service is somewhere else by now (an
+    // update, another window), it is not saved: the card is read again and shows where it goes.
+    if (typeof req.body?.url === "string" && req.body.url !== url) return res.status(409).json({ error: "address_changed", url });
+    await oneConfigChangeAtATime(async () => {
+      const store = await loadKeyStore();
+      const keyName = addonKeyName(folder, serviceName, url, name);
+      if (trimmed) store[keyName] = trimmed; else delete store[keyName];
+      await saveKeyStore(store);
+    });
+    await syncAddonServices();
+    res.json({ success: true, services: addonServicesStatus(folder, found.manifest, await loadKeyStore(), userUrls) });
+  } catch (err: any) {
+    console.error("[api] PUT /system/addons/:folder/services/:service/secret failed", err?.message ?? err);
+    res.status(500).json({ error: "internal_error" });
+  }
+});
+
+// The address of a service the user runs themselves (its addon.json says "userUrl": true).
+// A key is typed for one address: at another origin the service has none until it is typed
+// again. An empty value goes back to the address the add-on gives.
+api.put("/system/addons/:folder/services/:service/url", addonsLimiter, async (req, res) => {
+  try {
+    const folder = String(req.params.folder);
+    const serviceName = String(req.params.service);
+    const given = req.body?.url;
+    if (typeof given !== "string" || given.length > 300) return res.status(400).json({ error: "invalid_url" });
+    const found = await addonServiceOnDisk(folder, serviceName);
+    if (!found) return res.status(404).json({ error: "not_found" });
+    if (!found.service.userUrl) return res.status(400).json({ error: "fixed_url" });
+    const url = given.trim();
+    const problem = url ? addonServiceUrlProblem(url) : null;
+    if (problem) return res.status(400).json({ error: problem === "cleartext" ? "insecure_url" : "invalid_url" });
+    const userUrls: Record<string, unknown> = await readConfigJson(ADDON_SERVICE_URLS_KEY, {});
+    const id = addonServiceId(folder, serviceName);
+    if (url) userUrls[id] = normalizeAddonServiceUrl(url); else delete userUrls[id];
+    await writeConfigJson(ADDON_SERVICE_URLS_KEY, userUrls);
+    await syncAddonServices();
+    res.json({ success: true, services: addonServicesStatus(folder, found.manifest, await loadKeyStore(), userUrls) });
+  } catch (err: any) {
+    console.error("[api] PUT /system/addons/:folder/services/:service/url failed", err?.message ?? err);
+    res.status(500).json({ error: "internal_error" });
+  }
+});
 
 // UI-friendly Spanish descriptions for the built-in tools; custom addons show their own
 const ADDON_DESCRIPTION_OVERRIDES: Record<string, string> = {
@@ -3456,6 +3614,9 @@ const isIntegrationTool = (name: string) => name.startsWith("github") || name.st
 
 /** What each of the user's add-ons is, for the Add-ons view: its file, its tools, the agents that have one of them. */
 async function ownAddonPackages(state: Record<string, unknown>) {
+  const keyStore = await loadKeyStore();
+  const userUrls: Record<string, unknown> = await readConfigJson(ADDON_SERVICE_URLS_KEY, {});
+  const servicesOf = (folder: string, m: AddonManifest | null) => { const s = addonServicesStatus(folder, m, keyStore, userUrls); return s.length ? { services: s } : {}; };
   const dirs = await readdir(agentsDir, { withFileTypes: true }).catch(() => []);
   const granted: { name: string; tools: string[] }[] = [];
   for (const d of dirs) {
@@ -3473,6 +3634,7 @@ async function ownAddonPackages(state: Record<string, unknown>) {
       manifest: a.manifest ? summary(a.manifest) : null,
       tools: a.tools.map((name) => ({ name, description: byName.get(name)?.description ?? "", ...(a.manifest?.tools[name] ? { class: a.manifest.tools[name] } : {}), enabled: state[name] !== false })),
       agents: agentsOf(a.tools),
+      ...servicesOf(a.folder, a.manifest),
       ...(disk?.record ? { install: { source: disk.record.source, version: disk.record.version, ...(disk.record.origin ? { origin: disk.record.origin, url: originUrl(disk.record.origin) } : {}) } } : {}),
       // Updated on disk since it was loaded: what runs is still the version before, until a restart.
       ...(disk?.record && a.manifest && disk.record.version !== a.manifest.version ? { restart: "update" } : {}),
@@ -3488,7 +3650,7 @@ async function ownAddonPackages(state: Record<string, unknown>) {
     out.push({
       folder: d.name, manifest: summary(disk.manifest),
       tools: names.map((name) => ({ name, description: "", class: disk.manifest!.tools[name], enabled: state[name] !== false })),
-      agents: agentsOf(names), install: { source: disk.record.source, version: disk.record.version, ...(disk.record.origin ? { origin: disk.record.origin, url: originUrl(disk.record.origin) } : {}) }, restart: "install",
+      agents: agentsOf(names), ...servicesOf(d.name, disk.manifest), install: { source: disk.record.source, version: disk.record.version, ...(disk.record.origin ? { origin: disk.record.origin, url: originUrl(disk.record.origin) } : {}) }, restart: "install",
     });
   }
   return out;
@@ -3552,7 +3714,6 @@ api.post("/system/addons", async (req, res) => {
 // tools were loaded when the services started and stay in their memory until they start
 // again, so they are switched off first: from this moment no agent can use them, restart or
 // not. Only a folder of my_addons, by its plain name: never a path.
-const addonsLimiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: "draft-7", legacyHeaders: false });
 api.delete("/system/addons/:folder", addonsLimiter, async (req, res) => {
   try {
     const folder = String(req.params.folder);

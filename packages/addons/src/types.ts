@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { ReportedFile } from "./result-files.js";
 import type { ConversationFile } from "./conversation-files.js";
 import type { ToolRisk } from "./provenance.js";
+import type { HydraApi } from "./hydra.js";
 
 // An add-on that needs an API key declares it here. The UI (Addons section)
 // renders a field to enter it; the real key lives in the key store and travels
@@ -79,6 +80,10 @@ export interface ToolContext {
   // older than this is the project's own asset, not something the task made, and stays
   // where it is (see harvest-files.ts).
   since?: number;
+  // For the tools of a user's add-on: what HydraOps offers its code (see hydra.ts).
+  // `hydra.fetch` calls a service the add-on's addon.json declares, with its key put in by
+  // the key-proxy. Bound to the add-on the tool came from.
+  hydra?: HydraApi;
 }
 
 export interface HydraTool {

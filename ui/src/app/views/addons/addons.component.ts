@@ -188,6 +188,48 @@ export class AddonsComponent implements OnInit {
     });
   }
 
+  // ── The key of a service an add-on's code calls: saved in the key store, put in the request by HydraOps ──
+  serviceField(folder: string, service: string, secret: string): string { return `addon:${folder}:${service}:${secret}`; }
+  serviceUrlField(folder: string, service: string): string { return `addon-url:${folder}:${service}`; }
+  /** Why the address just typed was not saved, by its field. */
+  serviceUrlError = signal<Record<string, string | undefined>>({});
+
+  private putServices(folder: string, services: AddonPackage['services']): void {
+    this.packages.update(list => list.map(p => (p.folder === folder ? { ...p, services } : p)));
+  }
+  private flashSaved(field: string): void {
+    this.keyInput.update(m => ({ ...m, [field]: '' }));
+    this.keySaved.update(m => ({ ...m, [field]: true }));
+    setTimeout(() => this.keySaved.update(m => ({ ...m, [field]: false })), 2000);
+  }
+
+  saveServiceSecret(folder: string, service: string, secret: string, url: string): void {
+    const field = this.serviceField(folder, service, secret);
+    const value = (this.keyInput()[field] || '').trim();
+    if (!value) return;
+    this.api.setAddonServiceSecret(folder, service, secret, value, url).subscribe({
+      next: r => { this.putServices(folder, r.services); this.flashSaved(field); },
+      // The service is at another address than the card showed: nothing was saved; the card is read again.
+      error: () => this.loadAddons(),
+    });
+  }
+
+  removeServiceSecret(folder: string, service: string, secret: string): void {
+    this.api.setAddonServiceSecret(folder, service, secret, '').subscribe(r => this.putServices(folder, r.services));
+  }
+
+  /** Saves the address typed for a service the user runs themselves; `reset` goes back to the add-on's own. */
+  saveServiceUrl(folder: string, service: string, reset = false): void {
+    const field = this.serviceUrlField(folder, service);
+    const value = reset ? '' : (this.keyInput()[field] || '').trim();
+    if (!reset && !value) return;
+    this.serviceUrlError.update(m => ({ ...m, [field]: undefined }));
+    this.api.setAddonServiceUrl(folder, service, value).subscribe({
+      next: r => { this.putServices(folder, r.services); this.flashSaved(field); },
+      error: e => this.serviceUrlError.update(m => ({ ...m, [field]: e?.error?.error === 'insecure_url' ? 'addons.serviceUrlInsecure' : 'addons.serviceUrlBad' })),
+    });
+  }
+
   // ── A connection's key: saved in the key store, never in the connection's entry ──
   secretField(server: string, secret: string): string { return `mcp:${server}:${secret}`; }
 

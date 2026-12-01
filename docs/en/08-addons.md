@@ -68,6 +68,43 @@ An installation from source runs an add-on through a TypeScript loader; the inst
 - **Your own files can be imported with or without their extension.** `./lib/words`, `./lib/words.ts`, `./lib/words.js` (the way TypeScript has it written) and a folder by its name (its `index.ts`) all work, on both.
 - **Write TypeScript that only needs its types removed.** An `enum`, or a constructor that declares fields (`constructor(private host: string)`), has to be rewritten to run: it works from source and fails in the installed app. Use a `const` object or a union of strings instead of an enum, and declare the fields in the class. An add-on that has them cannot be installed from the catalog or from GitHub: the preview says where.
 
+### A service with a key (`services`)
+
+A tool that calls a service needing a key does not hold the key. The add-on's `addon.json` names the service, and the code asks HydraOps to make the request:
+
+```json
+"services": {
+  "weather": {
+    "url": "https://api.example.com/v1",
+    "headers": { "Authorization": "Bearer {{secret:WEATHER_API_KEY}}" },
+    "secrets": {
+      "WEATHER_API_KEY": { "label": "Weather API key", "helpUrl": "https://example.com/account/keys" }
+    }
+  }
+}
+```
+
+```ts
+execute: async ({ city }: { city: string }, context: any) => {
+  const res = await context.hydra.fetch("weather", "/forecast?city=" + encodeURIComponent(city));
+  if (!res.ok) return `The weather service answered ${res.status}.`;
+  return JSON.stringify(await res.json());
+},
+```
+
+`hydra.fetch(service, path, init)` works like `fetch`: `path` is what follows the service's address, `init` the usual method, headers and body, and the answer is the service's own response. The request goes through HydraOps' key-proxy, which puts the key in it.
+
+- **The key is typed on the add-on's card**, under the service, and saved in the encrypted key store. It is never in the add-on's files, in what the tool receives or in its environment, and the agents never see it.
+- **It is sent to that address and nowhere else.** A request can go to any path under the service's `url`, never above it or to another host, and a redirect is handed back to the tool instead of being followed. An `Authorization` header or a cookie the code sets itself is dropped.
+- **The address must be https**, or plain http to this computer or your local network. A header that authenticates (`Authorization`, `Cookie`) must take its value from a secret: a key written in the file is refused.
+- **A service each person runs at home** (a Home Assistant, a NAS) declares `"userUrl": true`: `url` is then where it usually is, and the card has a field for the real address. A key is typed for one address, so after moving the service to another host it is typed again.
+- **A key the service works without** is marked `"optional": true`: without it the request goes out with no key.
+- Before the key is given, `hydra.fetch` throws an error that names the missing key; a tool that lets it through tells the agent, and the agent tells you.
+
+The preview of an add-on lists its services and the keys they ask for before you install it. An update that adds a service, or points one at another address or changes its headers, leaves the add-on switched off until you switch it on, and a key typed for the old host is not used for the new one.
+
+What this does not do: an add-on is code that runs on your computer as you, and code that sets out to find a key can look for it where you can. The key-proxy keeps the key out of the tool's hands, the model's context, the database and the backups; it does not make untrusted code safe. Read what you install.
+
 ### An add-on's card
 
 Each of your add-ons has one card in the Add-ons view: its name, version, author and license, its tools with what each does, a switch that turns all of them on or off, and which agents have it. The tools HydraOps brings are shown together under their own heading, folded once you have add-ons of your own.
