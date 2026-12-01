@@ -313,6 +313,28 @@ export interface NativeAddon {
   keyConfigured?: boolean;
 }
 
+/** A service an add-on's code calls with a key, as its addon.json declares it. */
+export interface AddonServiceDecl {
+  url: string;
+  /** The user runs it at an address of their own; `url` is where it usually is. */
+  userUrl?: boolean;
+  label?: string;
+  headers: Record<string, string>;
+  secrets: { name: string; label?: string; helpUrl?: string; optional?: boolean }[];
+}
+
+/** The same service on an installed add-on's card: where it is now and whether each key is stored. */
+export interface AddonServiceStatus {
+  name: string;
+  label?: string;
+  url: string;
+  userUrl?: boolean;
+  defaultUrl?: string;
+  headers: string[];
+  secrets: ConnectionSecret[];
+}
+export interface AddonServiceChange { name: string; url?: string; was?: string; change: 'new' | 'changed' | 'same' | 'removed' }
+
 /** One of the user's add-ons: a folder of my_addons, what its addon.json says, its tools, who uses it. */
 export interface AddonPackage {
   folder: string;
@@ -320,6 +342,8 @@ export interface AddonPackage {
   manifest: { name: string; title: string; version: string; description: string; author: string; license: string; homepage?: string } | null;
   tools: { name: string; description: string; class?: McpToolClass; enabled: boolean }[];
   agents: string[];
+  /** The services its code calls with a key. Absent when it has none. */
+  services?: AddonServiceStatus[];
   /** Installed by HydraOps (from the catalog), and the version written on disk. Absent for one copied in by hand. */
   install?: { source: 'catalog' | 'github'; version: string; origin?: GitHubAddonOrigin; url?: string };
   /** Installed or updated since HydraOps started: what is on disk loads at the next start. */
@@ -363,7 +387,7 @@ export interface AddonToolChange { name: string; class?: McpToolClass; was?: Mcp
 
 /** What a catalog add-on would write, read before installing or updating it. */
 export interface AddonPreview {
-  manifest: { name: string; title: string; version: string; description: string; author: string; license: string; homepage?: string; tools: Record<string, McpToolClass> };
+  manifest: { name: string; title: string; version: string; description: string; author: string; license: string; homepage?: string; tools: Record<string, McpToolClass>; services?: Record<string, AddonServiceDecl> };
   files: { path: string; content: string }[];
   findings: AddonImportFinding[];
   /** Names exactly these files: the install gives it back, so what is written is what was shown. */
@@ -379,7 +403,7 @@ export interface AddonPreview {
   license?: string | null;
   skipped?: { path: string; reason: 'not-allowed' | 'too-large' }[];
   url?: string;
-  changes?: { from: string; to: string; tools: AddonToolChange[]; files: { path: string; change: 'new' | 'changed' | 'removed' }[]; widens: boolean };
+  changes?: { from: string; to: string; tools: AddonToolChange[]; services?: AddonServiceChange[]; files: { path: string; change: 'new' | 'changed' | 'removed' }[]; widens: boolean };
 }
 
 /** A folder of my_addons that did not load, or a tool of it that did not, and why. */
@@ -1363,6 +1387,16 @@ export class ApiService {
   }
 
   /** Saves one key of a connection in the key store (an empty value removes it). */
+  /** Saves (or, with an empty value, removes) the key of a service an add-on's code calls. */
+  setAddonServiceSecret(folder: string, service: string, name: string, value: string): Observable<{ success: boolean; services: AddonServiceStatus[] }> {
+    return this.http.put<{ success: boolean; services: AddonServiceStatus[] }>(`${this.base}/system/addons/${encodeURIComponent(folder)}/services/${encodeURIComponent(service)}/secret`, { name, value });
+  }
+
+  /** Sets the address of a service the user runs themselves; an empty one goes back to the add-on's own. */
+  setAddonServiceUrl(folder: string, service: string, url: string): Observable<{ success: boolean; services: AddonServiceStatus[] }> {
+    return this.http.put<{ success: boolean; services: AddonServiceStatus[] }>(`${this.base}/system/addons/${encodeURIComponent(folder)}/services/${encodeURIComponent(service)}/url`, { url });
+  }
+
   setConnectionSecret(server: string, name: string, value: string): Observable<{ success: boolean; secrets: ConnectionSecret[] }> {
     return this.http.put<{ success: boolean; secrets: ConnectionSecret[] }>(`${this.base}/connections/${encodeURIComponent(server)}/secrets`, { name, value });
   }

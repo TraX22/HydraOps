@@ -64,6 +64,22 @@ export class AddonCatalogComponent implements OnInit {
   toolCount = (tools: Record<string, unknown>) => Object.keys(tools).length;
   toolsOf = computed(() => Object.entries(this.preview()?.data?.manifest.tools ?? {}).map(([name, cls]) => ({ name, cls })));
   blocking = computed(() => (this.preview()?.data?.findings ?? []).filter(f => f.kind === 'package' || f.kind === 'outside'));
+  /**
+   * The services the add-on's code calls with a key, for the preview: each with its address
+   * and the keys it asks for and, for an update, what changes (one that goes away included).
+   */
+  servicesOf = computed(() => {
+    const d = this.preview()?.data;
+    if (!d) return [];
+    const declared = d.manifest.services ?? {};
+    const changes = d.state === 'update' ? d.changes?.services ?? [] : [];
+    const rows = Object.entries(declared).map(([name, s]) => {
+      const c = changes.find(x => x.name === name);
+      return { name, url: s.url, userUrl: !!s.userUrl, keys: s.secrets.map(k => k.label || k.name), change: c?.change, was: c?.was };
+    });
+    for (const c of changes) if (c.change === 'removed') rows.push({ name: c.name, url: '', userUrl: false, keys: [], change: c.change, was: c.was });
+    return rows;
+  });
   /** TypeScript the installed app cannot run: it would load from source and fail there. */
   badSyntax = computed(() => (this.preview()?.data?.findings ?? []).filter(f => f.kind === 'syntax'));
   computedImports = computed(() => (this.preview()?.data?.findings ?? []).filter(f => f.kind === 'dynamic'));

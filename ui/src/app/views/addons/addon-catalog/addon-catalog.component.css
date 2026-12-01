@@ -13,3 +13,4 @@
 .chg.removed { border-color: #dc2626; color: #b91c1c; }
 .catalog-box .gh-repo { margin-bottom: 14px; }
 .scan.unverified strong { display: block; margin-bottom: 2px; }
+.pv-service code.was { text-decoration: line-through; opacity: .7; }

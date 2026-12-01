@@ -59,6 +59,51 @@
                 </div>
               }
             </div>
+            @for (s of p.services ?? []; track s.name) {
+              <div class="pkg-tools pkg-service">
+                <span class="pkg-label">{{ 'addons.serviceTitle' | translate:{ name: s.label || s.name } }}</span>
+                <span class="pkg-service-url">{{ (s.secrets.length ? 'addons.serviceKeyGoesTo' : 'addons.serviceCalls') | translate }} <code>{{ s.url }}</code></span>
+                @if (s.userUrl) {
+                  <div class="addon-keyrow">
+                    <input
+                      type="url"
+                      class="key-input"
+                      autocomplete="off"
+                      [attr.aria-label]="'addons.serviceUrlLabel' | translate"
+                      [placeholder]="s.url"
+                      [value]="keyInput()[serviceUrlField(p.folder, s.name)] ?? ''"
+                      (input)="updateKeyInput(serviceUrlField(p.folder, s.name), $any($event.target).value)"
+                      (keyup.enter)="saveServiceUrl(p.folder, s.name)"
+                    />
+                    <button class="btn-primary key-save" [disabled]="!(keyInput()[serviceUrlField(p.folder, s.name)] || '').trim()" (click)="saveServiceUrl(p.folder, s.name)">{{ 'addons.serviceUrlSave' | translate }}</button>
+                    @if (s.url !== s.defaultUrl) { <button class="btn-secondary key-save" (click)="saveServiceUrl(p.folder, s.name, true)">{{ 'addons.serviceUrlReset' | translate }}</button> }
+                    @if (keySaved()[serviceUrlField(p.folder, s.name)]) { <span class="saved-msg">✓ {{ 'common.saved' | translate }}</span> }
+                  </div>
+                  @if (serviceUrlError()[serviceUrlField(p.folder, s.name)]; as e) { <span class="addon-error" role="alert">{{ e | translate }}</span> }
+                  <span class="addon-type key-note">{{ 'addons.serviceUrlNote' | translate }}</span>
+                }
+                @for (sec of s.secrets; track sec.name) {
+                  <div class="addon-keyrow">
+                    <span class="pkg-key-state" [class.set]="sec.configured">{{ (sec.configured ? 'addons.keyConfigured' : sec.optional ? 'addons.keyOptional' : 'addons.keyMissing') | translate }}</span>
+                    <input
+                      type="password"
+                      class="key-input"
+                      autocomplete="off"
+                      [attr.aria-label]="sec.label || sec.name"
+                      [placeholder]="sec.configured ? '••••••••••••' : (sec.label || sec.name)"
+                      [value]="keyInput()[serviceField(p.folder, s.name, sec.name)] ?? ''"
+                      (input)="updateKeyInput(serviceField(p.folder, s.name, sec.name), $any($event.target).value)"
+                      (keyup.enter)="saveServiceSecret(p.folder, s.name, sec.name)"
+                    />
+                    <button class="btn-primary key-save" [disabled]="!(keyInput()[serviceField(p.folder, s.name, sec.name)] || '').trim()" (click)="saveServiceSecret(p.folder, s.name, sec.name)">{{ 'addons.saveKey' | translate }}</button>
+                    @if (sec.configured) { <button class="btn-secondary key-save" (click)="removeServiceSecret(p.folder, s.name, sec.name)">{{ 'addons.removeKey' | translate }}</button> }
+                    @if (keySaved()[serviceField(p.folder, s.name, sec.name)]) { <span class="saved-msg">✓ {{ 'common.saved' | translate }}</span> }
+                    @if (sec.helpUrl) { <a class="key-help" [href]="sec.helpUrl" target="_blank" rel="noopener">{{ 'addons.getKey' | translate }}</a> }
+                  </div>
+                }
+                @if (s.secrets.length) { <span class="addon-type key-note">{{ 'addons.serviceKeyNote' | translate }}</span> }
+              </div>
+            }
             @if (removing() === p.folder) {
               <div class="pkg-confirm" role="alertdialog" [attr.aria-label]="'addons.removeTitle' | translate:{ name: p.manifest?.title || p.folder }">
                 <strong>{{ 'addons.removeTitle' | translate:{ name: p.manifest?.title || p.folder } }}</strong>
