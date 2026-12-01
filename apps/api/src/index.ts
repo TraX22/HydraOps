@@ -3,7 +3,7 @@ import express from "express";
 import cors from "cors";
 import rateLimit from "express-rate-limit";
 import path from "node:path";
-import { readdir, readFile, writeFile, mkdir, rm, access, rename, stat, copyFile, realpath } from "node:fs/promises";
+import { readdir, readFile, writeFile, mkdir, rm, access, rename, stat, lstat, copyFile, realpath } from "node:fs/promises";
 import { randomUUID, randomBytes, createHash, timingSafeEqual } from "node:crypto";
 import { writeFileSync, chmodSync } from "node:fs";
 import { spawn, execFile } from "node:child_process";
@@ -3519,21 +3519,43 @@ interface AddonBundleProblem { folder: string; kind: "connection_taken" | "skill
 let addonBundleProblems: AddonBundleProblem[] = [];
 const asServerKey = (v: string) => v.replace(/\s+/g, "_").toLowerCase();
 
+/**
+ * One at a time: what reads my_addons to decide what is in place (the sync), what changes
+ * which add-ons are off, and the moment an update swaps an add-on's folder. Without it a sync
+ * that ran while a folder was being swapped would see the add-on gone and take its connection
+ * (and its key) away, and two changes of the off list could lose one of them.
+ */
+let addonsTurn: Promise<unknown> = Promise.resolve();
+function oneAddonsChangeAtATime<T>(fn: () => Promise<T>): Promise<T> {
+  const run = addonsTurn.then(fn, fn);
+  addonsTurn = run.catch(() => {});
+  return run;
+}
+
 async function addonsOff(): Promise<Set<string>> {
   const v = await readConfigJson(ADDONS_OFF_KEY, []);
   return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 }
-async function setAddonOff(folder: string, off: boolean): Promise<void> {
-  const now = await addonsOff();
-  if (off === now.has(folder)) return;
-  if (off) now.add(folder); else now.delete(folder);
-  await writeConfigJson(ADDONS_OFF_KEY, [...now].sort());
+function setAddonOff(folder: string, off: boolean): Promise<void> {
+  return oneAddonsChangeAtATime(async () => {
+    const now = await addonsOff();
+    if (off === now.has(folder)) return;
+    if (off) now.add(folder); else now.delete(folder);
+    await writeConfigJson(ADDONS_OFF_KEY, [...now].sort());
+  });
+}
+
+/** A connection's tools are named `<title>_<tool>`: a title that is, or starts, the name of a tool HydraOps or an add-on has would put a tool under a name an agent already grants. */
+function titleShadowsTool(title: string): boolean {
+  const key = asServerKey(title);
+  return addonsRegistry.getNativeToolNames().some((n) => n === key || n.startsWith(key + "_"));
 }
 
 /** The files of one skill of an add-on, read from its folder: null when it has no such folder. */
 async function readAddonSkill(folder: string, skill: string): Promise<{ skillPath: string; content: string }[] | null> {
   const dir = path.join(myAddonsDir, folder, ADDON_SKILLS_DIR, skill);
-  if (!(await stat(dir).then((s) => s.isDirectory()).catch(() => false))) return null;
+  // Real folders of the add-on: a link (to anywhere on the computer) is not followed.
+  for (const d of [path.dirname(dir), dir]) if (!(await lstat(d).then((s) => s.isDirectory()).catch(() => false))) return null;
   const files: { skillPath: string; content: string }[] = [];
   const walk = async (rel: string, depth: number): Promise<void> => {
     if (depth > 3 || files.length > 60) return;
@@ -3560,7 +3582,10 @@ async function readAddonSkill(folder: string, skill: string): Promise<{ skillPat
  * - Nothing of the user's is ever replaced: a connection or a skill of that name that came
  *   from somewhere else stays, and the add-on's card says its own could not be placed.
  */
-async function syncAddonBundles(opts: { turnedOn?: string } = {}): Promise<void> {
+function syncAddonBundles(opts: { turnedOn?: string } = {}): Promise<void> {
+  return oneAddonsChangeAtATime(() => placeAddonBundles(opts));
+}
+async function placeAddonBundles(opts: { turnedOn?: string }): Promise<void> {
   try {
     const { addons, unreadable } = await addonManifestsOnDisk();
     const off = await addonsOff();
@@ -3573,7 +3598,7 @@ async function syncAddonBundles(opts: { turnedOn?: string } = {}): Promise<void>
       if (!c) continue;
       const existingKey = Object.keys(config.mcpServers).find((k) => asServerKey(k) === asServerKey(c.title));
       const existing = existingKey ? config.mcpServers[existingKey] : undefined;
-      if (existing && addonMarkerOf(existing)?.name !== a.folder) { problems.push({ folder: a.folder, kind: "connection_taken", name: c.title }); continue; }
+      if ((existing && addonMarkerOf(existing)?.name !== a.folder) || titleShadowsTool(c.title)) { problems.push({ folder: a.folder, kind: "connection_taken", name: c.title }); continue; }
       // Switched on just now: its connection is on again, whatever it was before.
       const previous = existing && opts.turnedOn === a.folder ? { ...existing, switch: "on" } : existing;
       if (existingKey && existingKey !== c.title) delete config.mcpServers[existingKey];
@@ -4070,7 +4095,7 @@ async function addonBundlePreview(manifest: AddonManifest, files: { path: string
       ...(c ? { connection: {
         title: c.title, commandLine: c.server.command ? [c.server.command, ...(c.server.args ?? [])].join(" ") : String(c.server.url ?? ""),
         launcher: c.requires.launcher, launcherFound: await launcherFound(c.requires.launcher),
-        taken: !!sameName && addonMarkerOf(config!.mcpServers[sameName])?.name !== manifest.name,
+        taken: (!!sameName && addonMarkerOf(config!.mcpServers[sameName])?.name !== manifest.name) || titleShadowsTool(c.title),
       } } : {}),
       skills: skills.map((name) => {
         const own = addonSkillFiles(files, name).map((f) => ({ path: f.skillPath, content: f.content }));
@@ -4137,14 +4162,18 @@ async function installAddonFiles(opts: {
     const record: AddonInstallRecord = { ...opts.from, version: manifest.version, installedAt: new Date().toISOString(), files: written };
     await writeFile(path.join(incoming, ADDON_INSTALL_FILE), JSON.stringify(record, null, 2) + "\n", "utf-8");
     const final = path.join(root, name);
-    if (disk) {
-      const old = path.join(root, `.outgoing-${name}-${randomBytes(4).toString("hex")}`);
-      await rename(final, old);
-      try { await rename(incoming, final); } catch (err) { await rename(old, final).catch(() => {}); throw err; }
-      await rm(old, { recursive: true, force: true }).catch(() => {});
-    } else {
-      await rename(incoming, final);
-    }
+    const from = incoming;
+    // The swap is not seen half done by whatever decides what the add-ons bring.
+    await oneAddonsChangeAtATime(async () => {
+      if (disk) {
+        const old = path.join(root, `.outgoing-${name}-${randomBytes(4).toString("hex")}`);
+        await rename(final, old);
+        try { await rename(from, final); } catch (err) { await rename(old, final).catch(() => {}); throw err; }
+        await rm(old, { recursive: true, force: true }).catch(() => {});
+      } else {
+        await rename(from, final);
+      }
+    });
     incoming = null;
     // Loaded now, in this process and (within a heartbeat, or before their next task) in the workers: switched off or not as decided above.
     await reloadAddons().catch((e) => console.error("[api] add-ons could not be read again after an install:", e?.message ?? e));
