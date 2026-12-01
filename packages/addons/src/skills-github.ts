@@ -105,7 +105,7 @@ const NAME_PART = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,99})$/;
  * `…/blob/<ref>/<folder>/SKILL.md`, with or without the scheme or a trailing `.git`.
  * Anything else (another host, a user page, a gist) is null.
  */
-export function parseGitHubSkillUrl(input: string): GitHubRef | null {
+export function parseGitHubSkillUrl(input: string, blobFile: string = SKILL_FILE): GitHubRef | null {
   let raw = String(input ?? '').trim();
   if (!raw) return null;
   if (!/^[a-z]+:\/\//i.test(raw)) raw = `https://${raw}`;
@@ -126,7 +126,7 @@ export function parseGitHubSkillUrl(input: string): GitHubRef | null {
   if (!NAME_PART.test(ref)) return null;
   let rest = parts.slice(4);
   if (kind === 'blob') {
-    if (rest[rest.length - 1] !== SKILL_FILE) return null;
+    if (rest[rest.length - 1] !== blobFile) return null;
     rest = rest.slice(0, -1);
   }
   if (rest.some((seg) => seg === '..' || seg === '.' || !/^[^\\\x00-\x1f]{1,120}$/.test(seg))) return null;
@@ -151,7 +151,7 @@ async function apiJson(fetchImpl: FetchLike, rel: string): Promise<any> {
   return r.json();
 }
 
-async function rawText(fetchImpl: FetchLike, ref: GitHubRef, commit: string, filePath: string, maxBytes: number): Promise<string | null> {
+export async function rawText(fetchImpl: FetchLike, ref: GitHubRef, commit: string, filePath: string, maxBytes: number): Promise<string | null> {
   const r = await fetchImpl(`${RAW_HOST}/${enc(ref.owner)}/${enc(ref.repo)}/${enc(commit)}/${enc(filePath)}`, {
     headers: { 'User-Agent': 'HydraOps' },
     redirect: 'error',
@@ -164,7 +164,7 @@ async function rawText(fetchImpl: FetchLike, ref: GitHubRef, commit: string, fil
 }
 
 export class GitHubError extends Error {
-  constructor(public code: 'bad_url' | 'not_found' | 'rate_limited' | 'github_error' | 'no_skills' | 'too_large', message: string) {
+  constructor(public code: 'bad_url' | 'not_found' | 'rate_limited' | 'github_error' | 'no_skills' | 'no_addons' | 'not_an_addon' | 'too_large', message: string) {
     super(message);
   }
 }
@@ -198,9 +198,9 @@ export function forgetGitHubAnswers(): void {
   remembered.clear();
 }
 
-interface RepoInfo { description: string; stars: number; license: string | null; defaultBranch: string }
+export interface RepoInfo { description: string; stars: number; license: string | null; defaultBranch: string }
 
-function repoInfo(fetchImpl: FetchLike, ref: GitHubRef): Promise<RepoInfo> {
+export function repoInfo(fetchImpl: FetchLike, ref: GitHubRef): Promise<RepoInfo> {
   return remember(`repo:${ref.owner}/${ref.repo}`, REMEMBER_REPO_MS, async () => {
     const j = await apiJson(fetchImpl, `/repos/${enc(ref.owner)}/${enc(ref.repo)}`);
     return {
@@ -224,9 +224,9 @@ export function headCommit(fetchImpl: FetchLike, ref: GitHubRef, refName: string
   return remember(`head:${ref.owner}/${ref.repo}@${refName}`, REMEMBER_REPO_MS, load);
 }
 
-interface TreeEntry { path: string; size: number }
+export interface TreeEntry { path: string; size: number }
 
-function tree(fetchImpl: FetchLike, ref: GitHubRef, commit: string): Promise<{ files: TreeEntry[]; truncated: boolean }> {
+export function tree(fetchImpl: FetchLike, ref: GitHubRef, commit: string): Promise<{ files: TreeEntry[]; truncated: boolean }> {
   return remember(`tree:${ref.owner}/${ref.repo}@${commit}`, REMEMBER_TREE_MS, async () => {
     const j = await apiJson(fetchImpl, `/repos/${enc(ref.owner)}/${enc(ref.repo)}/git/trees/${enc(commit)}?recursive=1`);
     const files: TreeEntry[] = [];

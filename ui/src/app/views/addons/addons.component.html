@@ -15,7 +15,11 @@
                   {{ p.manifest?.title || p.folder }}
                   @if (p.manifest; as m) { <span class="pkg-version">{{ m.version }}</span> }
                   @else { <span class="addon-badge" [title]="'addons.manualHint' | translate">{{ 'addons.manual' | translate }}</span> }
-                  @if (p.install) { <span class="addon-badge key-ok">{{ 'addons.fromCatalog' | translate }}</span> }
+                  @if (p.install?.source === 'catalog') { <span class="addon-badge key-ok">{{ 'addons.fromCatalog' | translate }}</span> }
+                  @if (p.install?.origin; as o) {
+                    <a class="addon-badge gh-badge" [href]="p.install!.url" target="_blank" rel="noopener noreferrer" [title]="o.repo + ' · ' + o.ref + ' · ' + o.commit.slice(0, 7)">GitHub · {{ o.repo }}</a>
+                    <span class="addon-badge not-verified" [title]="'addons.github.unverifiedHint' | translate">{{ 'addons.github.unverified' | translate }}</span>
+                  }
                   @if (catalogUpdates()[p.folder]; as v) {
                     <button class="addon-badge update-badge" (click)="catalog.open(p.folder)">{{ 'addons.newVersion' | translate:{ v } }}</button>
                   }
@@ -64,6 +68,12 @@
               <div class="pkg-actions">
                 @if (p.agents.length) { <span class="pkg-used">{{ 'addons.usedBy' | translate:{ agents: p.agents.join(', ') } }}</span> }
                 @else { <span class="pkg-used">{{ 'addons.usedByNone' | translate }}</span> }
+                @if (p.install?.source === 'github') {
+                  @if (checkNote()[p.folder]; as n) { <span class="pkg-check-note" role="status">{{ n | translate }}</span> }
+                  <button class="btn-secondary pkg-remove" [disabled]="checking() === p.folder" (click)="checkGitHub(p, catalog)">
+                    {{ (checking() === p.folder ? 'herramientas.skills.checking' : 'addons.github.checkUpdate') | translate }}
+                  </button>
+                }
                 <button class="btn-secondary pkg-remove" (click)="askRemove(p)">{{ 'addons.remove' | translate }}</button>
               </div>
             }

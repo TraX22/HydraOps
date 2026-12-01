@@ -321,9 +321,32 @@ export interface AddonPackage {
   tools: { name: string; description: string; class?: McpToolClass; enabled: boolean }[];
   agents: string[];
   /** Installed by HydraOps (from the catalog), and the version written on disk. Absent for one copied in by hand. */
-  install?: { source: 'catalog'; version: string };
+  install?: { source: 'catalog' | 'github'; version: string; origin?: GitHubAddonOrigin; url?: string };
   /** Installed or updated since HydraOps started: what is on disk loads at the next start. */
   restart?: 'install' | 'update';
+}
+
+/** Where an add-on from GitHub came from: the repository, the ref it follows, the commit installed and its folder. */
+export interface GitHubAddonOrigin { repo: string; ref: string; commit: string; path: string }
+
+/** One add-on folder found in a repository. `manifest` is null when its addon.json cannot be used; `problem` says why. */
+export interface GitHubAddonRow {
+  path: string;
+  manifest: AddonPreview['manifest'] | null;
+  problem?: string;
+  fileCount: number;
+  bytes: number;
+  /** The folder's own address: what the preview and the install are asked with. */
+  url: string;
+  state?: CatalogAddon['state'];
+  installedVersion?: string;
+}
+
+/** What a GitHub address holds: the repository, the commit its ref points at now, and its add-ons. */
+export interface GitHubAddonRepo {
+  owner: string; repo: string; ref: string; commit: string; description: string; stars: number; license: string | null; path: string;
+  addons: GitHubAddonRow[];
+  truncated: boolean;
 }
 
 /** An add-on of the catalog, and what installing it would do on this computer. */
@@ -350,7 +373,12 @@ export interface AddonPreview {
   /** Tool names something else on this computer already has. */
   taken: string[];
   state: CatalogAddon['state'];
-  installed?: { version: string; edited: string[] };
+  installed?: { version: string; edited: string[]; commit?: string };
+  /** For one read from GitHub: where it comes from, the repository's license, and the files of the folder that are not installed. */
+  origin?: GitHubAddonOrigin;
+  license?: string | null;
+  skipped?: { path: string; reason: 'not-allowed' | 'too-large' }[];
+  url?: string;
   changes?: { from: string; to: string; tools: AddonToolChange[]; files: { path: string; change: 'new' | 'changed' | 'removed' }[]; widens: boolean };
 }
 
@@ -1303,6 +1331,25 @@ export class ApiService {
   /** Installs or updates a catalog add-on. `replace` also drops the edits the user made to its files. */
   installCatalogAddon(name: string, digest: string, replace = false): Observable<{ success: boolean; version: string; updated: boolean; switchedOff: boolean }> {
     return this.http.post<{ success: boolean; version: string; updated: boolean; switchedOff: boolean }>(`${this.base}/addons/catalog/${encodeURIComponent(name)}/install`, { digest, replace });
+  }
+
+  previewGitHubAddons(url: string): Observable<GitHubAddonRepo> {
+    return this.http.post<GitHubAddonRepo>(`${this.base}/addons/github/preview`, { url });
+  }
+
+  /** One add-on of a repository in full, at one commit. */
+  readGitHubAddon(url: string, commit?: string): Observable<AddonPreview> {
+    return this.http.post<AddonPreview>(`${this.base}/addons/github/read`, { url, commit });
+  }
+
+  /** Installs or updates an add-on from GitHub, at the commit and with the files its preview showed. */
+  installGitHubAddon(url: string, commit: string, digest: string, replace = false): Observable<{ success: boolean; version: string; updated: boolean; switchedOff: boolean }> {
+    return this.http.post<{ success: boolean; version: string; updated: boolean; switchedOff: boolean }>(`${this.base}/addons/github/install`, { url, commit, digest, replace });
+  }
+
+  /** Asks GitHub whether an installed add-on's folder moved on since it was installed. */
+  checkGitHubAddon(folder: string): Observable<{ updateAvailable: boolean; commit: string; url?: string; version?: string }> {
+    return this.http.post<{ updateAvailable: boolean; commit: string; url?: string; version?: string }>(`${this.base}/addons/github/check/${encodeURIComponent(folder)}`, {});
   }
 
   /** Removes one of the user's add-ons: its folder in my_addons. Its tools are switched off at once. */

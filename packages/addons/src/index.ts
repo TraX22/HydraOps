@@ -95,6 +95,7 @@ export * from './provenance.js';
 export * from './approvals.js';
 export * from './skills.js';
 export * from './skills-github.js';
+export * from './addons-github.js';
 export { noteSkillsOpened } from './native/skills/index.js';
 export { pushPreview, checkGitFolder, gitVersions, gitFolderStates, type PushPreview, type GitFolderState } from './native/git/index.js';
 export {

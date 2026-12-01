@@ -11,3 +11,5 @@
 .chg.new { border-color: #16a34a; color: #15803d; }
 .chg.changed { border-color: #d97706; color: #b45309; }
 .chg.removed { border-color: #dc2626; color: #b91c1c; }
+.catalog-box .gh-repo { margin-bottom: 14px; }
+.scan.unverified strong { display: block; margin-bottom: 2px; }

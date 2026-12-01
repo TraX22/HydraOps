@@ -101,6 +101,28 @@ export class AddonsComponent implements OnInit {
     this.api.saveNativeAddons(state).subscribe();
   }
 
+  /** The add-on from GitHub being asked about, and what GitHub answered for each: nothing newer, or it could not be asked. */
+  checking = signal('');
+  checkNote = signal<Record<string, string>>({});
+
+  /** Asks GitHub whether the add-on's folder moved on. If it did, the update's preview opens, at the commit found. */
+  checkGitHub(p: AddonPackage, catalog?: AddonCatalogComponent): void {
+    if (this.checking()) return;
+    this.checking.set(p.folder);
+    this.checkNote.update(n => ({ ...n, [p.folder]: '' }));
+    this.api.checkGitHubAddon(p.folder).subscribe({
+      next: r => {
+        this.checking.set('');
+        if (r.updateAvailable && r.url && catalog) catalog.openGitHub(r.url, r.commit, p.manifest?.title ?? p.folder);
+        else this.checkNote.update(n => ({ ...n, [p.folder]: 'addons.github.upToDate' }));
+      },
+      error: err => {
+        this.checking.set('');
+        this.checkNote.update(n => ({ ...n, [p.folder]: err?.status === 429 ? 'addons.github.errors.rate_limited' : 'addons.github.errors.github_error' }));
+      },
+    });
+  }
+
   askRemove(p: AddonPackage): void { this.removeError.set(''); this.removing.set(p.folder); }
   cancelRemove(): void { if (!this.removeBusy()) this.removing.set(null); }
 
