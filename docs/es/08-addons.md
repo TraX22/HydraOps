@@ -61,6 +61,13 @@ Con ese archivo HydraOps sabe qué es el add-on antes de ejecutar nada de su có
 
 Un add-on sin el archivo sigue funcionando como siempre, marcado "Copiado a mano".
 
+### Código que funciona en toda instalación
+
+Una instalación desde el código corre un add-on con un cargador de TypeScript; la app instalada lo corre como Node puro, que solo le quita los tipos. De ahí salen dos cosas, y de la primera se ocupa HydraOps:
+
+- **Tus propios archivos se pueden importar con o sin extensión.** `./lib/words`, `./lib/words.ts`, `./lib/words.js` (como lo escribe TypeScript) y una carpeta por su nombre (su `index.ts`) funcionan, en las dos.
+- **Escribe TypeScript al que solo haya que quitarle los tipos.** Un `enum`, o un constructor que declara campos (`constructor(private host: string)`), hay que reescribirlo para que corra: anda desde el código y falla en la app instalada. Usa un objeto `const` o una unión de textos en vez de un enum, y declara los campos en la clase. Un add-on que los tiene no se puede instalar del catálogo ni de GitHub: la vista previa dice dónde.
+
 ### La tarjeta de un add-on
 
 Cada add-on tuyo tiene una tarjeta en la vista Add-ons: su nombre, versión, autor y licencia, sus herramientas con lo que hace cada una, un interruptor que las prende o apaga todas, y qué agentes lo tienen. Las herramientas que trae HydraOps aparecen juntas bajo su propio título, plegadas una vez que tienes add-ons propios.

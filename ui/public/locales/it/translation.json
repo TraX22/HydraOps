@@ -1509,6 +1509,7 @@
       "toolsTitle": "I suoi strumenti, e cosa fa ciascuno",
       "toolsHint": "HydraOps vincola il codice a questo elenco: uno strumento che non c'è non viene caricato, e ciascuno gira con la classe indicata.",
       "importsBad": "Non si può installare: il suo codice importa ciò che un add-on non ha (solo zod e ciò che offre Node.js), o un file fuori dalla sua cartella.",
+      "syntaxBad": "Non si può installare: il suo codice usa TypeScript che va riscritto per essere eseguito (un enum, un costruttore che dichiara campi). Funziona in un'installazione dal codice e fallisce nell'app installata, quindi non è un add-on che funziona ovunque.",
       "importsComputed": "Il suo codice carica un modulo il cui nome è calcolato, quindi non si può leggere da qui. Guardalo prima di installare:",
       "toolTaken": "Non si può installare: su questo computer esiste già uno strumento chiamato {{tools}}.",
       "edited": "Hai modificato dei file di questo add-on da quando è stato installato: {{files}}. L'aggiornamento li sostituisce.",
@@ -1528,6 +1529,7 @@
       },
       "errors": {
         "imports": "Il suo codice importa ciò che un add-on non ha.",
+        "syntax": "Il suo codice usa TypeScript che l'app installata non può eseguire.",
         "tool_taken": "Uno dei suoi strumenti ha un nome già in uso su questo computer.",
         "name_taken": "Una cartella con quel nome in my_addons è tua, non installata da qui.",
         "edited": "Hai modificato i suoi file; conferma per sostituirli.",

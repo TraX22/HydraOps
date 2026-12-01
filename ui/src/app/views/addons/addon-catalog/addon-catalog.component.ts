@@ -19,7 +19,7 @@ interface PreviewState {
 }
 
 const GITHUB_ERRORS = ['bad_url', 'not_found', 'rate_limited', 'no_addons', 'not_an_addon', 'too_large'];
-const INSTALL_ERRORS = ['imports', 'tool_taken', 'name_taken', 'edited', 'changed', 'not_newer'];
+const INSTALL_ERRORS = ['imports', 'syntax', 'tool_taken', 'name_taken', 'edited', 'changed', 'not_newer'];
 
 /**
  * Add-ons → where to get them. A box that reads the add-ons of any public GitHub repository,
@@ -63,7 +63,9 @@ export class AddonCatalogComponent implements OnInit {
 
   toolCount = (tools: Record<string, unknown>) => Object.keys(tools).length;
   toolsOf = computed(() => Object.entries(this.preview()?.data?.manifest.tools ?? {}).map(([name, cls]) => ({ name, cls })));
-  blocking = computed(() => (this.preview()?.data?.findings ?? []).filter(f => f.kind !== 'dynamic'));
+  blocking = computed(() => (this.preview()?.data?.findings ?? []).filter(f => f.kind === 'package' || f.kind === 'outside'));
+  /** TypeScript the installed app cannot run: it would load from source and fail there. */
+  badSyntax = computed(() => (this.preview()?.data?.findings ?? []).filter(f => f.kind === 'syntax'));
   computedImports = computed(() => (this.preview()?.data?.findings ?? []).filter(f => f.kind === 'dynamic'));
   currentContent = computed(() => {
     const p = this.preview();

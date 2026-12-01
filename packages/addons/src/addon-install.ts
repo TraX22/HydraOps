@@ -61,8 +61,13 @@ export function addonFilesProblem(files: { path: string; size: number }[]): stri
 
 export interface AddonImportFinding {
   file: string;
-  /** package: a package that is not available; outside: a path that leaves the folder; dynamic: an import whose target is computed. */
-  kind: 'package' | 'outside' | 'dynamic';
+  /**
+   * package: a package that is not available; outside: a path that leaves the folder;
+   * dynamic: an import whose target is computed; syntax: TypeScript that has to be turned
+   * into other code (an enum, a constructor that declares fields), which the installed app
+   * cannot do.
+   */
+  kind: 'package' | 'outside' | 'dynamic' | 'syntax';
   detail: string;
 }
 
@@ -115,11 +120,21 @@ export function scanAddonImports(files: AddonFile[]): AddonImportFinding[] {
     }
     const computed = /\b(import|require)\s*\(\s*(?!["'])([^)\n]{0,60})/g;
     for (let m = computed.exec(src); m; m = computed.exec(src)) add({ file: file.path, kind: 'dynamic', detail: `${m[1]}(${m[2].trim()}…)` });
+    // The installed app runs an add-on's TypeScript by taking the types out and nothing else.
+    // Code that only exists once TypeScript has rewritten it loads from source and fails
+    // there, so an add-on that has it is not one that works everywhere. (`declare enum` is
+    // only a type and is fine.)
+    if (/\.ts$/i.test(file.path)) {
+      const enums = /(?:^|[\n;{}])[ \t]*(?:export[ \t]+)?(?:const[ \t]+)?enum[ \t]+([A-Za-z_$][\w$]*)/g;
+      for (let m = enums.exec(src); m; m = enums.exec(src)) add({ file: file.path, kind: 'syntax', detail: `enum ${m[1]}` });
+      const fields = /\bconstructor\s*\(\s*(?:public|private|protected|readonly)\s+[A-Za-z_$]/g;
+      for (let m = fields.exec(src); m; m = fields.exec(src)) add({ file: file.path, kind: 'syntax', detail: 'constructor(private …)' });
+    }
   }
   return findings;
 }
 
-/** The findings that stop an install: the add-on would not load, or reaches outside its folder. */
+/** The findings that stop an install: the add-on would not load (here, or in the installed app), or reaches outside its folder. */
 export const blockingImports = (findings: AddonImportFinding[]) => findings.filter((f) => f.kind !== 'dynamic');
 
 export interface AddonToolChange { name: string; class?: McpToolClass; was?: McpToolClass; change: 'new' | 'changed' | 'same' | 'removed' }

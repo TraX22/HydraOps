@@ -3754,7 +3754,7 @@ async function installAddonFiles(opts: {
   let incoming: string | null = null;
   try {
     const findings = blockingImports(scanAddonImports(files));
-    if (findings.length) return { status: 422, body: { error: "imports", findings } };
+    if (findings.length) return { status: 422, body: { error: findings.every((f) => f.kind === "syntax") ? "syntax" : "imports", findings } };
     const taken = Object.keys(manifest.tools).filter((t) => addonsRegistry.listNative().some((n) => n.name === t && n.addon !== name));
     if (taken.length) return { status: 409, body: { error: "tool_taken", tools: taken } };
 

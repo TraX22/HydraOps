@@ -1,7 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
 import { cp, mkdir, readFile, readdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { existsSync, statSync } from "node:fs";
+import * as nodeModule from "node:module";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { ToolRegistry } from "./registry.js";
 import { HydraTool } from "./types.js";
 import { ADDON_MANIFEST_FILE, manifestToolRisk, readAddonManifest, type AddonManifest, type LoadedAddon } from "./addon-manifest.js";
@@ -65,6 +67,56 @@ async function manifestOf(entryPath: string, folder: string): Promise<{ manifest
     return { error: `it could not be read (${String(e?.code ?? e?.message ?? e).slice(0, 60)})` };
   }
   return readAddonManifest(source, folder);
+}
+
+// ── An add-on's own files, imported without their extension ─────────────────────────────
+//
+// `import { x } from "./lib/x"` is how most TypeScript is written, and it works in an
+// installation from source, where the TypeScript loader resolves it. The installed app runs
+// its services as plain Node, which asks for the full name ("./lib/x.ts") and otherwise says
+// the module cannot be found: the same add-on worked on one computer and not on another.
+// So, for imports made from inside the add-ons directory and only for those, a relative
+// path Node does not find is tried again with the endings a file of an add-on can have.
+// Nothing changes for an import that already resolves, nor for the application's own code.
+const addonRoots = new Set<string>();
+let importHookOn = false;
+const sameRoot = (url: string, root: string) => (process.platform === "win32" ? url.toLowerCase().startsWith(root.toLowerCase()) : url.startsWith(root));
+
+/** The file a relative import of an add-on means, when Node did not find it as written; null when there is none. */
+export function addonImportTarget(specifier: string, parentURL: string): string | null {
+  let base: string;
+  try { base = fileURLToPath(new URL(specifier, parentURL)); } catch { return null; }
+  const candidates = [`${base}.ts`, `${base}.js`, `${base}.mjs`, join(base, "index.ts"), join(base, "index.js")];
+  // TypeScript's own convention: the import says "./x.js" and the file is x.ts.
+  if (/\.m?js$/.test(base)) candidates.unshift(base.replace(/\.m?js$/, ".ts"));
+  for (const c of candidates) {
+    try { if (existsSync(c) && statSync(c).isFile()) return c; } catch { /* not that one */ }
+  }
+  return null;
+}
+
+function resolveAddonImports(dirPath: string): void {
+  addonRoots.add(pathToFileURL(dirPath).href.replace(/\/?$/, "/"));
+  const registerHooks = (nodeModule as any).registerHooks as undefined | ((hooks: { resolve: (specifier: string, context: any, nextResolve: (s: string, c?: any) => any) => any }) => unknown);
+  // A Node without this (older than 22.15) keeps its own rule: the full name.
+  if (importHookOn || typeof registerHooks !== "function") return;
+  importHookOn = true;
+  registerHooks({
+    resolve(specifier, context, nextResolve) {
+      try {
+        return nextResolve(specifier, context);
+      } catch (err: any) {
+        const parent = String(context?.parentURL ?? "");
+        const relative = specifier.startsWith("./") || specifier.startsWith("../");
+        const notFound = err?.code === "ERR_MODULE_NOT_FOUND" || err?.code === "ERR_UNSUPPORTED_DIR_IMPORT";
+        if (!relative || !notFound || ![...addonRoots].some((root) => sameRoot(parent, root))) throw err;
+        const target = addonImportTarget(specifier, parent);
+        // Only inside the add-ons directory: an import that climbs out of it is left to fail as it did.
+        if (!target || ![...addonRoots].some((root) => sameRoot(pathToFileURL(target).href, root))) throw err;
+        return nextResolve(pathToFileURL(target).href, context);
+      }
+    },
+  });
 }
 
 /** Is this entry of my_addons an add-on's folder? A hidden folder (.git, the copies below) and node_modules are nobody's add-on. */
@@ -245,6 +297,7 @@ export async function loadDirectoryAddons(
 ): Promise<LoadedAddons> {
   const problems: AddonProblem[] = [];
   const addons: LoadedAddon[] = [];
+  resolveAddonImports(dirPath);
   let entries: string[];
   try {
     entries = (await readdir(dirPath)).sort();
@@ -282,6 +335,7 @@ export interface AddonReload {
  */
 export async function reloadDirectoryAddons(dirPath: string, registry: ToolRegistry): Promise<AddonReload> {
   const result: AddonReload = { reloaded: [], removed: [], unchanged: 0 };
+  resolveAddonImports(dirPath);
   let entries: string[] = [];
   try { entries = (await readdir(dirPath)).sort(); } catch { /* no directory: every add-on is gone */ }
   const present: string[] = [];
