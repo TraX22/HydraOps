@@ -138,14 +138,19 @@ export function scanAddonImports(files: AddonFile[]): AddonImportFinding[] {
 export const blockingImports = (findings: AddonImportFinding[]) => findings.filter((f) => f.kind !== 'dynamic');
 
 export interface AddonToolChange { name: string; class?: McpToolClass; was?: McpToolClass; change: 'new' | 'changed' | 'same' | 'removed' }
+/** A service the add-on's code calls with a key, before and after: `changed` is another address, other headers or other keys. */
+export interface AddonServiceChange { name: string; url?: string; was?: string; change: 'new' | 'changed' | 'same' | 'removed' }
 export interface AddonChanges {
   from: string;
   to: string;
   tools: AddonToolChange[];
+  /** Empty when neither version has a service. */
+  services: AddonServiceChange[];
   files: { path: string; change: 'new' | 'changed' | 'removed' }[];
   /**
-   * The update brings a tool that was not there, or one that does something else than before.
-   * The user switched the add-on on for what it did then: such an update leaves it off.
+   * The update brings a tool that was not there, or one that does something else than before,
+   * or it calls a service it did not call, or the same one at another address or with other
+   * headers. The user switched the add-on on for what it did then: such an update leaves it off.
    */
   widens: boolean;
 }
@@ -163,6 +168,16 @@ export function addonChanges(
     else tools.push({ name, class: cls, change: 'same' });
   }
   for (const [name, cls] of Object.entries(old)) if (!(name in after.manifest.tools)) tools.push({ name, was: cls, change: 'removed' });
+  const oldServices = before.manifest?.services ?? {};
+  const newServices = after.manifest.services ?? {};
+  const services: AddonServiceChange[] = [];
+  for (const [name, s] of Object.entries(newServices)) {
+    const was = oldServices[name];
+    if (!was) services.push({ name, url: s.url, change: 'new' });
+    else if (JSON.stringify(was) !== JSON.stringify(s)) services.push({ name, url: s.url, was: was.url, change: 'changed' });
+    else services.push({ name, url: s.url, change: 'same' });
+  }
+  for (const [name, s] of Object.entries(oldServices)) if (!(name in newServices)) services.push({ name, was: s.url, change: 'removed' });
   const files: AddonChanges['files'] = [];
   for (const [p, sha] of Object.entries(after.files)) {
     if (!(p in before.files)) files.push({ path: p, change: 'new' });
@@ -171,9 +186,9 @@ export function addonChanges(
   for (const p of Object.keys(before.files)) if (!(p in after.files)) files.push({ path: p, change: 'removed' });
   files.sort((a, b) => a.path.localeCompare(b.path));
   return {
-    from: before.version, to: after.manifest.version, tools, files,
+    from: before.version, to: after.manifest.version, tools, services, files,
     // Without the old addon.json there is nothing to compare what the tools did with.
-    widens: !before.manifest || tools.some((t) => t.change === 'new' || t.change === 'changed'),
+    widens: !before.manifest || tools.some((t) => t.change === 'new' || t.change === 'changed') || services.some((s) => s.change === 'new' || s.change === 'changed'),
   };
 }
 

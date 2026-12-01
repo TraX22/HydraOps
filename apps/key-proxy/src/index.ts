@@ -19,6 +19,7 @@ import { handleControl as xControl, hasAccounts as xHasAccounts } from "./x.js";
 import { handleControl as gmailControl, hasAccounts as gmailHasAccounts } from "./gmail.js";
 import { proxyGit } from "./github-git.js";
 import { handLocalSecrets, proxyConnection, startProxyToken } from "./connections.js";
+import { proxyAddonService } from "./addon-services.js";
 import { callerGone, fetchForCaller, relayBody } from "./upstream.js";
 
 const PORT = Number(process.env.KEY_PROXY_PORT || 9099);
@@ -145,6 +146,9 @@ const server = http.createServer(async (req, res) => {
     if (url.startsWith("/connection/")) return await proxyConnection(req, res, url.slice("/connection/".length), await loadKeys());
     // A program HydraOps starts on this computer: its key, to whoever shows this run's token (connections.ts).
     if (url.startsWith("/connection-secrets/")) return await handLocalSecrets(req, res, url.slice("/connection-secrets/".length), await loadKeys());
+
+    // A service an add-on's code calls: to its own address, with its key (addon-services.ts).
+    if (url.startsWith("/addon/")) return await proxyAddonService(req, res, url.slice("/addon/".length), await loadKeys());
 
     const match = url.match(/^\/([a-z]+)(\/.*)?$/);
     const provider = match ? PROVIDERS[match[1]] : undefined;

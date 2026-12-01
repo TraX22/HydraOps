@@ -10,6 +10,7 @@ import { resolveToolRisk, type TaskSecurity, type ToolRisk } from './provenance.
 import type { ToolProgressSink } from './progress.js';
 import { createVaultTools, type TaskVault } from './vault.js';
 import { resolveTaskPathsInArgs } from './task-paths.js';
+import { hydraFor } from './hydra.js';
 
 /**
  * Called once per tool invocation for usage tracking. `source` is native |
@@ -113,6 +114,12 @@ export class ToolRegistry {
     return names;
   }
 
+  /** `context.hydra` for the tools of one add-on, as that add-on is loaded now. */
+  private hydraOf(folder: string) {
+    const manifest = this.loadedAddons.find((a) => a.folder === folder)?.manifest ?? null;
+    return hydraFor(folder, manifest ? Object.keys(manifest.services ?? {}) : null);
+  }
+
   // Names of every registered native/my_addons tool (for building allow-lists)
   getNativeToolNames(): string[] {
     return [...this.nativeTools.keys()];
@@ -213,8 +220,14 @@ export class ToolRegistry {
   getRawTools(allowedNames: string[], globalNativeState: Record<string, boolean>, sink?: ToolUsageSink, context?: ToolContext, sourceSink?: ToolSourceSink, security?: TaskSecurity, progress?: ToolProgressSink, vault?: TaskVault): HydraTool[] {
     const activeTools: HydraTool[] = [];
 
-    const bind = (t: HydraTool): HydraTool =>
-      context ? { ...t, execute: (args: any) => t.execute(args, context) } : t;
+    const bind = (t: HydraTool): HydraTool => {
+      // A user's add-on also gets `hydra`, bound to its own folder and the services its addon.json declares.
+      if (t.source === 'my_addons' && t.addon) {
+        const withHydra: ToolContext = { ...(context ?? {}), hydra: this.hydraOf(t.addon) };
+        return { ...t, execute: (args: any) => t.execute(args, withHydra) };
+      }
+      return context ? { ...t, execute: (args: any) => t.execute(args, context) } : t;
+    };
     // Every tool leaves through instrumentTool, even with no sinks: it is where a long
     // result is capped (or vaulted) — the single exit point for size as well.
     const finalize = (t: HydraTool, source: string) =>
