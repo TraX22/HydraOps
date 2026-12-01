@@ -199,6 +199,12 @@
           <ul>@for (f of blocking(); track f.file + f.detail) { <li><code>{{ f.detail }}</code> ({{ f.file }})</li> }</ul>
         </div>
       }
+      @if (badSyntax().length) {
+        <div class="scan bad">
+          <strong>{{ 'addons.catalog.syntaxBad' | translate }}</strong>
+          <ul>@for (f of badSyntax(); track f.file + f.detail) { <li><code>{{ f.detail }}</code> ({{ f.file }})</li> }</ul>
+        </div>
+      }
       @if (d.taken.length) { <div class="scan bad">{{ 'addons.catalog.toolTaken' | translate:{ tools: d.taken.join(', ') } }}</div> }
       @if (d.state === 'taken') { <div class="scan bad">{{ (d.origin ? 'addons.github.takenHint' : 'addons.catalog.takenHint') | translate:{ name: p.name } }}</div> }
       @if (d.skipped?.length) {

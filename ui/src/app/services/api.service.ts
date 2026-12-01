@@ -358,7 +358,7 @@ export interface CatalogAddon {
   installedVersion?: string;
 }
 
-export interface AddonImportFinding { file: string; kind: 'package' | 'outside' | 'dynamic'; detail: string }
+export interface AddonImportFinding { file: string; kind: 'package' | 'outside' | 'dynamic' | 'syntax'; detail: string }
 export interface AddonToolChange { name: string; class?: McpToolClass; was?: McpToolClass; change: 'new' | 'changed' | 'same' | 'removed' }
 
 /** What a catalog add-on would write, read before installing or updating it. */

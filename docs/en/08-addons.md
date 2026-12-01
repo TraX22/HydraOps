@@ -61,6 +61,13 @@ With that file HydraOps knows what the add-on is before running any of its code,
 
 An add-on without the file still works as it always did, marked "Copied in by hand".
 
+### Code that works on every installation
+
+An installation from source runs an add-on through a TypeScript loader; the installed app runs it as plain Node, which only takes the types out. Two things follow, and HydraOps handles the first for you:
+
+- **Your own files can be imported with or without their extension.** `./lib/words`, `./lib/words.ts`, `./lib/words.js` (the way TypeScript has it written) and a folder by its name (its `index.ts`) all work, on both.
+- **Write TypeScript that only needs its types removed.** An `enum`, or a constructor that declares fields (`constructor(private host: string)`), has to be rewritten to run: it works from source and fails in the installed app. Use a `const` object or a union of strings instead of an enum, and declare the fields in the class. An add-on that has them cannot be installed from the catalog or from GitHub: the preview says where.
+
 ### An add-on's card
 
 Each of your add-ons has one card in the Add-ons view: its name, version, author and license, its tools with what each does, a switch that turns all of them on or off, and which agents have it. The tools HydraOps brings are shown together under their own heading, folded once you have add-ons of your own.
