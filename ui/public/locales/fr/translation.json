@@ -1574,7 +1574,8 @@
       "timeout": "Délai dépassé",
       "disconnected": "Déconnecté",
       "off": "Éteint",
-      "unknown": "Aucun rapport des workers"
+      "unknown": "Aucun rapport des workers",
+      "unused": "Aucun agent ne l'utilise encore"
     },
     "keyConfigured": "Clé enregistrée",
     "keyMissing": "Pas de clé",

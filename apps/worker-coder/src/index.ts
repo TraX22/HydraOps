@@ -164,7 +164,8 @@ async function sendHeartbeat() {
     try {
       if (globalRegistry) {
         const statuses = globalRegistry.getServerStatuses();
-        if (statuses && statuses.length > 0) {
+        // An empty report is written too: it replaces what this worker said when it had connections.
+        if (statuses) {
           // Per-worker key: all workers report MCP status and would otherwise overwrite each other
           await (db as any).insert(systemConfigs)
             .values({ key: `mcp_servers_status:${consumerName}`, value: JSON.stringify(statuses), updatedAt: new Date() })
