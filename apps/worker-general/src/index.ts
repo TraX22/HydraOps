@@ -16,6 +16,7 @@ import { parseEnvelope, buildEnvelope } from "@hydraops/events";
 import { connectNats, ensureEventsStream, getJs, publishJson, subjectForType, createCancelRegistry } from "@hydraops/nats";
 import { eq, and, desc, ne } from "drizzle-orm";
 import { generateText as llmGenerateText, resolveLLMConfig, resolveMaxSteps, buildUserMessage } from "@hydraops/llm";
+import { syncOwnAddons } from "@hydraops/addons";
 import { createResultFiles, taskFilesContext, conversationFiles, conversationFilesPrompt, type ConversationFile, createRegistry, createSourceCollector, historyAssistantText, createTaskSecurity, resolveSecurityMode, executeApprovedCall, continuationPrompt, carriedSkillsPrompt, noteSkillsOpened, filterMcpConfigForTools, EXTERNAL_CONTENT_RULE, skillsPromptSection, isValidSkillName, listInstalledSkills, createProgressTracker, createTaskVault, vaultBudgetChars, stepToolImages, planModePrompt, planFromProposal, planFromText, createPlanTools, type Plan, setupToolsOnDemand, systemPromptOf, harvestMediaFiles, connectionOrigins, agentFilesPrompt } from "@hydraops/addons";
 import { AckPolicy } from "nats";
 
@@ -66,6 +67,19 @@ async function mcpConfigForMyAgents(configStr: string, servingAgent?: string): P
     return filterMcpConfigForTools(configStr, lines);
   } catch { return configStr; }
 }
+/**
+ * The generation of my_addons: a number the API raises when an add-on is installed, updated or
+ * removed, or the user asks for a reload. This worker reads the folder again when it changes.
+ */
+async function storedAddonsGeneration(): Promise<string> {
+  const rows = await (db as any).select().from(systemConfigs).where(eq(systemConfigs.key, "addons_generation")).limit(1);
+  return String(rows[0]?.value ?? "0");
+}
+/** In step with my_addons before the tools of a task are chosen. A task already running keeps the tools it started with. */
+async function addonsInStep(): Promise<void> {
+  try { await syncOwnAddons(globalRegistry, await storedAddonsGeneration()); }
+  catch (e: any) { console.warn(`[worker-general] add-ons could not be read again: ${e?.message ?? e}`); }
+}
 async function storedMcpConfig(): Promise<string> {
   const rows = await (db as any).select().from(systemConfigs).where(eq(systemConfigs.key, "mcp_servers_config")).limit(1);
   return rows[0]?.value || process.env.mcp_servers_config || '{"mcpServers":{}}';
@@ -87,6 +101,8 @@ async function sendHeartbeat() {
   try {
     // A connection installed from Herramientas, or a change in an agent's tools, takes effect here.
     storedMcpConfig().then(mcpConfigForMyAgents).then((c) => globalRegistry.mcpManager.ensure(c, 0)).catch(() => {});
+    // An add-on installed, updated or removed since: this worker has it (or no longer has it) from here on.
+    addonsInStep().catch(() => {});
     // Tools → Connections → Reconnect: the worker that runs that server restarts it now.
     storedReconnectRequest().then((r) => globalRegistry.mcpManager.applyReconnectRequest(r)).catch(() => {});
     const configs = await (db as any).select().from(agentConfigs);
@@ -239,6 +255,7 @@ async function runApprovedAction(actionId: string): Promise<void> {
   const mcpServersConfigStr = getGlobalConfig("mcp_servers_config", '{"mcpServers":{}}');
   // Connect or reconnect what changed; a server that failed earlier is retried here.
   const agentId = String(action.agentId);
+  await addonsInStep();
   await globalRegistry.mcpManager.ensure(await mcpConfigForMyAgents(mcpServersConfigStr, agentId), 15_000);
   console.log(`[${consumerName}] Running approved ${action.toolName} (${actionId}) for ${agentId}...`);
   const outcome = await executeApprovedCall(globalRegistry, {
@@ -416,6 +433,7 @@ ${EXTERNAL_CONTENT_RULE}
     const nativeState = JSON.parse(getGlobalConfig("native_addons_state", "{}"));
     const mcpServersConfigStr = getGlobalConfig("mcp_servers_config", '{"mcpServers":{}}');
     // Connect or reconnect what changed; a server that failed earlier is retried here.
+    await addonsInStep();
     await globalRegistry.mcpManager.ensure(await mcpConfigForMyAgents(mcpServersConfigStr, agentId), 15_000);
 
     // MCP tools pass if the chat UI enabled the server (enabledMcpServers) or,

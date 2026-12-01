@@ -54,6 +54,7 @@ import {
   ADDON_MANIFEST_FILE, isValidAddonName, readAddonManifest, type AddonManifest, isMcpToolClass, type McpToolClass,
   ADDON_INSTALL_FILE, ADDON_LIMITS, isAllowedAddonPath, addonFilesProblem, scanAddonImports, blockingImports, addonChanges,
   parseInstallRecord, isNewerVersion, type AddonInstallRecord, previewGitHubAddons, readGitHubAddon,
+  syncOwnAddons, clearAddonCopies, type AddonReload,
 } from "@hydraops/addons";
 import { catalog as commandCatalog, dispatch as dispatchCommand, type CommandApi, type CommandContext } from "@hydraops/commands";
 import { callOutcomeForUser, createDb, events as eventsTable, outbox as outboxTable, tasks, agentConfigs, systemConfigs, cronJobs, workerStatus, toolUsage, purgeOldToolUsage, securityEvents, purgeOldSecurityEvents, pendingActions, expirePendingActions, createContinuationTask, searchAgentTasks, taskChainAutoApproved, HISTORY_DAYS, isHistoryLevel, calendarEntries, listCalendarEntries, zonedToUtc, advance as calendarAdvance, oneLine as calendarOneLine, isTainted as calendarIsTainted, localParts, isTimeZone, listTimeZones, systemTimeZone, isCalendarDate, isCalendarTime, isCalendarRepeat, isCalendarKind, CALENDAR_LIMITS, formatWhen, toDate, userLocale, loadProjects, saveProjects, findProject, projectChannel, projectIdOfChannel, MAX_PROJECTS, type ProjectRecord } from "@hydraops/db";
@@ -3409,6 +3410,33 @@ try {
   console.error("[api] could not clear the switches of removed add-ons", err?.message ?? err);
 }
 
+// Add-ons are loaded by this process and by each worker. When my_addons changes (an install,
+// an update, a removal, or the user asking for it) this number is raised: every process that
+// sees a number other than its own reads the folder again. The workers look at it on their
+// heartbeat and before each task, so no task starts with yesterday's add-ons.
+const ADDONS_GENERATION_KEY = "addons_generation";
+addonsRegistry.addonsGeneration = String(await readConfigJson(ADDONS_GENERATION_KEY, 0).catch(() => 0));
+/** Raises the generation and brings this process in line with my_addons now. */
+async function reloadAddons(): Promise<AddonReload> {
+  const next = String((Number(await readConfigJson(ADDONS_GENERATION_KEY, 0)) || 0) + 1);
+  await writeConfigJson(ADDONS_GENERATION_KEY, Number(next));
+  const result = (await syncOwnAddons(addonsRegistry, next)) ?? { reloaded: [], removed: [], unchanged: addonsRegistry.loadedAddons.length };
+  // An add-on that was removed and is back (copied in again, then reloaded): the switch its removal
+  // left off was for the processes that still held it, and none does now. It comes back as any other.
+  const removed = await readConfigJson(REMOVED_ADDON_TOOLS_KEY, []);
+  const have = new Set(addonsRegistry.listNative().map((t) => t.name));
+  const back = Array.isArray(removed) ? removed.filter((t) => typeof t === "string" && have.has(t)) : [];
+  if (back.length) {
+    const state = await readConfigJson("native_addons_state", {});
+    for (const t of back) if (state[t] === false) delete state[t];
+    await writeConfigJson("native_addons_state", state);
+    await writeConfigJson(REMOVED_ADDON_TOOLS_KEY, removed.filter((t: unknown) => !back.includes(t as string)));
+  }
+  return result;
+}
+// The copies earlier runs imported from (see the loader) are of no use to anyone now.
+clearAddonCopies(myAddonsDir).catch(() => {});
+
 // UI-friendly Spanish descriptions for the built-in tools; custom addons show their own
 const ADDON_DESCRIPTION_OVERRIDES: Record<string, string> = {
   web_search: "Busca información actualizada en internet (DuckDuckGo).",
@@ -3548,11 +3576,23 @@ api.delete("/system/addons/:folder", addonsLimiter, async (req, res) => {
       await writeConfigJson(REMOVED_ADDON_TOOLS_KEY, [...new Set([...(Array.isArray(removed) ? removed : []), ...tools])]);
     }
     await rm(real, { recursive: true, force: true });
-    addonsRegistry.forgetAddon(folder);
+    await reloadAddons();
     console.log(`[api] add-on '${folder}' removed from my_addons (${tools.length} tool(s) switched off)`);
     res.json({ success: true, tools });
   } catch (err: any) {
     console.error("[api] DELETE /system/addons/:folder failed", err?.message ?? err);
+    res.status(500).json({ error: "internal_error" });
+  }
+});
+
+// "Reload": my_addons is read again, here and in every worker, without restarting. For the
+// add-ons the user copies in or edits by hand; installs and removals do it by themselves.
+api.post("/system/addons/reload", addonsLimiter, async (_req, res) => {
+  try {
+    const result = await reloadAddons();
+    res.json({ ...result, problems: addonsRegistry.addonProblems.length });
+  } catch (err: any) {
+    console.error("[api] POST /system/addons/reload failed", err?.message ?? err);
     res.status(500).json({ error: "internal_error" });
   }
 });
@@ -3759,9 +3799,12 @@ async function installAddonFiles(opts: {
       await rename(incoming, final);
     }
     incoming = null;
+    // Loaded now, in this process and (within a heartbeat, or before their next task) in the workers: switched off or not as decided above.
+    await reloadAddons().catch((e) => console.error("[api] add-ons could not be read again after an install:", e?.message ?? e));
+    const loaded = addonsRegistry.loadedAddons.some((a) => a.folder === name);
     const where = opts.from.origin ? `${opts.from.origin.repo}@${opts.from.origin.commit.slice(0, 7)}` : "the catalog";
     console.log(`[api] add-on '${name}' ${disk ? `updated ${disk.record!.version} → ` : "installed, "}${manifest.version} from ${where}${switchOff ? " (switched off)" : ""}`);
-    return { status: 200, body: { success: true, name, version: manifest.version, updated: !!disk, switchedOff: switchOff } };
+    return { status: 200, body: { success: true, name, version: manifest.version, updated: !!disk, switchedOff: switchOff, loaded } };
   } finally {
     if (incoming) await rm(incoming, { recursive: true, force: true }).catch(() => {});
   }

@@ -1352,6 +1352,11 @@ export class ApiService {
     return this.http.post<{ updateAvailable: boolean; commit: string; url?: string; version?: string }>(`${this.base}/addons/github/check/${encodeURIComponent(folder)}`, {});
   }
 
+  /** Reads my_addons again, in the app and in every worker, without restarting. */
+  reloadAddons(): Observable<{ reloaded: string[]; removed: string[]; unchanged: number; problems: number }> {
+    return this.http.post<{ reloaded: string[]; removed: string[]; unchanged: number; problems: number }>(`${this.base}/system/addons/reload`, {});
+  }
+
   /** Removes one of the user's add-ons: its folder in my_addons. Its tools are switched off at once. */
   removeAddon(folder: string): Observable<{ success: boolean; tools: string[] }> {
     return this.http.delete<{ success: boolean; tools: string[] }>(`${this.base}/system/addons/${encodeURIComponent(folder)}`);
