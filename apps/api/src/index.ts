@@ -53,7 +53,7 @@ import {
   readProjectFile, writeProjectFile, isSensitivePath, getChangeSummary, clearChangeSummary, logProjectEvent,
   ADDON_MANIFEST_FILE, isValidAddonName, readAddonManifest, type AddonManifest, isMcpToolClass, type McpToolClass,
   ADDON_INSTALL_FILE, ADDON_LIMITS, isAllowedAddonPath, addonFilesProblem, scanAddonImports, blockingImports, addonChanges,
-  parseInstallRecord, isNewerVersion, type AddonInstallRecord,
+  parseInstallRecord, isNewerVersion, type AddonInstallRecord, previewGitHubAddons, readGitHubAddon,
 } from "@hydraops/addons";
 import { catalog as commandCatalog, dispatch as dispatchCommand, type CommandApi, type CommandContext } from "@hydraops/commands";
 import { callOutcomeForUser, createDb, events as eventsTable, outbox as outboxTable, tasks, agentConfigs, systemConfigs, cronJobs, workerStatus, toolUsage, purgeOldToolUsage, securityEvents, purgeOldSecurityEvents, pendingActions, expirePendingActions, createContinuationTask, searchAgentTasks, taskChainAutoApproved, HISTORY_DAYS, isHistoryLevel, calendarEntries, listCalendarEntries, zonedToUtc, advance as calendarAdvance, oneLine as calendarOneLine, isTainted as calendarIsTainted, localParts, isTimeZone, listTimeZones, systemTimeZone, isCalendarDate, isCalendarTime, isCalendarRepeat, isCalendarKind, CALENDAR_LIMITS, formatWhen, toDate, userLocale, loadProjects, saveProjects, findProject, projectChannel, projectIdOfChannel, MAX_PROJECTS, type ProjectRecord } from "@hydraops/db";
@@ -3445,7 +3445,7 @@ async function ownAddonPackages(state: Record<string, unknown>) {
       manifest: a.manifest ? summary(a.manifest) : null,
       tools: a.tools.map((name) => ({ name, description: byName.get(name)?.description ?? "", ...(a.manifest?.tools[name] ? { class: a.manifest.tools[name] } : {}), enabled: state[name] !== false })),
       agents: agentsOf(a.tools),
-      ...(disk?.record ? { install: { source: disk.record.source, version: disk.record.version } } : {}),
+      ...(disk?.record ? { install: { source: disk.record.source, version: disk.record.version, ...(disk.record.origin ? { origin: disk.record.origin, url: originUrl(disk.record.origin) } : {}) } } : {}),
       // Updated on disk since it was loaded: what runs is still the version before, until a restart.
       ...(disk?.record && a.manifest && disk.record.version !== a.manifest.version ? { restart: "update" } : {}),
     });
@@ -3460,7 +3460,7 @@ async function ownAddonPackages(state: Record<string, unknown>) {
     out.push({
       folder: d.name, manifest: summary(disk.manifest),
       tools: names.map((name) => ({ name, description: "", class: disk.manifest!.tools[name], enabled: state[name] !== false })),
-      agents: agentsOf(names), install: { source: disk.record.source, version: disk.record.version }, restart: "install",
+      agents: agentsOf(names), install: { source: disk.record.source, version: disk.record.version, ...(disk.record.origin ? { origin: disk.record.origin, url: originUrl(disk.record.origin) } : {}) }, restart: "install",
     });
   }
   return out;
@@ -3651,7 +3651,7 @@ function addonLocalEdits(disk: { record: AddonInstallRecord | null; files: Recor
 /** What installing would do: install it, nothing (it is the installed one), update it, or nothing because a folder of that name is the user's own. */
 function catalogAddonState(entry: CatalogAddon, disk: Awaited<ReturnType<typeof addonOnDisk>>): "install" | "installed" | "update" | "taken" {
   if (!disk) return "install";
-  if (!disk.record) return "taken";
+  if (!disk.record || disk.record.source !== "catalog") return "taken";
   return isNewerVersion(entry.version, disk.record.version) ? "update" : "installed";
 }
 
@@ -3661,7 +3661,7 @@ api.get("/addons/catalog", addonsLimiter, async (req, res) => {
     const out = [];
     for (const { files, ...a } of addons) {
       const disk = await addonOnDisk(a.name);
-      out.push({ ...a, fileCount: files.length, state: catalogAddonState({ ...a, files }, disk), ...(disk?.record ? { installedVersion: disk.record.version } : {}) });
+      out.push({ ...a, fileCount: files.length, state: catalogAddonState({ ...a, files }, disk), ...(disk?.record?.source === "catalog" ? { installedVersion: disk.record.version } : {}) });
     }
     res.json({ source: SKILLS_CATALOG_URL, addons: out });
   } catch (err: any) {
@@ -3688,7 +3688,7 @@ api.get("/addons/catalog/:name", addonsLimiter, async (req, res) => {
     res.json({
       manifest, files: files.map(({ path: p, content }) => ({ path: p, content })), findings, digest: addonDigest(files),
       blocked: blockingImports(findings).length > 0, taken, state,
-      ...(disk?.record ? {
+      ...(disk?.record?.source === "catalog" ? {
         installed: { version: disk.record.version, edited: addonLocalEdits(disk) },
         changes: addonChanges({ manifest: disk.manifest, version: disk.record.version, files: disk.record.files }, { manifest, files: Object.fromEntries(files.map((f) => [f.path, f.sha256])) }),
       } : {}),
@@ -3699,29 +3699,32 @@ api.get("/addons/catalog/:name", addonsLimiter, async (req, res) => {
   }
 });
 
-api.post("/addons/catalog/:name/install", addonsLimiter, async (req, res) => {
+/**
+ * What every install shares once the files are in hand: the checks that stop one, the tools'
+ * switches, and the folder written whole and then put in place. `sameOrigin` says whether an
+ * add-on already in my_addons under that name came from the same place (anything else is
+ * someone else's folder and is never replaced); `upToDate` whether there is nothing to change.
+ */
+async function installAddonFiles(opts: {
+  name: string; manifest: AddonManifest; files: { path: string; content: string; sha256: string }[];
+  from: Pick<AddonInstallRecord, "source" | "origin">; replace: boolean;
+  sameOrigin: (record: AddonInstallRecord) => boolean; upToDate: (record: AddonInstallRecord) => boolean;
+}): Promise<{ status: number; body: Record<string, unknown> }> {
+  const { name, manifest, files } = opts;
   let incoming: string | null = null;
   try {
-    const name = String(req.params.name);
-    if (!isValidAddonName(name)) return res.status(400).json({ error: "invalid_name" });
-    const entry = (await loadAddonsCatalog(true)).find((a) => a.name === name);
-    if (!entry) return res.status(404).json({ error: "not_found" });
-    const { manifest, files } = await downloadCatalogAddon(entry);
-    // Only what was previewed is installed: the catalog moved on since, and the user reads it again.
-    const seen = String(req.body?.digest ?? "");
-    if (!/^[0-9a-f]{64}$/.test(seen) || seen !== addonDigest(files)) return res.status(409).json({ error: "changed" });
     const findings = blockingImports(scanAddonImports(files));
-    if (findings.length) return res.status(422).json({ error: "imports", findings });
+    if (findings.length) return { status: 422, body: { error: "imports", findings } };
     const taken = Object.keys(manifest.tools).filter((t) => addonsRegistry.listNative().some((n) => n.name === t && n.addon !== name));
-    if (taken.length) return res.status(409).json({ error: "tool_taken", tools: taken });
+    if (taken.length) return { status: 409, body: { error: "tool_taken", tools: taken } };
 
     const disk = await addonOnDisk(name);
-    // A folder of that name the user copied in by hand is theirs: never replaced from here.
-    if (disk && !disk.record) return res.status(409).json({ error: "name_taken" });
-    // Installed already: only a newer version replaces it. The same or an older one is not an update.
-    if (disk?.record && !isNewerVersion(manifest.version, disk.record.version)) return res.status(409).json({ error: "not_newer" });
+    // A folder of that name the user copied in by hand, or one installed from somewhere else, is not this add-on: never replaced from here.
+    if (disk && (!disk.record || !opts.sameOrigin(disk.record))) return { status: 409, body: { error: "name_taken" } };
+    // Installed already: only something newer replaces it.
+    if (disk?.record && opts.upToDate(disk.record)) return { status: 409, body: { error: "not_newer" } };
     // Files the user edited since the install go with an update: only on their say-so.
-    if (disk && addonLocalEdits(disk).length && req.body?.replace !== true) return res.status(409).json({ error: "edited", files: addonLocalEdits(disk) });
+    if (disk && addonLocalEdits(disk).length && !opts.replace) return { status: 409, body: { error: "edited", files: addonLocalEdits(disk) } };
     const written = Object.fromEntries(files.map((f) => [f.path, f.sha256]));
     const changes = disk?.record ? addonChanges({ manifest: disk.manifest, version: disk.record.version, files: disk.record.files }, { manifest, files: written }) : null;
     const switchOff = !changes || changes.widens;
@@ -3744,7 +3747,7 @@ api.post("/addons/catalog/:name/install", addonsLimiter, async (req, res) => {
       await mkdir(path.dirname(target), { recursive: true });
       await writeFile(target, f.content, "utf-8");
     }
-    const record: AddonInstallRecord = { source: "catalog", version: manifest.version, installedAt: new Date().toISOString(), files: written };
+    const record: AddonInstallRecord = { ...opts.from, version: manifest.version, installedAt: new Date().toISOString(), files: written };
     await writeFile(path.join(incoming, ADDON_INSTALL_FILE), JSON.stringify(record, null, 2) + "\n", "utf-8");
     const final = path.join(root, name);
     if (disk) {
@@ -3756,14 +3759,130 @@ api.post("/addons/catalog/:name/install", addonsLimiter, async (req, res) => {
       await rename(incoming, final);
     }
     incoming = null;
-    console.log(`[api] add-on '${name}' ${disk ? `updated ${disk.record!.version} → ` : "installed, "}${manifest.version} from the catalog${switchOff ? " (switched off)" : ""}`);
-    res.json({ success: true, version: manifest.version, updated: !!disk, switchedOff: switchOff });
-  } catch (err: any) {
-    console.error("[api] add-on install failed:", err?.message ?? err);
-    res.status(502).json({ error: "install_failed", detail: String(err?.message ?? err).slice(0, 200) });
+    const where = opts.from.origin ? `${opts.from.origin.repo}@${opts.from.origin.commit.slice(0, 7)}` : "the catalog";
+    console.log(`[api] add-on '${name}' ${disk ? `updated ${disk.record!.version} → ` : "installed, "}${manifest.version} from ${where}${switchOff ? " (switched off)" : ""}`);
+    return { status: 200, body: { success: true, name, version: manifest.version, updated: !!disk, switchedOff: switchOff } };
   } finally {
     if (incoming) await rm(incoming, { recursive: true, force: true }).catch(() => {});
   }
+}
+
+api.post("/addons/catalog/:name/install", addonsLimiter, async (req, res) => {
+  try {
+    const name = String(req.params.name);
+    if (!isValidAddonName(name)) return res.status(400).json({ error: "invalid_name" });
+    const entry = (await loadAddonsCatalog(true)).find((a) => a.name === name);
+    if (!entry) return res.status(404).json({ error: "not_found" });
+    const { manifest, files } = await downloadCatalogAddon(entry);
+    // Only what was previewed is installed: the catalog moved on since, and the user reads it again.
+    const seen = String(req.body?.digest ?? "");
+    if (!/^[0-9a-f]{64}$/.test(seen) || seen !== addonDigest(files)) return res.status(409).json({ error: "changed" });
+    const done = await installAddonFiles({
+      name, manifest, files, from: { source: "catalog" }, replace: req.body?.replace === true,
+      sameOrigin: (r) => r.source === "catalog", upToDate: (r) => !isNewerVersion(manifest.version, r.version),
+    });
+    res.status(done.status).json(done.body);
+  } catch (err: any) {
+    console.error("[api] add-on install failed:", err?.message ?? err);
+    res.status(502).json({ error: "install_failed", detail: String(err?.message ?? err).slice(0, 200) });
+  }
+});
+
+// --- Add-ons from GitHub ---
+// Any public repository with an addon.json: its root, or folders inside it. Read at one
+// commit, shown whole, installed switched off, exactly as one from the catalog; the difference
+// is that nobody at HydraOps reviewed it, and the preview and the card say so. The address is
+// parsed (github.com only) and what is installed is pinned to the commit that was previewed.
+const sameGitHubAddon = (r: AddonInstallRecord, origin: { repo: string; path: string }) =>
+  r.source === "github" && !!r.origin && r.origin.repo.toLowerCase() === origin.repo.toLowerCase() && r.origin.path === origin.path;
+const sameFiles = (a: Record<string, string>, b: Record<string, string>) => Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([p, sha]) => b[p] === sha);
+/** For an add-on found in a repository: install it, nothing (it is the installed one), update it, or nothing because that name is another add-on's. */
+function githubAddonState(disk: Awaited<ReturnType<typeof addonOnDisk>>, origin: { repo: string; path: string; commit: string }, files?: Record<string, string>): "install" | "installed" | "update" | "taken" {
+  if (!disk) return "install";
+  if (!disk.record || !sameGitHubAddon(disk.record, origin)) return "taken";
+  if (disk.record.origin!.commit === origin.commit) return "installed";
+  return files && sameFiles(disk.record.files, files) ? "installed" : "update";
+}
+/** What the install must give back: the commit and the exact files that were shown. */
+const githubAddonDigest = (commit: string, files: { path: string; sha256: string }[]) => sha256Hex(`${commit}|${addonDigest(files)}`);
+
+api.post("/addons/github/preview", addonsLimiter, async (req, res) => {
+  try {
+    const repo = await previewGitHubAddons(String(req.body?.url ?? ""));
+    const origin = { repo: `${repo.owner}/${repo.repo}`, ref: repo.ref, commit: repo.commit };
+    const addons = [];
+    for (const a of repo.addons) {
+      const disk = a.manifest ? await addonOnDisk(a.manifest.name) : null;
+      addons.push({
+        ...a, url: originUrl({ ...origin, path: a.path }),
+        ...(a.manifest ? { state: githubAddonState(disk, { ...origin, path: a.path }), ...(disk?.record ? { installedVersion: disk.record.version } : {}) } : {}),
+      });
+    }
+    res.json({ ...repo, addons });
+  } catch (err: any) { githubFailure(res, err); }
+});
+
+// One add-on in full, at one commit: the same preview as a catalog add-on's, plus where it
+// comes from. `commit` pins what is read (an update's preview names the commit it found).
+api.post("/addons/github/read", addonsLimiter, async (req, res) => {
+  try {
+    const commit = typeof req.body?.commit === "string" ? req.body.commit : undefined;
+    const d = await readGitHubAddon(String(req.body?.url ?? ""), { commit });
+    const name = d.manifest.name;
+    const disk = await addonOnDisk(name);
+    const findings = scanAddonImports(d.files);
+    const taken = Object.keys(d.manifest.tools).filter((t) => addonsRegistry.listNative().some((n) => n.name === t && n.addon !== name));
+    const written = Object.fromEntries(d.files.map((f) => [f.path, f.sha256]));
+    const state = githubAddonState(disk, d.origin, written);
+    const mine = disk?.record && sameGitHubAddon(disk.record, d.origin) ? disk : null;
+    res.json({
+      manifest: d.manifest, files: d.files.map(({ path: p, content }) => ({ path: p, content })), findings, digest: githubAddonDigest(d.origin.commit, d.files),
+      blocked: blockingImports(findings).length > 0, taken, state,
+      origin: d.origin, license: d.license, skipped: d.skipped, url: originUrl(d.origin),
+      ...(mine ? {
+        installed: { version: mine.record!.version, edited: addonLocalEdits(mine), commit: mine.record!.origin!.commit },
+        changes: addonChanges({ manifest: mine.manifest, version: mine.record!.version, files: mine.record!.files }, { manifest: d.manifest, files: written }),
+      } : {}),
+    });
+  } catch (err: any) { githubFailure(res, err); }
+});
+
+api.post("/addons/github/install", addonsLimiter, async (req, res) => {
+  try {
+    const commit = String(req.body?.commit ?? "");
+    // The commit that was previewed, in full: a branch name here would install whatever it points at by now.
+    if (!/^[0-9a-f]{40}$/.test(commit)) return res.status(400).json({ error: "bad_commit" });
+    const d = await readGitHubAddon(String(req.body?.url ?? ""), { commit });
+    const seen = String(req.body?.digest ?? "");
+    if (!/^[0-9a-f]{64}$/.test(seen) || seen !== githubAddonDigest(d.origin.commit, d.files)) return res.status(409).json({ error: "changed" });
+    const written = Object.fromEntries(d.files.map((f) => [f.path, f.sha256]));
+    const done = await installAddonFiles({
+      name: d.manifest.name, manifest: d.manifest, files: d.files, from: { source: "github", origin: d.origin }, replace: req.body?.replace === true,
+      sameOrigin: (r) => sameGitHubAddon(r, d.origin), upToDate: (r) => sameFiles(r.files, written),
+    });
+    res.status(done.status).json(done.body);
+  } catch (err: any) {
+    if (err instanceof GitHubError) return githubFailure(res, err);
+    console.error("[api] add-on install from GitHub failed:", err?.message ?? err);
+    res.status(502).json({ error: "install_failed", detail: String(err?.message ?? err).slice(0, 200) });
+  }
+});
+
+// "Is there something newer?" for one installed from GitHub: where its ref points now, and
+// whether the add-on's own files differ there (a commit elsewhere in the repository is not an update).
+api.post("/addons/github/check/:folder", addonsLimiter, async (req, res) => {
+  try {
+    const folder = String(req.params.folder);
+    if (!isValidAddonName(folder)) return res.status(400).json({ error: "invalid_name" });
+    const disk = await addonOnDisk(folder);
+    const origin = disk?.record?.source === "github" ? disk.record.origin : undefined;
+    if (!disk?.record || !origin) return res.status(404).json({ error: "not_found" });
+    const latest = await latestCommitOf(origin);
+    if (latest === origin.commit) return res.json({ updateAvailable: false, commit: latest });
+    const d = await readGitHubAddon(originUrl(origin), { commit: latest });
+    const differs = !sameFiles(disk.record.files, Object.fromEntries(d.files.map((f) => [f.path, f.sha256])));
+    res.json({ updateAvailable: differs, commit: latest, url: originUrl(origin), ...(differs ? { version: d.manifest.version } : {}) });
+  } catch (err: any) { githubFailure(res, err); }
 });
 
 // --- External integrations (Herramientas) ---
@@ -6159,7 +6278,7 @@ api.post("/skills/catalog/:name/install", skillsLimiter, async (req, res) => {
 
 function githubFailure(res: express.Response, err: any): void {
   if (err instanceof GitHubError) {
-    const status = err.code === "bad_url" ? 400 : err.code === "not_found" || err.code === "no_skills" ? 404 : err.code === "rate_limited" ? 429 : err.code === "too_large" ? 413 : 502;
+    const status = err.code === "bad_url" ? 400 : err.code === "not_found" || err.code === "no_skills" || err.code === "no_addons" || err.code === "not_an_addon" ? 404 : err.code === "rate_limited" ? 429 : err.code === "too_large" ? 413 : 502;
     res.status(status).json({ error: err.code, message: err.message });
     return;
   }

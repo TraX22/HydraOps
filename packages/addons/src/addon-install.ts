@@ -12,6 +12,7 @@ import { builtinModules } from 'node:module';
 import path from 'node:path';
 import type { McpToolClass } from './provenance';
 import { ADDON_MANIFEST_FILE, type AddonManifest } from './addon-manifest';
+import { originFrom, type GitHubOrigin } from './skills-github';
 
 /** Written by HydraOps in an installed add-on's folder: where it came from and what was written. */
 export const ADDON_INSTALL_FILE = '.install.json';
@@ -21,7 +22,10 @@ const SEGMENT_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/;
 
 export interface AddonFile { path: string; content: string }
 export interface AddonInstallRecord {
-  source: 'catalog';
+  /** catalog: the HydraOps catalog, which is reviewed. github: a repository, which nobody at HydraOps looked at. */
+  source: 'catalog' | 'github';
+  /** For one from GitHub: the repository, the ref it follows, the commit installed and its folder. */
+  origin?: GitHubOrigin;
   version: string;
   installedAt: string;
   /** sha256 of each file as written, to tell later whether the user edited one. */
@@ -162,10 +166,13 @@ export function addonChanges(
 export function parseInstallRecord(raw: string): AddonInstallRecord | null {
   try {
     const j = JSON.parse(raw);
-    if (j?.source !== 'catalog' || typeof j.version !== 'string' || !j.files || typeof j.files !== 'object') return null;
+    if ((j?.source !== 'catalog' && j?.source !== 'github') || typeof j.version !== 'string' || !j.files || typeof j.files !== 'object') return null;
+    const origin = j.source === 'github' ? originFrom(j.origin) : null;
+    // One from GitHub without a readable origin could never be told from another repository's: not a record.
+    if (j.source === 'github' && !origin) return null;
     const files: Record<string, string> = {};
     for (const [p, sha] of Object.entries(j.files)) if (isAllowedAddonPath(p) && typeof sha === 'string' && /^[0-9a-f]{64}$/.test(sha)) files[p] = sha;
-    return { source: 'catalog', version: j.version.slice(0, 30), installedAt: typeof j.installedAt === 'string' ? j.installedAt.slice(0, 40) : '', files };
+    return { source: j.source, ...(origin ? { origin } : {}), version: j.version.slice(0, 30), installedAt: typeof j.installedAt === 'string' ? j.installedAt.slice(0, 40) : '', files };
   } catch { return null; }
 }
 

@@ -1,4 +1,79 @@
 <div class="catalog-box">
+  <!-- From GitHub: any public repository with an addon.json -->
+  <div class="sec">
+    <h3><app-icon name="github" class="sec-icon" /> {{ 'addons.github.title' | translate }}</h3>
+  </div>
+  <p class="tool-hint gh-hint">{{ 'addons.github.hint' | translate }}</p>
+  <form class="gh-form" (submit)="$event.preventDefault(); lookGitHub()">
+    <input class="search gh-url" type="url" inputmode="url" spellcheck="false" [placeholder]="'addons.github.placeholder' | translate"
+           [value]="githubUrl()" (input)="githubUrl.set($any($event.target).value)" [attr.aria-label]="'addons.github.title' | translate" />
+    <button class="ibtn primary" type="submit" [disabled]="githubLoading() || !githubUrl().trim()">
+      {{ (githubLoading() ? 'herramientas.skills.github.looking' : 'herramientas.skills.github.look') | translate }}
+    </button>
+  </form>
+  @if (githubError()) { <p class="notice bad" role="alert">{{ githubError() }}</p> }
+  @if (repo(); as r) {
+    <div class="gh-repo">
+      <div class="gh-head">
+        <a class="gh-name" [href]="repoUrl(r)" target="_blank" rel="noopener noreferrer">{{ r.owner }}/{{ r.repo }}</a>
+        <span class="gh-meta">
+          {{ 'herramientas.skills.github.branch' | translate:{ ref: r.ref } }} · {{ r.commit.slice(0, 7) }}
+          @if (r.stars) { · {{ 'herramientas.skills.github.stars' | translate:{ n: starsText(r.stars) } }} }
+        </span>
+        <button class="icon-btn" type="button" (click)="closeRepo()" [attr.aria-label]="'common.close' | translate"><app-icon name="x" /></button>
+      </div>
+      @if (r.description) { <p class="gh-desc">{{ r.description }}</p> }
+      <div class="chips">
+        <span class="chip">{{ (r.addons.length === 1 ? 'addons.github.foundOne' : 'addons.github.found') | translate:{ n: r.addons.length } }}</span>
+        <span class="chip warn" [title]="'addons.github.unverifiedHint' | translate">{{ 'addons.github.unverified' | translate }}</span>
+        @if (r.license) { <span class="chip ok">{{ 'herramientas.skills.github.license' | translate:{ license: r.license } }}</span> }
+        @else { <span class="chip warn" [title]="'herramientas.skills.github.noLicenseHint' | translate">{{ 'herramientas.skills.github.noLicense' | translate }}</span> }
+        @if (r.truncated) { <span class="chip bad">{{ 'herramientas.skills.github.truncated' | translate }}</span> }
+      </div>
+      <div class="tscroll">
+        <table>
+          <thead><tr><th>{{ 'addons.catalog.colAddon' | translate }}</th><th>{{ 'herramientas.skills.github.colFolder' | translate }}</th><th>{{ 'herramientas.skills.colVersion' | translate }}</th><th></th></tr></thead>
+          <tbody>
+            @for (a of r.addons; track a.path) {
+              <tr [class.muted]="!a.manifest">
+                <td>
+                  <div class="name">{{ a.manifest?.title || a.path || r.repo }}</div>
+                  <div class="desc" [title]="a.manifest?.description || a.problem || ''">{{ a.manifest?.description || a.problem }}</div>
+                  <div class="chips">
+                    @if (a.manifest; as m) {
+                      <span class="chip">{{ (toolCount(m.tools) === 1 ? 'addons.toolsOne' : 'addons.toolsMany') | translate:{ n: toolCount(m.tools) } }}</span>
+                      @if (m.license) { <span class="chip">{{ m.license }}</span> }
+                    } @else {
+                      <span class="chip bad">{{ 'addons.github.notUsable' | translate }}</span>
+                    }
+                  </div>
+                </td>
+                <td class="author folder" [title]="a.path || '/'">{{ a.path || '/' }}</td>
+                <td class="ver">{{ a.manifest?.version || '—' }}</td>
+                <td class="actions">
+                  @if (a.manifest) {
+                    @switch (a.state) {
+                      @case ('installed') {
+                        <button class="ibtn" (click)="openRow(r, a)">{{ 'herramientas.skills.view' | translate }}</button>
+                        <span class="installed-tag"><app-icon name="check" /> {{ 'herramientas.skills.installed' | translate }}</span>
+                      }
+                      @case ('taken') {
+                        <button class="ibtn" (click)="openRow(r, a)">{{ 'herramientas.skills.view' | translate }}</button>
+                        <span class="taken-tag" [title]="'addons.github.takenHint' | translate:{ name: a.manifest.name }">{{ 'herramientas.skills.taken' | translate }}</span>
+                      }
+                      @case ('update') { <button class="ibtn ok" (click)="openRow(r, a)">{{ 'addons.github.seeUpdate' | translate }}</button> }
+                      @default { <button class="ibtn primary" (click)="openRow(r, a)">{{ 'addons.catalog.seeInstall' | translate }}</button> }
+                    }
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  }
+
   <div class="sec">
     <h3>{{ 'addons.catalog.title' | translate }} <span class="count">{{ catalog().length }}</span></h3>
     <button class="link-btn" [disabled]="loading()" (click)="load(true)">
@@ -20,7 +95,7 @@
                 <div class="name">{{ a.title }}</div>
                 <div class="desc" [title]="a.description">{{ a.description }}</div>
                 <div class="chips">
-                  <span class="chip">{{ (toolCount(a) === 1 ? 'addons.toolsOne' : 'addons.toolsMany') | translate:{ n: toolCount(a) } }}</span>
+                  <span class="chip">{{ (toolCount(a.tools) === 1 ? 'addons.toolsOne' : 'addons.toolsMany') | translate:{ n: toolCount(a.tools) } }}</span>
                   @if (a.license) { <span class="chip">{{ a.license }}</span> }
                 </div>
               </td>
@@ -69,6 +144,20 @@
       <p class="notice bad">{{ p.error }}</p>
     } @else if (p.data; as d) {
       <p class="pv-desc">{{ d.manifest.description }}</p>
+      @if (d.origin; as o) {
+        <!-- Where it comes from, and that nobody at HydraOps looked at it -->
+        <div class="gh-origin">
+          <div>{{ 'herramientas.skills.github.origin' | translate:{ repo: o.repo, ref: o.ref, commit: o.commit.slice(0, 7), path: o.path || '/' } }}</div>
+          <div class="chips">
+            @if (d.license) { <span class="chip ok">{{ 'herramientas.skills.github.license' | translate:{ license: d.license } }}</span> }
+            @else { <span class="chip warn" [title]="'herramientas.skills.github.noLicenseHint' | translate">{{ 'herramientas.skills.github.noLicense' | translate }}</span> }
+          </div>
+        </div>
+        <div class="scan bad unverified">
+          <strong>{{ 'addons.github.unverified' | translate }}</strong>
+          {{ 'addons.github.unverifiedHint' | translate }}
+        </div>
+      }
       <div class="scan warn">{{ 'addons.catalog.codeWarning' | translate }}</div>
 
       @if (d.changes; as c) {
@@ -111,7 +200,13 @@
         </div>
       }
       @if (d.taken.length) { <div class="scan bad">{{ 'addons.catalog.toolTaken' | translate:{ tools: d.taken.join(', ') } }}</div> }
-      @if (d.state === 'taken') { <div class="scan bad">{{ 'addons.catalog.takenHint' | translate:{ name: p.name } }}</div> }
+      @if (d.state === 'taken') { <div class="scan bad">{{ (d.origin ? 'addons.github.takenHint' : 'addons.catalog.takenHint') | translate:{ name: p.name } }}</div> }
+      @if (d.skipped?.length) {
+        <p class="tool-hint">
+          {{ 'addons.github.skipped' | translate }}
+          @for (f of d.skipped; track f.path) { <code>{{ f.path }}</code>{{ $last ? '' : ', ' }} }
+        </p>
+      }
       @if (computedImports().length) {
         <div class="scan warn">
           <strong>{{ 'addons.catalog.importsComputed' | translate }}</strong>
