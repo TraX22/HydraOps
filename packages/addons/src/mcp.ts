@@ -331,6 +331,10 @@ export function startFailureMessage(error: string, stderr: string): string {
 // A server that did not connect, or connected with nothing to offer, is retried by the next
 // task or heartbeat, not more often than this.
 const RETRY_COOLDOWN_MS = 60_000;
+// Left alone (nobody asking for it), a server that keeps ending the same way is tried less
+// and less often, up to this long between tries. A server whose program is simply not open
+// (Unity's editor closed) used to be started again every minute for as long as the app ran.
+const RETRY_BACKOFF_MAX_MS = 10 * 60_000;
 // A server that reports a lost connection is restarted, not more often than this.
 const RESTART_COOLDOWN_MS = 30_000;
 // What a server says when the thing it drives is gone (checked on the start of a result).
@@ -407,7 +411,7 @@ export function filterMcpConfigForTools(configStr: string, toolLines: string[]):
 // --- Main MCP Client Manager ---
 export class McpClientManager {
   // Cooldowns are parameters so the tests need not wait a minute.
-  constructor(private readonly opts: { retryCooldownMs?: number; restartCooldownMs?: number } = {}) {}
+  constructor(private readonly opts: { retryCooldownMs?: number; restartCooldownMs?: number; retryBackoffMaxMs?: number } = {}) {}
 
   private clients = new Map<string, Client>();
   private transports = new Map<string, any>();
@@ -464,6 +468,10 @@ export class McpClientManager {
   // When each server was last retried / restarted, to keep a broken one from costing
   // every task a connection timeout.
   private lastRetryAt = new Map<string, number>();
+  // How many tries in a row left a server as it was (not connected, or with no tools). It
+  // stretches the wait between background tries, and is forgotten the moment the server
+  // offers tools, its entry changes or the user asks for it.
+  private retryStreak = new Map<string, number>();
   // The newest reconnect request (Tools → Connections → Reconnect) this manager has acted
   // on. Starts at "now": a request stored before this worker started is not for it.
   private reconnectRequestAt = Date.now();
@@ -473,8 +481,9 @@ export class McpClientManager {
    * `waitMs` has passed (the round goes on in the background). A different config
    * touches only the servers that were added, removed or changed — the rest keep their
    * connection; the same config retries the servers that failed, timed out or connected
-   * with no tools, at most once a minute each. Called at worker start and on its heartbeat
-   * (waitMs 0) and before every task.
+   * with no tools. Called at worker start and on its heartbeat (waitMs 0) and before every
+   * task. A task is someone who wants the server now: it retries after a minute at most. The
+   * heartbeat is nobody in particular: it retries less and less often (see retryFailed).
    */
   async ensure(configStr: string, waitMs = 15_000): Promise<void> {
     const settle = (ms: number) => (this.round && ms > 0 ? Promise.race([this.round, new Promise<void>((r) => setTimeout(r, ms))]) : Promise.resolve());
@@ -498,7 +507,7 @@ export class McpClientManager {
         this.startRound(this.connectServers({ mcpServers: changed }));
       }
     } else if (!this.round) {
-      this.startRound(this.retryFailed());
+      this.startRound(this.retryFailed(waitMs > 0));
     }
     await settle(waitMs);
   }
@@ -515,6 +524,7 @@ export class McpClientManager {
     this.serverStatuses.delete(serverName);
     this.serverConfigs.delete(serverName);
     this.lastRetryAt.delete(serverName);
+    this.retryStreak.delete(serverName);
   }
 
   private startRound(work: Promise<unknown>): void {
@@ -526,16 +536,24 @@ export class McpClientManager {
   /**
    * Reconnects the servers left in `failed` / `timeout`, and the ones that connected but
    * registered no tool (a server that talks to a program which was not open: Unity's CLI
-   * answers without tools until the editor is), each at most once per RETRY_COOLDOWN_MS,
-   * counted from the last attempt or the connection itself.
+   * answers without tools until the editor is).
+   *
+   * `wanted`: a task is about to run and may need them. Each is then tried if a minute
+   * (RETRY_COOLDOWN_MS) has passed since its last try or its connection. Without it (the
+   * heartbeat), the wait doubles with every try that leaves the server as it was: a minute,
+   * two, four, eight, then every RETRY_BACKOFF_MAX_MS. So the program a user opens later is
+   * found by their next task at once, and one that is never opened is not started over and
+   * over for nothing.
    */
-  async retryFailed(): Promise<number> {
+  async retryFailed(wanted = false): Promise<number> {
     const now = Date.now();
     const cooldown = this.opts.retryCooldownMs ?? RETRY_COOLDOWN_MS;
+    const longest = Math.max(cooldown, this.opts.retryBackoffMaxMs ?? RETRY_BACKOFF_MAX_MS);
+    const waitFor = (name: string) => (wanted ? cooldown : Math.min(cooldown * 2 ** Math.min(this.retryStreak.get(name) ?? 0, 20), longest));
     const since = (st: McpServerStatus) => Math.max(this.lastRetryAt.get(st.name) ?? 0, st.connectedAt ? Date.parse(st.connectedAt) : 0);
     const due = [...this.serverStatuses.values()].filter((st) =>
       (st.state === 'failed' || st.state === 'timeout' || (st.state === 'connected' && st.toolCount === 0))
-      && this.serverConfigs.has(st.name) && now - since(st) >= cooldown);
+      && this.serverConfigs.has(st.name) && now - since(st) >= waitFor(st.name));
     if (!due.length) return 0;
     for (const st of due) this.lastRetryAt.set(st.name, now);
     const empty = due.filter((d) => d.state === 'connected').map((d) => d.name);
@@ -543,6 +561,13 @@ export class McpClientManager {
     if (down.length) console.log(`[MCP] Retrying ${down.length} server(s) that did not connect: ${down.join(', ')}`);
     if (empty.length) console.log(`[MCP] Retrying ${empty.length} server(s) that connected without tools: ${empty.join(', ')}`);
     await Promise.allSettled(due.map((st) => this.reconnectServer(st.name, this.serverConfigs.get(st.name))));
+    for (const { name } of due) {
+      const after = this.serverStatuses.get(name);
+      // The wait counts from the end of the try: one that took minutes to time out is not due again the moment it ends.
+      if (after?.state !== 'connected') this.lastRetryAt.set(name, Date.now());
+      if (after?.state === 'connected' && after.toolCount > 0) this.retryStreak.delete(name);
+      else this.retryStreak.set(name, (this.retryStreak.get(name) ?? 0) + 1);
+    }
     return due.length;
   }
 
@@ -556,6 +581,8 @@ export class McpClientManager {
     const name = [...this.serverConfigs.keys()].find((k) => norm(k) === norm(serverName));
     if (!name) return false;
     this.lastRetryAt.set(name, Date.now());
+    // The user is looking at it: whatever happens, the background tries start over from a minute.
+    this.retryStreak.delete(name);
     console.log(`[MCP] Reconnecting ${name} (asked by the user)...`);
     await this.reconnectServer(name, this.serverConfigs.get(name));
     return true;
@@ -902,6 +929,7 @@ export class McpClientManager {
     this.serverStatuses.clear();
     this.serverConfigs.clear();
     this.lastRetryAt.clear();
+    this.retryStreak.clear();
     this.appliedConfigs.clear();
     this.serverTools.clear();
     this.currentConfigStr = null;
