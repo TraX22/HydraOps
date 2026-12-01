@@ -61,7 +61,7 @@
                 @if (removeError()) { <span class="addon-error">{{ removeError() | translate }}</span> }
                 <div class="pkg-actions">
                   <button class="btn-secondary" [disabled]="removeBusy()" (click)="cancelRemove()">{{ 'common.cancel' | translate }}</button>
-                  <button class="btn-danger" [disabled]="removeBusy()" (click)="confirmRemove(p)">{{ 'addons.remove' | translate }}</button>
+                  <button class="btn-danger" [disabled]="removeBusy()" (click)="confirmRemove(p, catalog)">{{ 'addons.remove' | translate }}</button>
                 </div>
               </div>
             } @else {

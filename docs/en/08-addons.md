@@ -78,6 +78,17 @@ Below your add-ons, the Add-ons view lists the ones published in the HydraOps ca
 
 When the catalog has a newer version, the add-on's card says so. The preview of an update shows what changes: each tool marked new, changed or the same, and the files that change. If the tools are the same and do the same, the add-on keeps its switch as you left it. If the update brings a new tool, or a tool that does something else than before, the add-on is switched off after updating and you switch it on again once you have read it. Files of the add-on you edited yourself are replaced by an update, and you are asked first.
 
+### Add-ons from GitHub
+
+The same view has a box, **From GitHub**: paste the address of a public repository that has an add-on (its root, or any folder with an `addon.json`) and HydraOps lists the add-ons it finds. Each opens the same preview as one from the catalog, and is installed the same way: switched off, loaded at the next start.
+
+- **Nobody at HydraOps reviewed it.** The catalog is reviewed before anything enters it. A repository is whatever its owner published. The preview says so, and the installed add-on keeps the mark "Not verified by HydraOps" on its card, next to the repository it came from.
+- **It is installed at one commit.** What you read is the repository at the commit the preview shows, and that commit is what is written. A branch that moves on afterwards changes nothing on your computer.
+- **Updates are yours to ask for.** **Check for update** on the card asks GitHub whether the add-on's own files changed since. If they did, the update's preview opens, with what changes, at the new commit. A commit somewhere else in the repository is not an update.
+- **One name, one origin.** An add-on is installed under the `name` its `addon.json` gives. If `my_addons/` already has one of that name from somewhere else (the catalog, another repository, or copied in by you), it is not replaced: remove it first.
+
+Files of the folder that an add-on cannot bring (pictures, binaries, anything too large) are left out and named in the preview. GitHub allows a limited number of requests an hour from one network without an account; when that runs out, the view says so and it works again later.
+
 Careful: an add-on is code and runs unrestricted, whether you wrote it or installed it. The preview is there so you can read it; install only what you trust.
 
 Tell HydraOps what your tool does by adding a `risk` field to the exported object: `{ readsExternal: true }` if it returns text written by third parties (a page, a feed, an inbox), `{ sensitive: true }` if it acts or sends something out, or both. A tool that declares nothing is treated as both — the safe assumption. See [Security](./13-security.md).

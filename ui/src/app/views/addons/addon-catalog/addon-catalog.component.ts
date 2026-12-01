@@ -90,6 +90,12 @@ export class AddonCatalogComponent implements OnInit {
     });
   }
 
+  /** An add-on was removed in the view: what each row offers (install, installed, taken) is read again. */
+  refreshAfterChange(): void {
+    this.load();
+    if (this.repo()) this.lookGitHub(true);
+  }
+
   // ── GitHub ──
   repoUrl(r: GitHubAddonRepo): string { return `https://github.com/${r.owner}/${r.repo}`; }
   starsText(n: number): string { return n.toLocaleString(this.translate.currentLang() || undefined); }

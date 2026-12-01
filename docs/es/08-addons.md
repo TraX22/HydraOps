@@ -78,6 +78,17 @@ Debajo de tus add-ons, la vista Add-ons lista los publicados en el catálogo de 
 
 Cuando el catálogo tiene una versión más nueva, la tarjeta del add-on lo dice. La vista previa de una actualización muestra qué cambia: cada herramienta marcada como nueva, cambiada o igual, y los archivos que cambian. Si las herramientas son las mismas y hacen lo mismo, el add-on conserva su interruptor como lo dejaste. Si la actualización trae una herramienta nueva, o una que hace otra cosa que antes, el add-on queda apagado después de actualizar y lo prendes de nuevo cuando lo hayas leído. Los archivos del add-on que editaste tú se reemplazan al actualizar, y antes se te pregunta.
 
+### Add-ons desde GitHub
+
+La misma vista tiene una caja, **Desde GitHub**: pega la dirección de un repositorio público que tenga un add-on (su raíz, o cualquier carpeta con un `addon.json`) y HydraOps lista los add-ons que encuentra. Cada uno abre la misma vista previa que uno del catálogo, y se instala igual: apagado, y cargado en el próximo arranque.
+
+- **Nadie en HydraOps lo revisó.** El catálogo se revisa antes de que entre algo. Un repositorio es lo que publicó su dueño. La vista previa lo dice, y el add-on instalado conserva la marca "No verificado por HydraOps" en su tarjeta, junto al repositorio del que vino.
+- **Se instala en un commit.** Lo que lees es el repositorio en el commit que muestra la vista previa, y ese commit es el que se escribe. Una rama que avanza después no cambia nada en tu computadora.
+- **Las actualizaciones las pides tú.** **Buscar actualización**, en la tarjeta, le pregunta a GitHub si los archivos del add-on cambiaron desde entonces. Si cambiaron, se abre la vista previa de la actualización, con lo que cambia, en el commit nuevo. Un commit en otra parte del repositorio no es una actualización.
+- **Un nombre, un origen.** Un add-on se instala con el `name` que da su `addon.json`. Si en `my_addons/` ya hay uno con ese nombre de otro origen (el catálogo, otro repositorio, o copiado por ti), no se reemplaza: quítalo primero.
+
+Los archivos de la carpeta que un add-on no puede traer (imágenes, binarios, cualquier cosa demasiado grande) quedan afuera y la vista previa los nombra. GitHub permite una cantidad limitada de pedidos por hora desde una misma red sin cuenta; cuando se agota, la vista lo dice y vuelve a funcionar más tarde.
+
 Ojo: un add-on es código y se ejecuta sin restricción, lo hayas escrito tú o lo hayas instalado. La vista previa está para que lo leas; instala solo lo que te da confianza.
 
 Decile a HydraOps qué hace tu herramienta agregando un campo `risk` al objeto exportado: `{ readsExternal: true }` si devuelve texto escrito por terceros (una página, un feed, una bandeja de entrada), `{ sensitive: true }` si actúa o manda algo hacia afuera, o ambos. Una herramienta que no declara nada se trata como las dos cosas — la suposición segura. Ver [Seguridad](./13-security.md).

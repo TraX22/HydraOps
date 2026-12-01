@@ -126,11 +126,11 @@ export class AddonsComponent implements OnInit {
   askRemove(p: AddonPackage): void { this.removeError.set(''); this.removing.set(p.folder); }
   cancelRemove(): void { if (!this.removeBusy()) this.removing.set(null); }
 
-  confirmRemove(p: AddonPackage): void {
+  confirmRemove(p: AddonPackage, catalog?: AddonCatalogComponent): void {
     if (this.removeBusy()) return;
     this.removeBusy.set(true);
     this.api.removeAddon(p.folder).subscribe({
-      next: () => { this.removeBusy.set(false); this.removing.set(null); this.loadAddons(); },
+      next: () => { this.removeBusy.set(false); this.removing.set(null); this.loadAddons(); catalog?.refreshAfterChange(); },
       error: () => { this.removeBusy.set(false); this.removeError.set('addons.removeFailed'); },
     });
   }
