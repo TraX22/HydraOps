@@ -54,8 +54,8 @@ export function addonFilesProblem(files: { path: string; size: number }[]): stri
     total += f.size;
   }
   if (total > ADDON_LIMITS.maxTotalBytes) return 'it is too large';
+  // Whether it needs code (it names tools) is for whoever has read its addon.json: see addonContentsProblem.
   if (!seen.has(ADDON_MANIFEST_FILE)) return `it has no ${ADDON_MANIFEST_FILE}`;
-  if (!seen.has('index.ts') && !seen.has('index.js')) return 'it has no index.ts nor index.js';
   return null;
 }
 
@@ -146,11 +146,17 @@ export interface AddonChanges {
   tools: AddonToolChange[];
   /** Empty when neither version has a service. */
   services: AddonServiceChange[];
+  /** The connection it brings, before and after; absent when neither version has one. `changed`: it is started another way, is somewhere else, takes other keys or its tools are classed differently. */
+  connection?: { title: string; change: 'new' | 'changed' | 'same' | 'removed' };
+  /** The skills it brings; empty when neither version has any. A skill whose text changed is `same`: the files say what changed. */
+  skills: { name: string; change: 'new' | 'same' | 'removed' }[];
   files: { path: string; change: 'new' | 'changed' | 'removed' }[];
   /**
    * The update brings a tool that was not there, or one that does something else than before,
    * or it calls a service it did not call, or the same one at another address or with other
-   * headers. The user switched the add-on on for what it did then: such an update leaves it off.
+   * headers, or it brings a connection it did not bring (or the same one changed), or a skill
+   * that was not there. The user switched the add-on on for what it did then: such an update
+   * leaves it off.
    */
   widens: boolean;
 }
@@ -178,6 +184,17 @@ export function addonChanges(
     else services.push({ name, url: s.url, change: 'same' });
   }
   for (const [name, s] of Object.entries(oldServices)) if (!(name in newServices)) services.push({ name, was: s.url, change: 'removed' });
+  const oldConn = before.manifest?.connection;
+  const newConn = after.manifest.connection;
+  const connection: AddonChanges['connection'] = newConn
+    ? { title: newConn.title, change: !oldConn ? 'new' : JSON.stringify(oldConn) !== JSON.stringify(newConn) ? 'changed' : 'same' }
+    : oldConn ? { title: oldConn.title, change: 'removed' } : undefined;
+  const oldSkills = before.manifest?.skills ?? [];
+  const newSkills = after.manifest.skills ?? [];
+  const skills: AddonChanges['skills'] = [
+    ...newSkills.map((name) => ({ name, change: oldSkills.includes(name) ? 'same' as const : 'new' as const })),
+    ...oldSkills.filter((name) => !newSkills.includes(name)).map((name) => ({ name, change: 'removed' as const })),
+  ];
   const files: AddonChanges['files'] = [];
   for (const [p, sha] of Object.entries(after.files)) {
     if (!(p in before.files)) files.push({ path: p, change: 'new' });
@@ -186,9 +203,10 @@ export function addonChanges(
   for (const p of Object.keys(before.files)) if (!(p in after.files)) files.push({ path: p, change: 'removed' });
   files.sort((a, b) => a.path.localeCompare(b.path));
   return {
-    from: before.version, to: after.manifest.version, tools, services, files,
+    from: before.version, to: after.manifest.version, tools, services, ...(connection ? { connection } : {}), skills, files,
     // Without the old addon.json there is nothing to compare what the tools did with.
-    widens: !before.manifest || tools.some((t) => t.change === 'new' || t.change === 'changed') || services.some((s) => s.change === 'new' || s.change === 'changed'),
+    widens: !before.manifest || tools.some((t) => t.change === 'new' || t.change === 'changed') || services.some((s) => s.change === 'new' || s.change === 'changed')
+      || connection?.change === 'new' || connection?.change === 'changed' || skills.some((s) => s.change === 'new'),
   };
 }
 

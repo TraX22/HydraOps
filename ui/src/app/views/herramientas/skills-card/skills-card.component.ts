@@ -134,6 +134,7 @@ export class SkillsCardComponent implements OnInit {
   sourceLabel(s: InstalledSkill): string {
     if (s.source === 'agent') return this.translate.instant('herramientas.skills.byAgent', { agent: this.agentName(s.agentId) });
     if (s.source === 'builtin') return this.translate.instant('herramientas.skills.builtin');
+    if (s.source === 'addon') return this.translate.instant('addons.fromAddon', { name: s.addon ?? '' });
     if (s.source === 'github') return this.translate.instant('herramientas.skills.fromGitHub', { repo: s.origin?.repo ?? 'GitHub' });
     return this.translate.instant(s.source === 'catalog' ? 'herramientas.skills.fromCatalog' : 'herramientas.skills.manual');
   }

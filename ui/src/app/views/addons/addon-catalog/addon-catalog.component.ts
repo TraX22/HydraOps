@@ -80,6 +80,8 @@ export class AddonCatalogComponent implements OnInit {
     for (const c of changes) if (c.change === 'removed') rows.push({ name: c.name, url: '', userUrl: false, keys: [], change: c.change, was: c.was });
     return rows;
   });
+  /** How many tools of the connection it brings the add-on classifies. */
+  connectionTools = computed(() => Object.keys(this.preview()?.data?.manifest.connection?.toolRisk ?? {}).length);
   /** TypeScript the installed app cannot run: it would load from source and fail there. */
   badSyntax = computed(() => (this.preview()?.data?.findings ?? []).filter(f => f.kind === 'syntax'));
   computedImports = computed(() => (this.preview()?.data?.findings ?? []).filter(f => f.kind === 'dynamic'));

@@ -344,6 +344,14 @@ export interface AddonPackage {
   agents: string[];
   /** The services its code calls with a key. Absent when it has none. */
   services?: AddonServiceStatus[];
+  /** On as a whole: its tools, its connection and its skills. */
+  on?: boolean;
+  /** The connection (an MCP server) it brings, by the name it has among the connections. */
+  connection?: { title: string; toolsMd: string };
+  /** The skills it brings. */
+  skills?: string[];
+  /** What of it could not be put in its place: a name something else has, or a skill that cannot be used. */
+  bundleProblems?: { kind: 'connection_taken' | 'skill_taken' | 'skill_invalid'; name: string; detail?: string }[];
   /** Installed by HydraOps (from the catalog), and the version written on disk. Absent for one copied in by hand. */
   install?: { source: 'catalog' | 'github'; version: string; origin?: GitHubAddonOrigin; url?: string };
   /** Installed or updated since HydraOps started: what is on disk loads at the next start. */
@@ -387,7 +395,12 @@ export interface AddonToolChange { name: string; class?: McpToolClass; was?: Mcp
 
 /** What a catalog add-on would write, read before installing or updating it. */
 export interface AddonPreview {
-  manifest: { name: string; title: string; version: string; description: string; author: string; license: string; homepage?: string; tools: Record<string, McpToolClass>; services?: Record<string, AddonServiceDecl> };
+  manifest: { name: string; title: string; version: string; description: string; author: string; license: string; homepage?: string; tools: Record<string, McpToolClass>; services?: Record<string, AddonServiceDecl>; connection?: { title: string; toolRisk: Record<string, McpToolClass>; secrets?: { name: string; label?: string }[]; requires: { launcher: string; notes: string[] } }; skills?: string[] };
+  /** What it brings besides its tools: how its connection starts and whether that name is free here, and each skill with what reading its text finds. */
+  bundle?: {
+    connection?: { title: string; commandLine: string; launcher: string; launcherFound: boolean; taken: boolean };
+    skills: { name: string; files: number; findings: { kind: string; file: string; detail?: string }[]; taken: boolean }[];
+  };
   files: { path: string; content: string }[];
   findings: AddonImportFinding[];
   /** Names exactly these files: the install gives it back, so what is written is what was shown. */
@@ -403,7 +416,7 @@ export interface AddonPreview {
   license?: string | null;
   skipped?: { path: string; reason: 'not-allowed' | 'too-large' }[];
   url?: string;
-  changes?: { from: string; to: string; tools: AddonToolChange[]; services?: AddonServiceChange[]; files: { path: string; change: 'new' | 'changed' | 'removed' }[]; widens: boolean };
+  changes?: { from: string; to: string; tools: AddonToolChange[]; services?: AddonServiceChange[]; connection?: { title: string; change: 'new' | 'changed' | 'same' | 'removed' }; skills?: { name: string; change: 'new' | 'same' | 'removed' }[]; files: { path: string; change: 'new' | 'changed' | 'removed' }[]; widens: boolean };
 }
 
 /** A folder of my_addons that did not load, or a tool of it that did not, and why. */
@@ -669,7 +682,9 @@ export interface InstalledSkill {
   author: string;
   version: string;
   tools: string[];
-  source: 'catalog' | 'github' | 'agent' | 'manual' | 'builtin';
+  source: 'catalog' | 'github' | 'agent' | 'manual' | 'builtin' | 'addon';
+  /** addon: the add-on of the user that brought it; it comes and goes with that add-on. */
+  addon?: string;
   /** github: where it came from, so it can be updated. */
   origin?: { repo: string; ref: string; commit: string; path: string };
   /** github: the folder in the repository moved on since the install (asked when the view opens). */
@@ -774,6 +789,8 @@ export interface ConnectionServer {
   error?: string;
   /** Set when the entry came from the catalog; null for a server configured by hand. */
   preset: { name: string; version: string; modified: boolean } | null;
+  /** Set when an add-on of the user brought it: it is updated and removed with that add-on. */
+  addon?: string;
   classified: boolean;
   launcher: string;
   agents: string[];
@@ -839,6 +856,8 @@ export interface McpServerStatus {
   error?: string;
   /** The keys this connection takes: saved in the key store, never in its entry. */
   secrets?: ConnectionSecret[];
+  /** Set when an add-on of the user brought it. */
+  addon?: string;
   /** The connection is a program started on this computer: its key is handed to that program when it starts. */
   localProgram?: boolean;
   /** The connection names a key and its address would carry it in the clear (plain http on the internet): no key is kept for it. */
@@ -1387,6 +1406,11 @@ export class ApiService {
   }
 
   /** Saves one key of a connection in the key store (an empty value removes it). */
+  /** Switches one of the user's add-ons on or off as a whole: its tools, its connection and its skills. */
+  switchAddon(folder: string, on: boolean): Observable<{ success: boolean; on: boolean }> {
+    return this.http.post<{ success: boolean; on: boolean }>(`${this.base}/system/addons/${encodeURIComponent(folder)}/switch`, { on });
+  }
+
   /** Saves (or, with an empty value, removes) the key of a service an add-on's code calls. */
   setAddonServiceSecret(folder: string, service: string, name: string, value: string, url?: string): Observable<{ success: boolean; services: AddonServiceStatus[] }> {
     // `url` is the address the card showed: the key is refused if the service is no longer there.

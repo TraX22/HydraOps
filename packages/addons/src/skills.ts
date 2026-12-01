@@ -67,8 +67,11 @@ export interface InstalledSkill extends SkillMeta {
   /** catalog = downloaded from the skills repository; github = fetched from a GitHub
    *  repository the user named (see skills-github.ts); agent = written by an agent and
    *  approved; manual = copied into the folder by hand; builtin = ships with the app
-   *  (read-only, cannot be deleted or shadowed). */
-  source: 'catalog' | 'github' | 'agent' | 'manual' | 'builtin';
+   *  (read-only, cannot be deleted or shadowed); addon = brought by an add-on of the user
+   *  (see addon-bundle.ts): it comes and goes with that add-on. */
+  source: 'catalog' | 'github' | 'agent' | 'manual' | 'builtin' | 'addon';
+  /** addon: the folder of my_addons it came from. */
+  addon?: string;
   /** github: where it came from, so it can be checked and updated. */
   origin?: { repo: string; ref: string; commit: string; path: string };
   agentId?: string;
@@ -220,7 +223,8 @@ async function readInstalled(name: string, root: string, builtin = false): Promi
   if (!builtin) {
     try { sidecar = JSON.parse(await readFile(path.join(dir, SKILL_SIDECAR), 'utf-8')); } catch { /* manual copy */ }
   }
-  const source: InstalledSkill['source'] = builtin ? 'builtin' : sidecar.source === 'catalog' || sidecar.source === 'agent' || sidecar.source === 'github' ? sidecar.source : 'manual';
+  const fromAddon = sidecar.source === 'addon' && typeof sidecar.addon === 'string' && sidecar.addon;
+  const source: InstalledSkill['source'] = builtin ? 'builtin' : fromAddon ? 'addon' : sidecar.source === 'catalog' || sidecar.source === 'agent' || sidecar.source === 'github' ? sidecar.source : 'manual';
   const o = sidecar.origin;
   const origin = source === 'github' && o && typeof o === 'object' && typeof o.repo === 'string' && typeof o.ref === 'string' && typeof o.commit === 'string' && typeof o.path === 'string'
     ? { repo: String(o.repo), ref: String(o.ref), commit: String(o.commit), path: String(o.path) }
@@ -228,6 +232,7 @@ async function readInstalled(name: string, root: string, builtin = false): Promi
   const base = {
     source,
     ...(origin ? { origin } : {}),
+    ...(fromAddon ? { addon: fromAddon } : {}),
     ...(typeof sidecar.agentId === 'string' ? { agentId: sidecar.agentId } : {}),
     ...(typeof sidecar.installedAt === 'string' ? { installedAt: sidecar.installedAt } : {}),
     files,

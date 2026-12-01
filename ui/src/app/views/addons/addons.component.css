@@ -125,3 +125,4 @@
 .pkg-service .addon-keyrow { margin-top: 4px; }
 .pkg-key-state { font-size: 11px; font-weight: 600; color: var(--text-secondary); min-width: 84px; }
 .pkg-key-state.set { color: var(--success, #2e9e5b); }
+.pkg-brings-kind { font-size: 11px; font-weight: 600; color: var(--text-secondary); min-width: 70px; }

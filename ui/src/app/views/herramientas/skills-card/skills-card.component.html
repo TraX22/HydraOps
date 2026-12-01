@@ -191,7 +191,7 @@
                 <div class="desc" [title]="k.description">{{ k.description }}</div>
                 <div class="chips">
                   <span class="chip" [class.agent]="k.source === 'agent'" [class.ok]="k.source === 'builtin'"
-                        [title]="k.source === 'builtin' ? ('herramientas.skills.builtinHint' | translate) : k.source === 'github' ? originTitle(k) : ''">{{ sourceLabel(k) }}</span>
+                        [title]="k.source === 'builtin' ? ('herramientas.skills.builtinHint' | translate) : k.source === 'addon' ? ('addons.fromAddonHint' | translate) : k.source === 'github' ? originTitle(k) : ''">{{ sourceLabel(k) }}</span>
                   @if (newerVersion(k); as v) { <span class="chip ok">{{ 'herramientas.skills.newVersion' | translate:{ v } }}</span> }
                   @if (k.updateAvailable) { <span class="chip ok">{{ 'herramientas.skills.github.updateAvailable' | translate }}</span> }
                   @if (k.hasScripts) { <span class="chip warn">{{ 'herramientas.skills.hasScripts' | translate }}</span> }
@@ -212,7 +212,7 @@
                     {{ (busy() === k.name ? 'herramientas.skills.checking' : k.updateAvailable ? 'herramientas.skills.update' : 'herramientas.skills.github.upToDate') | translate }}
                   </button>
                 }
-                @if (k.source !== 'builtin') {
+                @if (k.source !== 'builtin' && k.source !== 'addon') {
                   <button class="ibtn danger" [disabled]="!!busy()" (click)="remove(k)"><app-icon name="trash" /> {{ 'herramientas.skills.delete' | translate }}</button>
                 }
                 @if (rowNote(); as n) {

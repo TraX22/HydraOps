@@ -87,18 +87,19 @@ export class AddonsComponent implements OnInit {
 
   // ── The user's add-ons ──
   /** An add-on is on when every one of its tools is. */
-  packageOn(p: AddonPackage): boolean { return p.tools.length > 0 && p.tools.every(t => t.enabled); }
+  packageOn(p: AddonPackage): boolean { return p.on ?? (p.tools.length > 0 && p.tools.every(t => t.enabled)); }
 
   /** The add-on's switch: all its tools on, or all off. */
   togglePackage(p: AddonPackage): void {
     const enabled = !this.packageOn(p);
     const names = new Set(p.tools.map(t => t.name));
-    this.packages.update(list => list.map(x => (x.folder === p.folder ? { ...x, tools: x.tools.map(t => ({ ...t, enabled })) } : x)));
-    const updated = this.nativeAddons().map(a => (names.has(a.name) ? { ...a, enabled } : a));
-    this.nativeAddons.set(updated);
-    const state: Record<string, boolean> = {};
-    for (const a of updated) state[a.name] = a.enabled;
-    this.api.saveNativeAddons(state).subscribe();
+    this.packages.update(list => list.map(x => (x.folder === p.folder ? { ...x, on: enabled, tools: x.tools.map(t => ({ ...t, enabled })) } : x)));
+    this.nativeAddons.update(list => list.map(a => (names.has(a.name) ? { ...a, enabled } : a)));
+    // One switch for all it brings: the API also switches its connection and puts or takes away its skills.
+    this.api.switchAddon(p.folder, enabled).subscribe({
+      next: () => { if (p.connection || p.skills?.length) { this.loadAddons(); this.refreshStatus(); } },
+      error: () => this.loadAddons(),
+    });
   }
 
   /** my_addons is being read again, and what that gave. */
