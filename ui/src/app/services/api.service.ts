@@ -743,7 +743,7 @@ export type McpToolClass = 'neutral' | 'read' | 'acts' | 'both' | 'approve';
 export interface ConnectionServer {
   name: string;
   switch: 'on' | 'off';
-  state: 'connecting' | 'connected' | 'failed' | 'timeout' | 'disconnected' | 'off' | 'unknown';
+  state: 'connecting' | 'connected' | 'failed' | 'timeout' | 'disconnected' | 'off' | 'unknown' | 'unused';
   toolCount: number;
   /** Tools the server publishes that its config does not classify (they are treated as read + act). */
   unclassified: number;
@@ -809,7 +809,7 @@ export interface ToolUsageReport {
 export interface McpServerStatus {
   name: string;
   switch: 'on' | 'off';
-  state: 'connecting' | 'connected' | 'failed' | 'timeout' | 'disconnected' | 'off' | 'unknown';
+  state: 'connecting' | 'connected' | 'failed' | 'timeout' | 'disconnected' | 'off' | 'unknown' | 'unused';
   toolCount: number;
   transport: string;
   error?: string;

@@ -1574,7 +1574,8 @@
       "timeout": "Tiempo agotado",
       "disconnected": "Desconectado",
       "off": "Apagado",
-      "unknown": "Sin reporte de los workers"
+      "unknown": "Sin reporte de los workers",
+      "unused": "Ningún agente la usa todavía"
     },
     "keyConfigured": "Key guardada",
     "keyMissing": "Falta la key",

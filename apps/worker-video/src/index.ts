@@ -120,7 +120,8 @@ async function sendHeartbeat() {
     // Sync MCP status (same contract as worker-coder; only when we have something to report)
     try {
       const statuses = globalRegistry.getServerStatuses();
-      if (statuses && statuses.length > 0) {
+      // An empty report is written too: it replaces what this worker said when it had connections.
+      if (statuses) {
         await (db as any).insert(systemConfigs)
           .values({ key: `mcp_servers_status:${consumerName}`, value: JSON.stringify(statuses), updatedAt: new Date() })
           .onConflictDoUpdate({

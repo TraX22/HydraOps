@@ -1574,7 +1574,8 @@
       "timeout": "Timed out",
       "disconnected": "Disconnected",
       "off": "Off",
-      "unknown": "Not reported by workers"
+      "unknown": "Not reported by workers",
+      "unused": "No agent uses it yet"
     },
     "keyConfigured": "Key set",
     "keyMissing": "No key",

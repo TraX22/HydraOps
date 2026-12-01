@@ -6470,38 +6470,66 @@ async function writeMcpConfig(cfg: { mcpServers: Record<string, any> }): Promise
     .onConflictDoUpdate({ target: systemConfigs.key, set: { value, updatedAt: new Date() } }).run();
   await syncConnectionSecrets(cfg);
 }
-/** The best state any worker reports for each server (a worker only connects what its agents use). */
-async function mcpStatusByServer(): Promise<Map<string, any>> {
+/**
+ * How old a worker's report may be and still count. Workers write theirs on every heartbeat
+ * (20 s); one that has not for this long is stopped, or is a version that no longer reports,
+ * and what it said last must not go on deciding what the user sees. Without this limit a
+ * report from weeks ago kept a connection "connecting" for good, and a stale "connected"
+ * could cover a failure that the worker running the server reports now.
+ */
+const MCP_REPORT_MAX_AGE_MS = 2 * 60_000;
+const reportTime = (v: unknown): number => {
+  if (v instanceof Date) return v.getTime();
+  if (typeof v === "number") return v < 1e11 ? v * 1000 : v;
+  const t = Date.parse(String(v ?? ""));
+  return Number.isFinite(t) ? t : 0;
+};
+/** The best state any worker reports NOW for each server (a worker only connects what its agents use), and when the newest report was written. */
+async function mcpStatusByServer(): Promise<Map<string, any> & { lastUpdatedAt?: unknown }> {
   const rows = await (db as any).select().from(systemConfigs).where(like(systemConfigs.key, "mcp_servers_status:%"));
   const rank: Record<string, number> = { connected: 5, connecting: 4, timeout: 3, failed: 2, disconnected: 1 };
-  const best = new Map<string, any>();
+  const best: Map<string, any> & { lastUpdatedAt?: unknown } = new Map<string, any>();
+  const now = Date.now();
+  let newest = 0;
   for (const r of rows) {
+    const at = reportTime(r.updatedAt);
+    if (now - at > MCP_REPORT_MAX_AGE_MS) continue;
+    if (at > newest) { newest = at; best.lastUpdatedAt = r.updatedAt; }
     let list: any[] = [];
     try { list = JSON.parse(r.value); } catch { /* ignore a bad report */ }
     for (const st of Array.isArray(list) ? list : []) {
       const cur = best.get(st?.name);
-      if (st?.name && (rank[st.state] ?? 0) > (cur ? rank[cur.state] ?? 0 : 0)) best.set(st.name, st);
+      if (!st?.name) continue;
+      const a = rank[st.state] ?? 0, b = cur ? rank[cur.state] ?? 0 : 0;
+      // Between two workers that say the same, the one that sees more tools is the one to show.
+      if (a > b || (a === b && cur && (st.toolCount ?? 0) > (cur.toolCount ?? 0))) best.set(st.name, st);
     }
   }
   return best;
+}
+/** Which agents were given each server: the same rule the gate applies to tools.md. */
+async function agentsByServer(names: string[]): Promise<Map<string, string[]>> {
+  const dirs = await readdir(agentsDir, { withFileTypes: true }).catch(() => []);
+  const agentLines: { name: string; lines: string[] }[] = [];
+  for (const d of dirs) {
+    if (!d.isDirectory()) continue;
+    agentLines.push({ name: d.name.charAt(0).toUpperCase() + d.name.slice(1), lines: (await readAgentRequestedTools(d.name)).map(normServerName) });
+  }
+  return new Map(names.map((name) => {
+    const key = normServerName(name);
+    return [name, agentLines.filter((a) => a.lines.some((l) => l === key || l.startsWith(key + "_"))).map((a) => a.name)];
+  }));
 }
 
 api.get("/connections", connectionsLimiter, async (_req, res) => {
   try {
     const [config, status] = await Promise.all([readMcpConfig(), mcpStatusByServer()]);
     const keyStore = await loadKeyStore().catch(() => ({} as Record<string, string>));
-    // Which agents were given each server: the same rule the gate applies to tools.md.
-    const dirs = await readdir(agentsDir, { withFileTypes: true }).catch(() => []);
-    const agentLines: { name: string; lines: string[] }[] = [];
-    for (const d of dirs) {
-      if (!d.isDirectory()) continue;
-      agentLines.push({ name: d.name.charAt(0).toUpperCase() + d.name.slice(1), lines: (await readAgentRequestedTools(d.name)).map(normServerName) });
-    }
+    const agents = await agentsByServer(Object.keys(config.mcpServers));
     const servers = Object.entries<any>(config.mcpServers).map(([name, cfg]) => {
       const st = status.get(name);
       const enabled = cfg?.switch !== "off";
       const marker = presetMarkerOf(cfg);
-      const key = normServerName(name);
       return {
         name,
         switch: enabled ? "on" : "off",
@@ -6513,7 +6541,7 @@ api.get("/connections", connectionsLimiter, async (_req, res) => {
         classified: !!(cfg?.toolRisk && typeof cfg.toolRisk === "object" && Object.keys(cfg.toolRisk).length),
         launcher: typeof cfg?.command === "string" ? cfg.command : cfg?.url ? "url" : "",
         secrets: connectionSecretsStatus(name, cfg, keyStore),
-        agents: agentLines.filter((a) => a.lines.some((l) => l === key || l.startsWith(key + "_"))).map((a) => a.name),
+        agents: agents.get(name) ?? [],
       };
     });
     servers.sort((a, b) => Number(!!b.preset) - Number(!!a.preset) || a.name.localeCompare(b.name));
@@ -6904,23 +6932,12 @@ api.get("/system/tool-usage", async (req, res) => {
 // off or not yet connected. Best state across workers wins per server.
 api.get("/system/mcp/status", async (_req, res) => {
   try {
-    const [cfgRows, stRows] = await Promise.all([
-      (db as any).select().from(systemConfigs).where(eq(systemConfigs.key, "mcp_servers_config")).limit(1),
-      (db as any).select().from(systemConfigs).where(like(systemConfigs.key, "mcp_servers_status:%")),
-    ]);
+    const cfgRows = await (db as any).select().from(systemConfigs).where(eq(systemConfigs.key, "mcp_servers_config")).limit(1);
     const config = cfgRows[0] ? JSON.parse(cfgRows[0].value) : { mcpServers: {} };
-    const reports: any[][] = stRows.map((r: any) => { try { return JSON.parse(r.value); } catch { return []; } });
+    const status = await mcpStatusByServer();
+    const agents = await agentsByServer(Object.keys(config.mcpServers ?? {}));
     const keyStore = await loadKeyStore().catch(() => ({} as Record<string, string>));
-
-    const STATE_RANK: Record<string, number> = { connected: 5, connecting: 4, timeout: 3, failed: 2, disconnected: 1 };
-    const bestReport = (name: string) => {
-      let best: any = null;
-      for (const rep of reports) {
-        const st = rep.find((s: any) => s.name === name);
-        if (st && (STATE_RANK[st.state] ?? 0) > (best ? STATE_RANK[best.state] ?? 0 : 0)) best = st;
-      }
-      return best;
-    };
+    const bestReport = (name: string) => status.get(name);
 
     const servers = Object.entries<any>(config.mcpServers ?? {}).map(([name, cfg]) => {
       const st = bestReport(name);
@@ -6928,10 +6945,11 @@ api.get("/system/mcp/status", async (_req, res) => {
       return {
         name,
         switch: enabled ? "on" : "off",
-        state: !enabled ? "off" : (st?.state ?? "unknown"),
+        // No worker reports it: no agent was given it (nobody starts it), or the app has just started.
+        state: !enabled ? "off" : (st?.state ?? ((agents.get(name) ?? []).length ? "unknown" : "unused")),
         toolCount: st?.toolCount ?? 0,
         unclassified: enabled ? (st?.unclassified ?? 0) : 0,
-        transport: st?.transport ?? "unknown",
+        transport: st?.transport ?? (typeof cfg?.command === "string" ? "stdio" : cfg?.url ? "http" : "unknown"),
         error: st?.error,
         // The keys this connection takes (names and whether each is stored, never a value).
         secrets: connectionSecretsStatus(name, cfg, keyStore),
@@ -6942,7 +6960,7 @@ api.get("/system/mcp/status", async (_req, res) => {
       };
     });
 
-    const lastUpdated = stRows.map((r: any) => r.updatedAt).filter(Boolean).sort().pop() ?? null;
+    const lastUpdated = status.lastUpdatedAt ?? null;
     res.json({
       servers,
       lastUpdatedAt: lastUpdated,
