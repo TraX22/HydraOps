@@ -3525,8 +3525,10 @@ async function addonServiceOnDisk(folder: string, service: string): Promise<{ ma
   if (!isValidAddonName(folder) || !ADDON_SERVICE_NAME_RE.test(service)) return null;
   const raw = await readFile(path.join(myAddonsDir, folder, ADDON_MANIFEST_FILE), "utf-8").catch(() => null);
   const read = raw === null ? null : readAddonManifest(raw, folder);
-  const found = read && "manifest" in read ? read.manifest.services?.[service] : undefined;
-  return found && read && "manifest" in read ? { manifest: read.manifest, service: found } : null;
+  if (!read || !("manifest" in read)) return null;
+  const services = read.manifest.services ?? {};
+  // Its own entry: a name like "constructor" is not a service because every object has one.
+  return Object.prototype.hasOwnProperty.call(services, service) ? { manifest: read.manifest, service: services[service] } : null;
 }
 
 // Add-ons → an add-on's card → a service's key field. The key goes to the encrypted key
@@ -3549,6 +3551,9 @@ api.put("/system/addons/:folder/services/:service/secret", addonsLimiter, async 
     if (trimmed.includes(KEY_MASK_DOTS)) return res.status(400).json({ error: "invalid_value" });
     const userUrls: Record<string, unknown> = await readConfigJson(ADDON_SERVICE_URLS_KEY, {});
     const url = addonServiceUrl(found.service, userUrls[addonServiceId(folder, serviceName)]);
+    // The key is for the address the card showed. If the service is somewhere else by now (an
+    // update, another window), it is not saved: the card is read again and shows where it goes.
+    if (typeof req.body?.url === "string" && req.body.url !== url) return res.status(409).json({ error: "address_changed", url });
     await oneConfigChangeAtATime(async () => {
       const store = await loadKeyStore();
       const keyName = addonKeyName(folder, serviceName, url, name);

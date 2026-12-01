@@ -227,7 +227,9 @@ export function addonServiceTarget(baseUrl: string, rest: string): string | null
   for (const segment of rawPath.split("/")) {
     let plain: string;
     try { plain = decodeURIComponent(segment); } catch { return null; }
-    if (plain === ".." || plain === "." || plain.includes("/") || plain.includes("\\")) return null;
+    // Some servers drop what follows a ";" in a segment before reading it: "..;x" is ".." to them.
+    const name = plain.split(";")[0];
+    if (name === ".." || name === "." || plain.includes("/") || plain.includes("\\")) return null;
   }
   let base: URL;
   try { base = new URL(baseUrl); } catch { return null; }

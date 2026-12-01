@@ -1388,8 +1388,9 @@ export class ApiService {
 
   /** Saves one key of a connection in the key store (an empty value removes it). */
   /** Saves (or, with an empty value, removes) the key of a service an add-on's code calls. */
-  setAddonServiceSecret(folder: string, service: string, name: string, value: string): Observable<{ success: boolean; services: AddonServiceStatus[] }> {
-    return this.http.put<{ success: boolean; services: AddonServiceStatus[] }>(`${this.base}/system/addons/${encodeURIComponent(folder)}/services/${encodeURIComponent(service)}/secret`, { name, value });
+  setAddonServiceSecret(folder: string, service: string, name: string, value: string, url?: string): Observable<{ success: boolean; services: AddonServiceStatus[] }> {
+    // `url` is the address the card showed: the key is refused if the service is no longer there.
+    return this.http.put<{ success: boolean; services: AddonServiceStatus[] }>(`${this.base}/system/addons/${encodeURIComponent(folder)}/services/${encodeURIComponent(service)}/secret`, { name, value, ...(url ? { url } : {}) });
   }
 
   /** Sets the address of a service the user runs themselves; an empty one goes back to the add-on's own. */

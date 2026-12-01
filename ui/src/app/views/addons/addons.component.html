@@ -93,9 +93,9 @@
                       [placeholder]="sec.configured ? '••••••••••••' : (sec.label || sec.name)"
                       [value]="keyInput()[serviceField(p.folder, s.name, sec.name)] ?? ''"
                       (input)="updateKeyInput(serviceField(p.folder, s.name, sec.name), $any($event.target).value)"
-                      (keyup.enter)="saveServiceSecret(p.folder, s.name, sec.name)"
+                      (keyup.enter)="saveServiceSecret(p.folder, s.name, sec.name, s.url)"
                     />
-                    <button class="btn-primary key-save" [disabled]="!(keyInput()[serviceField(p.folder, s.name, sec.name)] || '').trim()" (click)="saveServiceSecret(p.folder, s.name, sec.name)">{{ 'addons.saveKey' | translate }}</button>
+                    <button class="btn-primary key-save" [disabled]="!(keyInput()[serviceField(p.folder, s.name, sec.name)] || '').trim()" (click)="saveServiceSecret(p.folder, s.name, sec.name, s.url)">{{ 'addons.saveKey' | translate }}</button>
                     @if (sec.configured) { <button class="btn-secondary key-save" (click)="removeServiceSecret(p.folder, s.name, sec.name)">{{ 'addons.removeKey' | translate }}</button> }
                     @if (keySaved()[serviceField(p.folder, s.name, sec.name)]) { <span class="saved-msg">✓ {{ 'common.saved' | translate }}</span> }
                     @if (sec.helpUrl) { <a class="key-help" [href]="sec.helpUrl" target="_blank" rel="noopener">{{ 'addons.getKey' | translate }}</a> }

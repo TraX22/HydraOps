@@ -203,11 +203,15 @@ export class AddonsComponent implements OnInit {
     setTimeout(() => this.keySaved.update(m => ({ ...m, [field]: false })), 2000);
   }
 
-  saveServiceSecret(folder: string, service: string, secret: string): void {
+  saveServiceSecret(folder: string, service: string, secret: string, url: string): void {
     const field = this.serviceField(folder, service, secret);
     const value = (this.keyInput()[field] || '').trim();
     if (!value) return;
-    this.api.setAddonServiceSecret(folder, service, secret, value).subscribe(r => { this.putServices(folder, r.services); this.flashSaved(field); });
+    this.api.setAddonServiceSecret(folder, service, secret, value, url).subscribe({
+      next: r => { this.putServices(folder, r.services); this.flashSaved(field); },
+      // The service is at another address than the card showed: nothing was saved; the card is read again.
+      error: () => this.loadAddons(),
+    });
   }
 
   removeServiceSecret(folder: string, service: string, secret: string): void {
