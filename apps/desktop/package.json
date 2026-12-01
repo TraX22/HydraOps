@@ -1,6 +1,6 @@
 {
   "name": "@hydraops/desktop",
-  "version": "0.1.114",
+  "version": "0.1.115",
   "private": true,
   "description": "HydraOps desktop shell (Electron)",
   "main": "src/main.js",
