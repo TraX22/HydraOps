@@ -446,7 +446,7 @@ The catalog accepts no other command. **View** tells you whether the launcher is
 
 1. In **Tools → Connections**, the **Available** table: **View** shows what it needs, the exact command it is started with and the classification of each tool. **Install** adds it.
 2. Give it to an agent: in **Agents → Tools**, add the line the panel shows (the connection's name in lowercase, for example `blenderlab`). No agent gets a connection you did not give it.
-3. That agent's worker connects it on its own within seconds. The **On this computer** table shows the state: *Connected*, *No answer · retried automatically* (the application was closed: open it, nothing needs restarting), *Connected · no tools · retried automatically* (the server runs but the program it drives is not open, Unity's editor for example: open it and the tools appear within a minute) or *No agent uses it yet*. **Reconnect** restarts a connection right away instead of waiting for that retry.
+3. That agent's worker connects it on its own within seconds. The **On this computer** table shows the state: *Connected*, *No answer · retried automatically* (the application was closed: open it, nothing needs restarting), *Connected · no tools · retried automatically* (the server runs but the program it drives is not open, Unity's editor for example: open it and the agent's next task finds the tools) or *No agent uses it yet*. Left alone, a connection that keeps ending the same way is tried again by itself less and less often: after a minute, then two, four, eight, and every ten minutes from there. A task for an agent that has it does not wait for that: it tries again at once. **Reconnect** restarts a connection right away too.
 
 The tool classes:
 
