@@ -4,7 +4,13 @@
 
   <!-- The user's add-ons: one card per folder of my_addons -->
   <section class="addons-section own-addons">
-      <h3>{{ 'addons.yoursTitle' | translate }} <span class="count">{{ packages().length }}</span></h3>
+      <div class="section-header">
+        <h3>{{ 'addons.yoursTitle' | translate }} <span class="count">{{ packages().length }}</span></h3>
+        @if (reloadNote(); as n) { <span class="pkg-check-note" role="status">{{ n.key | translate:n.params }}</span> }
+        <button class="btn-secondary builtin-toggle reload-own" [disabled]="reloading()" [title]="'addons.reloadHint' | translate" (click)="reloadOwn(catalog)">
+          {{ (reloading() ? 'addons.reloading' : 'addons.reload') | translate }}
+        </button>
+      </div>
       @if (!packages().length && !addonProblems().length) { <p class="addons-desc none-yet">{{ 'addons.noneYet' | translate }}</p> }
       <div class="addons-grid">
         @for (p of packages(); track p.folder) {

@@ -31,7 +31,7 @@ All of them go through a **security guard** that blocks credential paths, catast
 
 ## Your add-ons (`my_addons/`)
 
-You can write your own tools: each is a folder inside `my_addons/` (in the data folder) with a small module exporting the tool. They are loaded when HydraOps starts, so restart it after adding or editing one, and each appears in the Add-ons view with a card of its own. The folder is yours: nothing the application ships lives in it, and in an installation from source Git ignores it. A commented example to copy is in [`examples/my_addons`](https://github.com/TraX22/HydraOps/tree/main/examples/my_addons).
+You can write your own tools: each is a folder inside `my_addons/` (in the data folder) with a small module exporting the tool. They are loaded when HydraOps starts, and whenever you press **Reload** in the Add-ons view: after copying one in or editing it, press it and the add-on is read again, with nothing to restart. Each appears in that view with a card of its own. The folder is yours: nothing the application ships lives in it, and in an installation from source Git ignores it. A commented example to copy is in [`examples/my_addons`](https://github.com/TraX22/HydraOps/tree/main/examples/my_addons).
 
 An add-on that does not load is not simply missing: the Add-ons view shows a card for its folder, marked **Not loaded**, with the reason. That is what the runtime said for a syntax error or a package it could not find (with the file and line), a folder without `index.ts` or `index.js`, a module that exports no tool, or a tool that lacks its `name`, `description`, `schema` or `execute`. A tool cannot take the name of one that already exists, native or of another add-on: it is not loaded and the card says so, so an add-on never quietly replaces a tool an agent was granted.
 
@@ -65,13 +65,19 @@ An add-on without the file still works as it always did, marked "Copied in by ha
 
 Each of your add-ons has one card in the Add-ons view: its name, version, author and license, its tools with what each does, a switch that turns all of them on or off, and which agents have it. The tools HydraOps brings are shown together under their own heading, folded once you have add-ons of your own.
 
-**Remove** deletes the add-on's folder from `my_addons/`. Its tools are switched off at once, so no agent can use them from that moment, and they are gone for good the next time HydraOps starts. An agent that had it keeps the name in its tools, without effect.
+**Remove** deletes the add-on's folder from `my_addons/`. From that moment no agent has its tools: nothing needs restarting. An agent that had it keeps the name in its tools, without effect.
+
+### Reloading without restarting
+
+**Reload**, at the top of your add-ons, reads `my_addons/` again: a folder that is new or whose files changed is loaded afresh, one that is gone loses its tools, and the rest are left alone. Installing, updating and removing an add-on from this view do it by themselves. The app and its workers all follow: a task that starts afterwards has the add-ons as they are now, and one that was already running finishes with the tools it started with.
+
+An add-on is still read only when asked: saving a file does nothing until you press Reload. And what was loaded before stays in memory until HydraOps restarts, since code that has been loaded cannot be unloaded. For add-ons of a few kilobytes that does not matter; if you reload hundreds of times while writing one, a restart gives that memory back.
 
 ### Add-ons from the catalog
 
 Below your add-ons, the Add-ons view lists the ones published in the HydraOps catalog. **View and install** opens a preview before anything is written: what the add-on is, each of its tools with what it does, and every file of its code.
 
-- **It is installed switched off.** Its folder is written in `my_addons/`, it loads the next time HydraOps starts, and no agent can use its tools until you switch it on in its card. Then add its tools to the agents that should have them.
+- **It is installed switched off.** Its folder is written in `my_addons/` and it is loaded right away, with nothing to restart, but no agent can use its tools until you switch it on in its card. Then add its tools to the agents that should have them.
 - **What you install is what you read.** If the catalog changes between the preview and the install, nothing is written and you are asked to look again.
 - **Code that cannot load is refused.** An add-on may import `zod`, what Node.js brings and its own files. One that imports anything else, or a file outside its folder, has no install button, and the preview names the import.
 - **Your own folders are never replaced.** If `my_addons/` already has a folder of that name that you copied in yourself, the catalog one cannot be installed over it.
@@ -80,7 +86,7 @@ When the catalog has a newer version, the add-on's card says so. The preview of 
 
 ### Add-ons from GitHub
 
-The same view has a box, **From GitHub**: paste the address of a public repository that has an add-on (its root, or any folder with an `addon.json`) and HydraOps lists the add-ons it finds. Each opens the same preview as one from the catalog, and is installed the same way: switched off, loaded at the next start.
+The same view has a box, **From GitHub**: paste the address of a public repository that has an add-on (its root, or any folder with an `addon.json`) and HydraOps lists the add-ons it finds. Each opens the same preview as one from the catalog, and is installed the same way: loaded right away and switched off.
 
 - **Nobody at HydraOps reviewed it.** The catalog is reviewed before anything enters it. A repository is whatever its owner published. The preview says so, and the installed add-on keeps the mark "Not verified by HydraOps" on its card, next to the repository it came from.
 - **It is installed at one commit.** What you read is the repository at the commit the preview shows, and that commit is what is written. A branch that moves on afterwards changes nothing on your computer.

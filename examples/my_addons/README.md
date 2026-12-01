@@ -9,7 +9,7 @@ my_addons/
     index.ts       its tools
 ```
 
-To try the example, copy its folder there and restart HydraOps.
+To try the example, copy its folder there and press **Reload** in the Add-ons view.
 
 ## `index.ts`: the tools
 
@@ -70,7 +70,7 @@ An add-on without `addon.json` still works as it always did: its card says "Copi
 
 ## In HydraOps
 
-- Add-ons are loaded when HydraOps starts: restart it after adding or editing one.
+- Add-ons are loaded when HydraOps starts and when you press **Reload** in the Add-ons view: press it after adding or editing one, nothing needs restarting.
 - Each has its card in the **Add-ons** view: what it is, its tools, a switch for all of them, which agents have it, and a button to remove it.
 - An agent uses a tool only if its `tools.md` names it (`- my_tool`).
 - Your add-ons are your code and run unrestricted.

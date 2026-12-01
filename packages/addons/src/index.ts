@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { myAddonsDir } from '@hydraops/config';
 import { ToolRegistry } from './registry.js';
-import { loadDirectoryAddons } from './loader.js';
+import { reloadDirectoryAddons, type AddonReload, loadDirectoryAddons } from './loader.js';
 import { webSearchTool } from './native/web_search/index.js';
 import { braveSearchTool } from './native/brave_search/index.js';
 import { perplexitySearchTool } from './native/perplexity/index.js';
@@ -90,6 +90,28 @@ export async function createRegistry(): Promise<ToolRegistry> {
 
   return registry;
 }
+
+/**
+ * Brings a process's add-ons in line with my_addons as it is now. Every process that loads
+ * add-ons (the API and each worker) calls this with the stored generation, a number the API
+ * raises whenever an add-on is installed, updated, removed or the user asks for a reload:
+ * a process whose generation is already that one does nothing. Without a generation it
+ * always reads the folder again. A task that is running keeps the tools it started with.
+ */
+export async function syncOwnAddons(registry: ToolRegistry, generation?: string): Promise<AddonReload | null> {
+  if (generation !== undefined && registry.addonsGeneration === generation) return null;
+  const dir = process.env.MY_ADDONS_DIR ?? myAddonsDir;
+  const run = registry.addonsReload.then(async () => {
+    if (generation !== undefined && registry.addonsGeneration === generation) return null;
+    const result = await reloadDirectoryAddons(dir, registry);
+    if (generation !== undefined) registry.addonsGeneration = generation;
+    if (result.reloaded.length || result.removed.length) console.log(`[Addons] my_addons read again: ${result.reloaded.length} loaded (${result.reloaded.join(', ') || 'none'}), ${result.removed.length} gone, ${result.unchanged} as they were`);
+    return result;
+  });
+  registry.addonsReload = run.catch(() => undefined);
+  return run;
+}
+export { ADDON_COPIES_DIR, clearAddonCopies, addonFolderDigest, type AddonReload } from './loader.js';
 export * from './sources.js';
 export * from './provenance.js';
 export * from './approvals.js';

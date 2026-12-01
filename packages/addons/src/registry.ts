@@ -97,6 +97,13 @@ export class ToolRegistry {
     this.nativeTools.set(t.name, t);
   }
 
+  /** What this process loaded of each folder of my_addons: one value for all of its files. A reload leaves alone the folders whose value is the same. */
+  addonDigests = new Map<string, string>();
+  /** The generation of my_addons this process is in line with (see syncOwnAddons); null before the first check. */
+  addonsGeneration: string | null = null;
+  /** One reload at a time: the next waits for the one in course. */
+  addonsReload: Promise<unknown> = Promise.resolve();
+
   /** Forgets a user's add-on in this process: its tools, its entry and its problems. Returns the tools it had. */
   forgetAddon(folder: string): string[] {
     const names = [...this.nativeTools.values()].filter((t) => t.source === 'my_addons' && t.addon === folder).map((t) => t.name);

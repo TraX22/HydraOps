@@ -101,6 +101,26 @@ export class AddonsComponent implements OnInit {
     this.api.saveNativeAddons(state).subscribe();
   }
 
+  /** my_addons is being read again, and what that gave. */
+  reloading = signal(false);
+  reloadNote = signal<{ key: string; params?: Record<string, unknown> } | null>(null);
+
+  /** Reads my_addons again without restarting: for an add-on copied in or edited by hand. */
+  reloadOwn(catalog?: AddonCatalogComponent): void {
+    if (this.reloading()) return;
+    this.reloading.set(true);
+    this.reloadNote.set(null);
+    this.api.reloadAddons().subscribe({
+      next: r => {
+        this.reloading.set(false);
+        this.reloadNote.set(r.reloaded.length || r.removed.length ? { key: 'addons.reloadDone', params: { n: r.reloaded.length, gone: r.removed.length } } : { key: 'addons.reloadSame' });
+        this.loadAddons();
+        catalog?.refreshAfterChange();
+      },
+      error: () => { this.reloading.set(false); this.reloadNote.set({ key: 'addons.reloadFailed' }); },
+    });
+  }
+
   /** The add-on from GitHub being asked about, and what GitHub answered for each: nothing newer, or it could not be asked. */
   checking = signal('');
   checkNote = signal<Record<string, string>>({});
