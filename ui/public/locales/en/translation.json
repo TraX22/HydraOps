@@ -1460,7 +1460,7 @@
     "reload": "Reload",
     "reloading": "Reloading…",
     "reloadHint": "Reads my_addons again without restarting: for an add-on you copied in or edited by hand.",
-    "reloadDone": "{{n}} read again, {{gone}} gone",
+    "reloadDone": "Read again: {{n}} · gone: {{gone}}",
     "reloadSame": "Nothing changed in my_addons",
     "reloadFailed": "my_addons could not be read again.",
     "github": {

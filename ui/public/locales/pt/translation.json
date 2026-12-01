@@ -1460,7 +1460,7 @@
     "reload": "Recarregar",
     "reloading": "Recarregando…",
     "reloadHint": "Lê my_addons de novo sem reiniciar: para um add-on que você copiou ou editou à mão.",
-    "reloadDone": "{{n}} lidos de novo, {{gone}} removidos",
+    "reloadDone": "Lidos de novo: {{n}} · removidos: {{gone}}",
     "reloadSame": "Nada mudou em my_addons",
     "reloadFailed": "Não foi possível ler my_addons de novo.",
     "github": {

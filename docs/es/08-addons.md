@@ -31,7 +31,7 @@ Todos pasan por un **guard de seguridad** que bloquea rutas de credenciales, com
 
 ## Tus add-ons (`my_addons/`)
 
-Puedes escribir herramientas propias: cada una es una carpeta dentro de `my_addons/` (en la carpeta de datos) con un pequeño módulo que exporta la herramienta. Se cargan cuando HydraOps arranca, así que reinícialo después de añadir o editar uno, y cada uno aparece en la vista Add-ons con una tarjeta propia. La carpeta es tuya: nada de lo que trae la aplicación vive en ella, y en una instalación desde el código Git la ignora. Hay un ejemplo comentado para copiar en [`examples/my_addons`](https://github.com/TraX22/HydraOps/tree/main/examples/my_addons).
+Puedes escribir herramientas propias: cada una es una carpeta dentro de `my_addons/` (en la carpeta de datos) con un pequeño módulo que exporta la herramienta. Se cargan cuando HydraOps arranca, y cada vez que pulsas **Recargar** en la vista Add-ons: después de copiar uno o editarlo, púlsalo y el add-on se vuelve a leer, sin reiniciar nada. Cada uno aparece en esa vista con una tarjeta propia. La carpeta es tuya: nada de lo que trae la aplicación vive en ella, y en una instalación desde el código Git la ignora. Hay un ejemplo comentado para copiar en [`examples/my_addons`](https://github.com/TraX22/HydraOps/tree/main/examples/my_addons).
 
 Un add-on que no carga no desaparece sin más: la vista Add-ons muestra una tarjeta para su carpeta, marcada **No cargado**, con el motivo. Es lo que dijo el entorno ante un error de sintaxis o un paquete que no encontró (con el archivo y la línea), una carpeta sin `index.ts` ni `index.js`, un módulo que no exporta ninguna herramienta, o una herramienta a la que le falta `name`, `description`, `schema` o `execute`. Una herramienta no puede llevar el nombre de otra que ya existe, nativa o de otro add-on: no se carga y la tarjeta lo dice, así un add-on nunca reemplaza en silencio una herramienta que le diste a un agente.
 
@@ -65,13 +65,19 @@ Un add-on sin el archivo sigue funcionando como siempre, marcado "Copiado a mano
 
 Cada add-on tuyo tiene una tarjeta en la vista Add-ons: su nombre, versión, autor y licencia, sus herramientas con lo que hace cada una, un interruptor que las prende o apaga todas, y qué agentes lo tienen. Las herramientas que trae HydraOps aparecen juntas bajo su propio título, plegadas una vez que tienes add-ons propios.
 
-**Quitar** borra la carpeta del add-on de `my_addons/`. Sus herramientas quedan apagadas en el momento, así que ningún agente puede usarlas desde entonces, y desaparecen del todo la próxima vez que arranque HydraOps. Un agente que lo tenía conserva el nombre en sus herramientas, sin efecto.
+**Quitar** borra la carpeta del add-on de `my_addons/`. Desde ese momento ningún agente tiene sus herramientas: no hace falta reiniciar nada. Un agente que lo tenía conserva el nombre en sus herramientas, sin efecto.
+
+### Recargar sin reiniciar
+
+**Recargar**, arriba de tus add-ons, vuelve a leer `my_addons/`: una carpeta nueva o cuyos archivos cambiaron se carga de nuevo, una que ya no está pierde sus herramientas, y el resto queda como estaba. Instalar, actualizar y quitar un add-on desde esta vista lo hacen solos. La aplicación y sus workers lo siguen: una tarea que empieza después tiene los add-ons como están ahora, y una que ya estaba corriendo termina con las herramientas con que empezó.
+
+Un add-on se sigue leyendo solo cuando se pide: guardar un archivo no hace nada hasta que pulses Recargar. Y lo que se había cargado antes queda en memoria hasta que HydraOps reinicie, porque el código ya cargado no se puede descargar. Para add-ons de pocos kilobytes eso no importa; si recargas cientos de veces mientras escribes uno, un reinicio devuelve esa memoria.
 
 ### Add-ons del catálogo
 
 Debajo de tus add-ons, la vista Add-ons lista los publicados en el catálogo de HydraOps. **Ver e instalar** abre una vista previa antes de escribir nada: qué es el add-on, cada una de sus herramientas con lo que hace, y todos los archivos de su código.
 
-- **Se instala apagado.** Su carpeta se escribe en `my_addons/`, se carga la próxima vez que arranque HydraOps, y ningún agente puede usar sus herramientas hasta que lo prendas en su tarjeta. Después suma sus herramientas a los agentes que deban tenerlas.
+- **Se instala apagado.** Su carpeta se escribe en `my_addons/` y se carga en el momento, sin reiniciar nada, pero ningún agente puede usar sus herramientas hasta que lo prendas en su tarjeta. Después suma sus herramientas a los agentes que deban tenerlas.
 - **Lo que instalas es lo que leíste.** Si el catálogo cambia entre la vista previa y la instalación, no se escribe nada y se te pide mirar de nuevo.
 - **El código que no puede cargar se rechaza.** Un add-on puede importar `zod`, lo que trae Node.js y sus propios archivos. Uno que importa otra cosa, o un archivo fuera de su carpeta, no tiene botón de instalar, y la vista previa nombra la importación.
 - **Tus carpetas nunca se reemplazan.** Si en `my_addons/` ya hay una carpeta con ese nombre que copiaste tú, el del catálogo no se puede instalar encima.
@@ -80,7 +86,7 @@ Cuando el catálogo tiene una versión más nueva, la tarjeta del add-on lo dice
 
 ### Add-ons desde GitHub
 
-La misma vista tiene una caja, **Desde GitHub**: pega la dirección de un repositorio público que tenga un add-on (su raíz, o cualquier carpeta con un `addon.json`) y HydraOps lista los add-ons que encuentra. Cada uno abre la misma vista previa que uno del catálogo, y se instala igual: apagado, y cargado en el próximo arranque.
+La misma vista tiene una caja, **Desde GitHub**: pega la dirección de un repositorio público que tenga un add-on (su raíz, o cualquier carpeta con un `addon.json`) y HydraOps lista los add-ons que encuentra. Cada uno abre la misma vista previa que uno del catálogo, y se instala igual: cargado en el momento y apagado.
 
 - **Nadie en HydraOps lo revisó.** El catálogo se revisa antes de que entre algo. Un repositorio es lo que publicó su dueño. La vista previa lo dice, y el add-on instalado conserva la marca "No verificado por HydraOps" en su tarjeta, junto al repositorio del que vino.
 - **Se instala en un commit.** Lo que lees es el repositorio en el commit que muestra la vista previa, y ese commit es el que se escribe. Una rama que avanza después no cambia nada en tu computadora.

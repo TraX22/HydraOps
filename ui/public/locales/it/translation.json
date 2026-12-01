@@ -1460,7 +1460,7 @@
     "reload": "Ricarica",
     "reloading": "Ricaricamento…",
     "reloadHint": "Rilegge my_addons senza riavviare: per un add-on che hai copiato o modificato a mano.",
-    "reloadDone": "{{n}} riletti, {{gone}} rimossi",
+    "reloadDone": "Riletti: {{n}} · rimossi: {{gone}}",
     "reloadSame": "Non è cambiato nulla in my_addons",
     "reloadFailed": "Non è stato possibile rileggere my_addons.",
     "github": {
