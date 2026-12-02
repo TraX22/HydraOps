@@ -158,7 +158,7 @@ Un agente puede escribirte un add-on. Dale la herramienta `create_addon` (en **A
 - **Nada se instala porque él lo diga.** Te aparece una tarjeta en el chat con qué es el add-on, cada herramienta y lo que hace, los servicios a los que llama, y **todos los archivos, enteros**. Es código que va a correr en tu computadora: leelo antes de aprobar.
 - **Aprobado, queda instalado y apagado**, como uno del catálogo. Lo prendés en la vista Add-ons y le das sus herramientas a un agente. Su tarjeta dice qué agente lo escribió.
 - Una propuesta que nunca se podría instalar (un paquete que un add-on no puede tener, un tipo de archivo que no trae) vuelve al agente con el motivo, y a vos no se te pregunta nada.
-- Para cambiarlo, pedíselo al agente: propone el add-on entero de nuevo como una versión más nueva, con otra tarjeta. Un agente solo puede reemplazar add-ons que escribió un agente; uno que copiaste o instalaste del catálogo o de GitHub nunca se toca. Si la versión nueva agrega una herramienta o cambia lo que hace una, vuelve apagado.
+- Para cambiarlo, pedíselo al agente: propone el add-on entero de nuevo como una versión más nueva, con otra tarjeta. Un agente solo puede reemplazar add-ons que escribió un agente; uno que copiaste o instalaste del catálogo o de GitHub nunca se toca. Toda versión que escribe un agente vuelve apagada, cambie lo que cambie: la prendés de nuevo cuando la leíste.
 
 ## Qué no puede hacer un add-on todavía
 

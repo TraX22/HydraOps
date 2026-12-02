@@ -50,12 +50,14 @@ async function createAddon(args: any, ctx?: ToolContext): Promise<string> {
   const agentId = ctx?.agentId?.trim() || "";
   const proposal = proposedAddon(args, agentId);
   if ("error" in proposal) return `The add-on was not proposed: ${proposal.error} Nothing was shown to the user. Fix it and call create_addon again.`;
-  // Approved by the user: the API installs it, as it installs one from the catalog.
+  // This runs only once the user approved the call on its card. The API is told WHICH
+  // approval: it installs what that held call holds, and takes nothing from here.
+  if (!ctx?.approvedActionId) return "The add-on was not installed: this call is not running under an approval of the user's. Propose it again.";
   let r: Response;
   try {
     r = await fetch(`${apiUrl()}/api/addons/proposed/install`, {
       method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(60_000),
-      body: JSON.stringify({ args, agentId }),
+      body: JSON.stringify({ actionId: ctx.approvedActionId }),
     });
   } catch (e: any) {
     return `The add-on was not installed: HydraOps did not answer (${e?.message ?? e}).`;
@@ -65,7 +67,7 @@ async function createAddon(args: any, ctx?: ToolContext): Promise<string> {
   if (r.ok && data?.success) {
     const tools = Object.keys(proposal.manifest.tools);
     return (
-      `Add-on "${name}" ${data.updated ? "updated to" : "installed,"} version ${data.version}. It is switched OFF. ` +
+      `Add-on "${name}" ${data.updated ? "updated to" : "installed,"} version ${data.version}. It is switched OFF${data.updated ? " (every version an agent writes is, until the user switches it on)" : ""}. ` +
       `Tell the user: switch it on in the Add-ons view` +
       (tools.length ? `, and give an agent its tools in Agents → Tools (${tools.join(", ")})` : "") +
       `. You cannot use its tools in this task.`
@@ -78,6 +80,7 @@ async function createAddon(args: any, ctx?: ToolContext): Promise<string> {
     edited: `the user edited files of "${name}" since it was installed (${(data?.files ?? []).join(", ")}); it was not replaced. Ask them.`,
     incomplete: String(data?.detail ?? "it is not complete"),
     invalid: String(data?.detail ?? "it is not valid"),
+    not_approved: "HydraOps has no approval of the user's for this proposal. Propose it again.",
   };
   return `The add-on was not installed: ${why[String(data?.error)] ?? `${data?.error ?? `HTTP ${r.status}`}${data?.detail ? ` (${data.detail})` : ""}`}`;
 }

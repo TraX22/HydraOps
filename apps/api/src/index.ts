@@ -4138,7 +4138,9 @@ async function installAddonFiles(opts: {
     if (disk && addonLocalEdits(disk).length && !opts.replace) return { status: 409, body: { error: "edited", files: addonLocalEdits(disk) } };
     const written = Object.fromEntries(files.map((f) => [f.path, f.sha256]));
     const changes = disk?.record ? addonChanges({ manifest: disk.manifest, version: disk.record.version, files: disk.record.files }, { manifest, files: written }) : null;
-    const switchOff = !changes || changes.widens;
+    // What an agent wrote is switched off at every version: the user approved its files, and
+    // switching it on is a decision of its own.
+    const switchOff = !changes || changes.widens || opts.from.source === "agent";
 
     // The switches first: if anything after this fails, the worst left behind is a tool that is off.
     const toolNames = Object.keys(manifest.tools);
@@ -4210,10 +4212,16 @@ api.post("/addons/catalog/:name/install", addonsLimiter, async (req, res) => {
 
 // --- Add-ons an agent proposes (create_addon) ---
 // The agent's call was held and the user approved it on the card, which showed every file
-// (see /security/actions/:id/preview). The tool then asks for this: the same arguments are
-// read again here, by the same rules, and installed as any add-on is: switched off. An add-on
-// an agent wrote can be replaced only by a newer version of an agent's; anything else under
-// that name (copied in by hand, from the catalog, from GitHub) is never touched.
+// (see /security/actions/:id/preview). The tool then asks for this, naming that approval.
+// What is installed is what the approved call holds, read from the database: nothing of
+// the request but the id is used, so no caller can have code installed that the user did
+// not approve on a card, and the author is the agent the call was held for. It is installed
+// switched off, a new version too: approving puts code on the computer, switching it on is
+// the user's second decision, every time. An add-on an agent wrote can be replaced only by
+// a newer version of an agent's; anything else under that name (copied in by hand, from
+// the catalog, from GitHub) is never touched.
+/** The approvals already used to install: each installs once. */
+const usedAddonApprovals = new Set<string>();
 
 /** What a held create_addon call would install, for its card: the add-on, every file, and how it stands against what is on this computer. */
 async function proposedAddonPreview(args: unknown, agentId: string) {
@@ -4234,8 +4242,14 @@ async function proposedAddonPreview(args: unknown, agentId: string) {
 
 api.post("/addons/proposed/install", addonsLimiter, async (req, res) => {
   try {
-    const agentId = String(req.body?.agentId ?? "").trim().toLowerCase().slice(0, 80);
-    const p = proposedAddon(req.body?.args, agentId);
+    const actionId = String(req.body?.actionId ?? "");
+    if (!/^[0-9a-f-]{36}$/i.test(actionId)) return res.status(400).json({ error: "invalid_id" });
+    const [row] = await (db as any).select().from(pendingActions).where(eq(pendingActions.id, actionId)).limit(1);
+    // Only a create_addon call the user approved and that has not installed yet.
+    if (!row || row.toolName !== "create_addon" || row.status !== "approved" || usedAddonApprovals.has(actionId)) return res.status(403).json({ error: "not_approved" });
+    usedAddonApprovals.add(actionId);
+    const agentId = String(row.agentId ?? "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 80);
+    const p = proposedAddon(row.args, agentId);
     if ("error" in p) return res.status(422).json({ error: "invalid", detail: p.error });
     const done = await installAddonFiles({
       name: p.manifest.name, manifest: p.manifest, files: p.files, from: { source: "agent", ...(agentId ? { agentId } : {}) }, replace: false,
