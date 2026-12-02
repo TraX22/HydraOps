@@ -316,6 +316,8 @@ export class AgentsComponent implements OnInit {
       // Skills: `skills` grants skills_view (prefix grant); creating is a separate grant.
       opts.push({ name: 'skills', description: 'Skills (skills_view)', group: 'integrations' });
       opts.push({ name: 'create_skill', description: 'Create skills (needs your approval)', group: 'integrations' });
+      // Writing an add-on is code: its own grant, and every proposal waits for the user.
+      opts.push({ name: 'create_addon', description: 'Create add-ons (needs your approval)', group: 'integrations' });
       this.addonOptions.set(opts);
     });
     this.api.getMcpStatus().subscribe(r => {

@@ -22,8 +22,10 @@ const SEGMENT_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/;
 
 export interface AddonFile { path: string; content: string }
 export interface AddonInstallRecord {
-  /** catalog: the HydraOps catalog, which is reviewed. github: a repository, which nobody at HydraOps looked at. */
-  source: 'catalog' | 'github';
+  /** catalog: the HydraOps catalog, which is reviewed. github: a repository, which nobody at HydraOps looked at. agent: written by an agent of this installation and approved by the user (see addon-proposal.ts). */
+  source: 'catalog' | 'github' | 'agent';
+  /** For one an agent wrote: which agent. */
+  agentId?: string;
   /** For one from GitHub: the repository, the ref it follows, the commit installed and its folder. */
   origin?: GitHubOrigin;
   version: string;
@@ -214,13 +216,13 @@ export function addonChanges(
 export function parseInstallRecord(raw: string): AddonInstallRecord | null {
   try {
     const j = JSON.parse(raw);
-    if ((j?.source !== 'catalog' && j?.source !== 'github') || typeof j.version !== 'string' || !j.files || typeof j.files !== 'object') return null;
+    if ((j?.source !== 'catalog' && j?.source !== 'github' && j?.source !== 'agent') || typeof j.version !== 'string' || !j.files || typeof j.files !== 'object') return null;
     const origin = j.source === 'github' ? originFrom(j.origin) : null;
     // One from GitHub without a readable origin could never be told from another repository's: not a record.
     if (j.source === 'github' && !origin) return null;
     const files: Record<string, string> = {};
     for (const [p, sha] of Object.entries(j.files)) if (isAllowedAddonPath(p) && typeof sha === 'string' && /^[0-9a-f]{64}$/.test(sha)) files[p] = sha;
-    return { source: j.source, ...(origin ? { origin } : {}), version: j.version.slice(0, 30), installedAt: typeof j.installedAt === 'string' ? j.installedAt.slice(0, 40) : '', files };
+    return { source: j.source, ...(origin ? { origin } : {}), ...(j.source === 'agent' && typeof j.agentId === 'string' ? { agentId: j.agentId.slice(0, 80) } : {}), version: j.version.slice(0, 30), installedAt: typeof j.installedAt === 'string' ? j.installedAt.slice(0, 40) : '', files };
   } catch { return null; }
 }
 

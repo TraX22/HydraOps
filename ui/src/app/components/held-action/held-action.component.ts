@@ -1,6 +1,9 @@
 import { Component, EventEmitter, Input, OnInit, Output, inject, signal } from '@angular/core';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { ApiService, GitPushPreview, HeldAction, HeldPreview, XAccount } from '../../services/api.service';
+
+/** A file of a proposed add-on, as the card lists it. */
+interface AddonFileRow { path: string; content: string; lines: number }
 import { IconComponent } from '../icon/icon.component';
 
 // A sensitive tool call an agent wanted to make on a task that had read outside
@@ -222,6 +225,51 @@ import { IconComponent } from '../icon/icon.component';
           <div class="post-part"><div class="post-body"><pre class="post-text">{{ text }}</pre></div></div>
           <p class="post-cost">{{ 'chat.held.project.note' | translate }}</p>
         </div>
+      } @else if (addonCall; as ad) {
+        <div class="post addon-proposal">
+          @if (addonPreview(); as p) {
+            @if (p.problem) {
+              <p class="post-warn">{{ 'chat.held.addon.problem' | translate:{ why: p.problem } }}</p>
+            } @else if (p.manifest; as m) {
+              <p class="post-act">{{ (p.state === 'update' ? 'chat.held.addon.update' : 'chat.held.addon.new') | translate:{ title: m.title, version: m.version, from: p.installed?.version } }}</p>
+              <p class="post-extra">{{ m.description }}</p>
+              <div class="cal-row"><span class="cal-label">{{ 'chat.held.addon.folder' | translate }}</span><code class="browser-url">my_addons/{{ m.name }}</code></div>
+              @for (t of addonTools(); track t.name) {
+                <div class="cal-row"><span class="cal-label">{{ 'chat.held.addon.tool' | translate }}</span><span><code>{{ t.name }}</code> <span class="addon-cls" [class.warn]="t.cls !== 'neutral' && t.cls !== 'read'">{{ 'herramientas.connections.cls.' + t.cls | translate }}</span></span></div>
+              }
+              @for (s of addonServices(); track s.name) {
+                <div class="cal-row"><span class="cal-label">{{ 'chat.held.addon.service' | translate }}</span><span><code>{{ s.url }}</code>@if (s.keys.length) { · {{ 'chat.held.addon.keys' | translate:{ keys: s.keys.join(', ') } }} }</span></div>
+              }
+              @if (p.bundle?.connection; as c) {
+                <div class="cal-row"><span class="cal-label">{{ 'addons.bringsConnection' | translate }}</span><span><code>{{ c.title }}</code> · <code>{{ c.commandLine }}</code></span></div>
+              }
+              @for (k of p.bundle?.skills ?? []; track k.name) {
+                <div class="cal-row"><span class="cal-label">{{ 'addons.bringsSkill' | translate }}</span><code>{{ k.name }}</code></div>
+              }
+              @if (p.state === 'update' && p.changes?.widens) { <p class="post-warn">{{ 'addons.catalog.widens' | translate }}</p> }
+              @if (p.state === 'taken') { <p class="post-warn">{{ 'chat.held.addon.taken' | translate:{ name: m.name } }}</p> }
+              @if (p.state === 'not_newer') { <p class="post-warn">{{ 'chat.held.addon.notNewer' | translate:{ name: m.name, version: m.version } }}</p> }
+              @if (p.taken?.length) { <p class="post-warn">{{ 'addons.catalog.toolTaken' | translate:{ tools: p.taken!.join(', ') } }}</p> }
+              @if (p.bundle?.connection?.taken) { <p class="post-warn">{{ 'addons.catalog.connectionTaken' | translate:{ name: p.bundle!.connection!.title } }}</p> }
+              @for (k of p.bundle?.skills ?? []; track k.name) { @if (k.taken) { <p class="post-warn">{{ 'addons.catalog.skillTaken' | translate:{ name: k.name } }}</p> } }
+              @for (fd of p.findings ?? []; track fd.file + fd.detail) { <p class="post-warn">{{ 'chat.held.addon.dynamic' | translate:{ what: fd.detail, file: fd.file } }}</p> }
+              <p class="post-label">{{ (addonFiles().length === 1 ? 'chat.held.addon.filesOne' : 'chat.held.addon.filesMany') | translate:{ n: addonFiles().length } }}</p>
+              @for (fl of addonFiles(); track fl.path) {
+                <details class="addon-file" [open]="fl.path === 'index.ts' || fl.path === 'index.js'">
+                  <summary><code>{{ fl.path }}</code> <span class="post-extra">{{ 'chat.held.addon.lines' | translate:{ n: fl.lines } }}</span></summary>
+                  <pre class="addon-code">{{ fl.content }}</pre>
+                </details>
+              }
+            }
+          } @else if (addonFailed()) {
+            <p class="post-warn">{{ 'chat.held.addon.failed' | translate }}</p>
+          } @else if (action.status === 'pending') {
+            <p class="post-extra">{{ 'chat.held.addon.loading' | translate }}</p>
+          } @else {
+            <p class="post-act">{{ 'chat.held.addon.decided' | translate:{ name: ad.name, n: ad.files } }}</p>
+          }
+          <p class="post-cost">{{ 'chat.held.addon.note' | translate }}</p>
+        </div>
       } @else if (argLines.length) {
         <dl class="held-args">
           @for (a of argLines; track a.key) {
@@ -231,10 +279,10 @@ import { IconComponent } from '../icon/icon.component';
       }
       @if (action.status === 'pending') {
         <div class="held-actions">
-          <button class="held-approve" [disabled]="busy() || !!calendarProblem()" (click)="decide('approve')">
+          <button class="held-approve" [disabled]="busy() || addonBlocked() || !!calendarProblem()" (click)="decide('approve')">
             <app-icon name="check" /> {{ 'chat.held.approve' | translate }}
           </button>
-          @if (!post && !gitPush && !projectRun && !projectServer && action.toolName !== 'x_dm' && action.toolName !== 'gmail_send' && gmailTidy?.action !== 'trash') {
+          @if (!post && !gitPush && !projectRun && !projectServer && !addonCall && action.toolName !== 'x_dm' && action.toolName !== 'gmail_send' && gmailTidy?.action !== 'trash') {
             <button class="held-approve held-approve-task" [disabled]="busy() || !!calendarProblem()" (click)="decide('approveTask')" [title]="'chat.held.approveTaskHint' | translate">
               <app-icon name="check" /> {{ 'chat.held.approveTask' | translate }}
             </button>
@@ -265,6 +313,12 @@ import { IconComponent } from '../icon/icon.component';
     .held-tool { font-family: ui-monospace, monospace; font-size: 11.5px; padding: 1px 6px; border-radius: 4px; background: var(--bg-hover, rgba(127,127,127,.15)); }
     .held-status { margin-left: auto; color: var(--text-muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .03em; }
     .held-why { margin: 6px 0 0; color: var(--text-muted); }
+    .addon-proposal .addon-cls { font-size: 10.5px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border-color); color: var(--text-secondary); }
+    .addon-proposal .addon-cls.warn { border-color: #d97706; color: #b45309; }
+    .addon-file { margin-top: 4px; border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg-surface-alt); }
+    .addon-file > summary { cursor: pointer; padding: 5px 9px; font-size: 12px; }
+    .addon-file > summary .post-extra { margin-left: 6px; }
+    .addon-code { font-family: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace; margin: 0; padding: 8px 10px; max-height: 420px; overflow: auto; font-size: 12px; line-height: 1.45; white-space: pre; border-top: 1px solid var(--border-color); }
     .held-args { margin: 8px 0 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; }
     .cal { margin: 8px 0 0; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
     .browser-open .cal-head app-icon { font-size: 15px; margin-right: 4px; }
@@ -351,12 +405,22 @@ export class HeldActionComponent implements OnInit {
   calendarEntry = signal<NonNullable<HeldPreview['entry']> | null>(null);
   calendarProblem = signal('');
 
+  /** For create_addon: the add-on the call would install, read by the server from the call's arguments; null until it arrives. */
+  addonPreview = signal<HeldPreview | null>(null);
+  addonFailed = signal(false);
+
   ngOnInit(): void {
     // What the call would touch is only worth reading while it can still be decided.
     if (this.calendar && this.calendar.verb !== 'add' && this.action.status === 'pending') {
       this.api.getHeldPreview(this.action.id).subscribe({
         next: p => { if (p.kind !== 'calendar') return; if (p.problem) this.calendarProblem.set(p.problem); else if (p.entry) this.calendarEntry.set(p.entry); },
         error: () => { /* the card still shows what the agent asked */ },
+      });
+    }
+    if (this.addonCall && this.action.status === 'pending') {
+      this.api.getHeldPreview(this.action.id).subscribe({
+        next: p => { if (p.kind === 'addon') this.addonPreview.set(p); else this.addonFailed.set(true); },
+        error: () => this.addonFailed.set(true),
       });
     }
     if (this.gmailTidy && this.action.status === 'pending') {
@@ -413,6 +477,30 @@ export class HeldActionComponent implements OnInit {
     const command = typeof a['command'] === 'string' ? a['command'] : '';
     if (!command.trim() || (a['action'] ?? 'start') !== 'start') return null;
     return { name: typeof a['name'] === 'string' && a['name'].trim() ? a['name'].trim() : 'server', command, cwd: typeof a['cwd'] === 'string' ? a['cwd'] : '' };
+  }
+
+  /** A create_addon call: the add-on an agent proposes. The card shows it whole from the server's reading of it. */
+  get addonCall(): { name: string; files: number } | null {
+    if (this.action.toolName !== 'create_addon') return null;
+    const a = (this.action.args ?? {}) as Record<string, unknown>;
+    return { name: typeof a['name'] === 'string' ? a['name'] : '?', files: Array.isArray(a['files']) ? a['files'].length : 0 };
+  }
+  addonTools(): { name: string; cls: string }[] {
+    return Object.entries(this.addonPreview()?.manifest?.tools ?? {}).map(([name, cls]) => ({ name, cls }));
+  }
+  addonServices(): { name: string; url: string; keys: string[] }[] {
+    return Object.entries(this.addonPreview()?.manifest?.services ?? {}).map(([name, s]) => ({ name, url: s.url, keys: s.secrets.map(k => k.label || k.name) }));
+  }
+  /** Its files, the code first and addon.json (which HydraOps wrote from the call) last. */
+  addonFiles(): AddonFileRow[] {
+    const files = this.addonPreview()?.files ?? [];
+    const rank = (p: string) => (p === 'index.ts' || p === 'index.js' ? 0 : p === 'addon.json' ? 2 : 1);
+    return [...files].sort((x, y) => rank(x.path) - rank(y.path) || x.path.localeCompare(y.path)).map(f => ({ ...f, lines: f.content.split('\n').length }));
+  }
+  /** Approving would install nothing: the proposal is not an add-on, or that folder or version is already someone's. */
+  addonBlocked(): boolean {
+    const p = this.addonPreview();
+    return !!this.addonCall && !!p && (!!p.problem || p.state === 'taken' || p.state === 'not_newer' || !!p.taken?.length);
   }
 
   /** A project_instructions call: the text the agent proposes for the project's HydraOps.md, shown whole. */

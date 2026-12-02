@@ -335,6 +335,7 @@ async function runApprovedAction(actionId: string): Promise<void> {
   await globalRegistry.mcpManager.ensure(await mcpConfigForMyAgents(mcpServersConfigStr, agentId), 15_000);
   console.log(`[${consumerName}] Running approved ${action.toolName} (${actionId}) for ${agentId}...`);
   const outcome = await executeApprovedCall(globalRegistry, {
+    actionId: String(actionId),
     toolName: String(action.toolName),
     args: action.args ?? {},
     requestedTools: await readAgentToolLines(agentId),

@@ -308,6 +308,7 @@ async function runApprovedAction(actionId: string): Promise<void> {
   // A call held in a project's chat runs with that project's tools and in that project.
   const actionProject = await projectOfChannel(db, action.channel).catch(() => null);
   const outcome = await executeApprovedCall(globalRegistry, {
+    actionId: String(actionId),
     toolName: String(action.toolName),
     args: action.args ?? {},
     requestedTools: await readAgentToolLines(agentId),

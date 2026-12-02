@@ -353,7 +353,7 @@ export interface AddonPackage {
   /** What of it could not be put in its place: a name something else has, or a skill that cannot be used. */
   bundleProblems?: { kind: 'connection_taken' | 'skill_taken' | 'skill_invalid'; name: string; detail?: string }[];
   /** Installed by HydraOps (from the catalog), and the version written on disk. Absent for one copied in by hand. */
-  install?: { source: 'catalog' | 'github'; version: string; origin?: GitHubAddonOrigin; url?: string };
+  install?: { source: 'catalog' | 'github' | 'agent'; version: string; agentId?: string; origin?: GitHubAddonOrigin; url?: string };
   /** Installed or updated since HydraOps started: what is on disk loads at the next start. */
   restart?: 'install' | 'update';
 }
@@ -513,12 +513,21 @@ export interface GitPushPreview {
 }
 /** What a held call would touch, as the server read it from the stored call: the messages (or threads) of a gmail_tidy, the commits of a push. */
 export interface HeldPreview {
-  kind: 'gmail_messages' | 'git_push' | 'calendar' | null;
+  kind: 'gmail_messages' | 'git_push' | 'calendar' | 'addon' | null;
   push?: GitPushPreview;
-  /** git_push: why the repository could not be read. calendar: not_found | ambiguous | invalid_id | removed. */
+  /** git_push: why the repository could not be read. calendar: not_found | ambiguous | invalid_id | removed. addon: why the proposal cannot be an add-on. */
   problem?: string;
   /** calendar: the entry a change or a removal is about, as it stands now. */
   entry?: { id?: string; title: string; date?: string; time?: string | null; timezone?: string; kind?: string; owner?: string; repeat?: string };
+  /** addon: the add-on an agent proposes, with every file, and how it stands against what is installed. */
+  manifest?: AddonPreview['manifest'];
+  files?: { path: string; content: string }[];
+  findings?: AddonImportFinding[];
+  taken?: string[];
+  state?: 'install' | 'update' | 'taken' | 'not_newer';
+  bundle?: AddonPreview['bundle'];
+  installed?: { version: string; edited: string[] };
+  changes?: AddonPreview['changes'];
   account?: string;
   threads?: boolean;
   items?: { id: string; from: string; subject: string; at: number | null; count?: number; missing?: boolean }[];

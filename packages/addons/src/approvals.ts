@@ -20,6 +20,8 @@ export interface ApprovedCall {
   /** Tools the task had besides those of tools.md (a project's chat gives its own). */
   extraAllowed?: string[];
   context: ToolContext;
+  /** The held call's id: the tool is told which approval it is running under. */
+  actionId?: string;
   /** A worker's own tool (generate_video) is not in the registry; the worker runs it here. */
   runOwnTool?: (toolName: string, args: any) => Promise<string> | undefined;
 }
@@ -47,7 +49,8 @@ export async function executeApprovedCall(registry: ToolRegistry, call: Approved
     return { ok: false, result: `The agent no longer has the ${call.toolName} tool.` };
   }
   // No security state: the user's approval IS the decision. guardTool still applies.
-  const tool = registry.getRawTools([call.toolName], call.nativeState, undefined, call.context).find((t) => t.name === call.toolName);
+  const context: ToolContext = call.actionId ? { ...call.context, approvedActionId: call.actionId } : call.context;
+  const tool = registry.getRawTools([call.toolName], call.nativeState, undefined, context).find((t) => t.name === call.toolName);
   if (!tool) return { ok: false, result: `${call.toolName} is switched off or not available right now.` };
   try {
     const result = await tool.execute(call.args);
