@@ -310,7 +310,8 @@ import { IconComponent } from '../icon/icon.component';
     .addon-proposal .addon-cls.warn { border-color: #d97706; color: #b45309; }
     .addon-file { margin-top: 4px; border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg-surface-alt); }
     .addon-file > summary { cursor: pointer; padding: 5px 9px; font-size: 12px; }
-    .addon-code { margin: 0; padding: 8px 10px; max-height: 420px; overflow: auto; font-size: 12px; line-height: 1.45; white-space: pre; border-top: 1px solid var(--border-color); }
+    .addon-file > summary .post-extra { margin-left: 6px; }
+    .addon-code { font-family: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace; margin: 0; padding: 8px 10px; max-height: 420px; overflow: auto; font-size: 12px; line-height: 1.45; white-space: pre; border-top: 1px solid var(--border-color); }
     .held-args { margin: 8px 0 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; }
     .cal { margin: 8px 0 0; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
     .browser-open .cal-head app-icon { font-size: 15px; margin-right: 4px; }
