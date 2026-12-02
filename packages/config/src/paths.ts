@@ -46,6 +46,10 @@ export const resultsDir = path.join(storageDir, "results");
 export const scenesDir = path.join(storageDir, "scenes");
 /** Tools the user writes, hot-loaded by @hydraops/addons. */
 export const myAddonsDir = path.join(dataRoot, "my_addons");
+/** What the user's add-ons keep between tasks: one folder per add-on, made the first time
+ *  its code asks for it (`hydra.dataDir()`). Apart from my_addons, whose folders are replaced
+ *  when an add-on is updated. */
+export const addonDataDir = path.join(dataRoot, "addon_data");
 /** Installed skills (one folder per skill, each with a SKILL.md): from the catalog,
  *  copied in by hand, or written by an agent and approved by the user. */
 export const skillsDir = path.join(dataRoot, "skills");

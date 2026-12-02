@@ -39,6 +39,8 @@ restore.state.json
 # repository ships is kept in a folder of data, so a file of the user's there never
 # reads as a change to the application.
 /my_addons/
+# What those add-ons keep between tasks (hydra.dataDir).
+/addon_data/
 
 # ─── Dependencias y artefactos de construcción ────────────────────────────────
 node_modules/

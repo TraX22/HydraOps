@@ -6,7 +6,7 @@
  * same way self-update.js and power.js are.
  *
  * A copy is a folder <backups>/<name>/ with a manifest.json and the items it holds: the
- * database, agents/, skills/, my_addons/, users/ and .env always; storage/ (uploads,
+ * database, agents/, skills/, my_addons/, addon_data/, users/ and .env always; storage/ (uploads,
  * results, scenes; never the logs) and the keys (keys.json and chatgpt.json, which live
  * outside the data folder) only when asked. A folder, not an archive: nothing to unpack,
  * the user can look inside, copy it elsewhere or delete it.
@@ -51,7 +51,7 @@ async function restrictToOwner(target, kind) {
 const BACKUPS_DIR = "backups";
 const DB_FILE = "db.sqlite3";
 // What every copy holds, relative to dataRoot. The database is handled apart (see copyDb).
-const BASE_ITEMS = ["agents", "skills", "my_addons", "users", ".env"];
+const BASE_ITEMS = ["agents", "skills", "my_addons", "addon_data", "users", ".env"];
 const STORAGE_ITEM = "storage";
 const STORAGE_SKIP = new Set(["logs"]);
 // The encrypted stores. master.key is never copied: a backup must not carry the key that opens it.

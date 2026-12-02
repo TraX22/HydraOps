@@ -15,6 +15,7 @@
     { "slug": "security", "file": "13-security.md", "title": { "es": "Seguridad", "en": "Security" } },
     { "slug": "troubleshooting", "file": "14-troubleshooting.md", "title": { "es": "Problemas frecuentes", "en": "Troubleshooting" } },
     { "slug": "commands", "file": "15-commands.md", "title": { "es": "Comandos", "en": "Commands" } },
-    { "slug": "projects", "file": "16-projects.md", "title": { "es": "Proyectos", "en": "Projects" } }
+    { "slug": "projects", "file": "16-projects.md", "title": { "es": "Proyectos", "en": "Projects" } },
+    { "slug": "developing-addons", "file": "17-developing-addons.md", "title": { "es": "Desarrollar add-ons", "en": "Developing add-ons" } }
   ]
 }

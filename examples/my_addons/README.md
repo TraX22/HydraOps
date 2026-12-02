@@ -9,7 +9,12 @@ my_addons/
     index.ts       its tools
 ```
 
-To try the example, copy its folder there and press **Reload** in the Add-ons view.
+To try an example, copy its folder there and press **Reload** in the Add-ons view.
+
+- `get_current_time`: the smallest add-on there is, one tool.
+- `notes_example`: a template to copy. Its four tools show a tool that waits for the user's approval, data kept between tasks, a file left for the user in the chat, and a search through the agent's earlier tasks.
+
+[Developing add-ons](../../docs/en/17-developing-addons.md), in the manual, is the guide: recipes, what a tool receives, what an add-on cannot do yet, and how to share one.
 
 ## `index.ts`: the tools
 

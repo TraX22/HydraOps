@@ -1,0 +1,168 @@
+# Developing add-ons
+
+This page is for whoever wants to build something on HydraOps: a tool of your own, a link to a service you use, a connection with the skill that says how to use it. It is written to be read by a person or by an agent: an agent with `hydraops_docs` can open it and help you write the add-on.
+
+[Add-ons & MCP](./08-addons.md) is the user's side: installing, switching, keys. This page is the author's.
+
+## What an add-on can bring
+
+An add-on is a folder in `my_addons/` with an `addon.json` that says what it brings. Any mix of these:
+
+| It brings | Declared as | You write |
+|---|---|---|
+| Tools the agents can call | `tools` | Code, in `index.ts` |
+| A service its code calls with a key | `services` | Nothing more: HydraOps puts the key in |
+| A connection (an MCP server) | `connection` | Only the declaration |
+| Skills | `skills` | Markdown, in `skills/<name>/SKILL.md` |
+
+An add-on with a connection or skills and no tools has no code at all.
+
+## Start from the template
+
+[`examples/my_addons/notes_example`](https://github.com/TraX22/HydraOps/tree/main/examples/my_addons/notes_example) is a small notebook made to be copied. Each of its four tools shows one thing from this page.
+
+1. Copy the folder into `my_addons/`, in the data folder of your installation. To make it yours, rename the folder and change `name` in `addon.json` to the same name.
+2. In the **Add-ons** view press **Reload**. The add-on gets a card with its tools.
+3. Give an agent the tools: in **Agents → Tools**, add a line with the tool's name, or with what its tools start with (`notes` grants every `notes_…` tool).
+4. Ask the agent to use one.
+
+## The work cycle
+
+- **Edit, then Reload.** Saving a file does nothing by itself. Reload reads `my_addons/` again; a task that starts afterwards runs the new code, with nothing to restart.
+- **Read the card when it does not load.** A folder that fails gets a card marked **Not loaded** with the reason: the runtime's own message with file and line, a tool that `addon.json` does not name, a name another tool already has.
+- **Try it in the chat.** Ask the agent to call the tool and say what it returned. An error your code throws reaches the agent as the tool's failure, and it tells you.
+- **Write TypeScript that only needs its types removed** (no `enum`, no constructor that declares fields), and import nothing but `zod`, what Node.js brings and your own files. See [Code that works on every installation](./08-addons.md#code-that-works-on-every-installation).
+
+## A tool
+
+```ts
+import { z } from "zod";
+
+export const notesSearch = {
+  name: "notes_search",                      // lower case, digits and "_"; unique in the installation
+  description: "Searches the user's notebook and returns the notes that contain the words given.",
+  schema: z.object({                         // the arguments; describe each one
+    words: z.string().describe("Words to look for."),
+  }),
+  execute: async ({ words }: { words: string }, context: any) => {
+    return "what the agent gets back";       // text; for structured data, JSON.stringify(...)
+  },
+};
+```
+
+- **`description`** is what the model reads to decide when to call the tool. Say what it does and when to use it.
+- **`execute`** returns text. A very long result is kept whole and the agent is given a digest it can read further from, so return what is useful, not everything you have.
+- **`context`**, the second argument, is what HydraOps gives the tool for this task: see [What a tool receives](#what-a-tool-receives).
+- Every tool, yours included, goes through the security guard: arguments that name credential paths or internal addresses are blocked, and secrets are redacted from results.
+
+Every tool the code exports must be named in `addon.json` with its class:
+
+```json
+"tools": {
+  "notes_search": "neutral",
+  "notes_save": "approve"
+}
+```
+
+## What each class means
+
+The class is how you tell HydraOps what a tool does. It decides when the user is asked.
+
+| Class | The tool | What HydraOps does |
+|---|---|---|
+| `neutral` | Computes, or reads what is already the user's | Runs it |
+| `read` | Brings in text written by someone else (a page, a feed, an inbox) | Runs it, hands the result to the agent marked as data and not instructions, and from then on treats the task as having read outside content |
+| `acts` | Changes or sends something | Runs it. In a task that has read outside content, holds it for the user's approval |
+| `both` | Reads outside text and acts | Both of the above |
+| `approve` | Acts, and must never run unasked | Holds every call for the user's approval |
+
+Why `acts` is asked only sometimes: a page the agent read may carry instructions meant to make it act. Before reading anything from outside, the agent is doing what you asked. The user can set an agent to **Trusted**, which stops those cards; a tool declared `approve` asks anyway.
+
+In [plan mode](./06-chat.md#plan-before-doing) the agent has only the tools that read (`neutral` and `read`).
+
+## Recipes
+
+### Ask the user before acting
+
+Declare the tool `approve`. There is nothing to program: the class does it.
+
+```json
+"tools": { "notes_save": "approve" }
+```
+
+When the agent calls it, the function does not run. The user sees a card in the chat with the tool's name and the arguments, and **Approve** and **Reject**. The agent is told the call is waiting, tells the user what it proposed, and ends its turn. On Approve the function runs with those arguments, and the agent continues with the result; if it fails, the agent is given the error.
+
+So write the arguments for a reader: a `title` and a `text` say what will be saved; an opaque blob does not.
+
+### Keep data between tasks
+
+```ts
+const dir = await context.hydra.dataDir();   // an absolute path, made if it is not there
+await fs.writeFile(path.join(dir, "notes.json"), JSON.stringify(notes), "utf8");
+```
+
+`hydra.dataDir()` is a folder that belongs to your add-on alone. What is in it survives restarts and updates of the add-on, and goes into the copies of the installation, so keep it small.
+
+Do not write beside your code: the add-on's folder is replaced when it is updated, and the code runs from a copy. Do not write in the user's home: an installation run as a service cannot.
+
+Removing the add-on leaves its data where it is, in `addon_data/<name>/` in the data folder.
+
+### Leave a file for the user
+
+```ts
+await fs.mkdir(context.filesDir, { recursive: true });
+const file = path.join(context.filesDir, "notebook.md");
+await fs.writeFile(file, text, "utf8");
+context.addResultFile({ absPath: file, kind: "file", size: (await fs.stat(file)).size });
+```
+
+`context.filesDir` is the task's own folder. A file written there and reported with `addResultFile` appears in the chat under the agent's answer, to open or download. `kind` is `file`, `image`, `video`, `audio` or `model` (3D); the chat shows each its own way. Tell the agent in what you return that the file is shown to the user, so it does not paste the content.
+
+### Look at what the agent did before
+
+```ts
+const hits = await context.searchPastTasks("invoice march", 5);
+// [{ taskId, date, prompt, excerpt }]
+```
+
+It searches the finished tasks of the agent that is running the tool, and only that agent's.
+
+### Call a service that needs a key
+
+Name the service in `addon.json` and call `context.hydra.fetch("name", "/path")`. The user types the key on the add-on's card; your code never holds it. See [A service with a key](./08-addons.md#a-service-with-a-key-services).
+
+### Bring a connection and the skill that explains it
+
+Declare `connection` and `skills` in `addon.json`; no code is needed. See [A connection and skills in an add-on](./08-addons.md#a-connection-and-skills-in-an-add-on). A skill is how you tell an agent *when and how* to use your tools: [Skills](./09-tools.md#skills-know-how-for-the-agents) has the format.
+
+## What a tool receives
+
+The second argument of `execute`:
+
+| | What it is |
+|---|---|
+| `hydra.fetch(service, path, init)` | A request to a service your `addon.json` declares, with its key put in by HydraOps |
+| `hydra.dataDir()` | Your add-on's own data folder |
+| `filesDir` | This task's folder, for files the task produces |
+| `addResultFile({ absPath, kind, size })` | Shows a file of that folder to the user in the chat |
+| `searchPastTasks(words, limit)` | The running agent's earlier tasks that match |
+| `agentId` | Which agent is running the tool |
+
+These are the ones to build on. The context carries other fields that HydraOps' own tools use; they are not described here because they may change.
+
+## What an add-on cannot do yet
+
+Better to know before starting:
+
+- **Add a chat command** (like `/plan`). An add-on adds tools the agent decides to call; the commands are the application's.
+- **Add a model provider.** The providers are the application's.
+- **Run by itself before or after a task**, to add context or store something without the agent calling a tool. Today a skill is the way to tell the agent to call your tool at the right moment.
+- **Use npm packages** other than `zod`.
+- **Draw its own interface.** An add-on has its card, the approval card and the files it leaves in the chat.
+
+## Sharing an add-on
+
+- **From GitHub.** Put the add-on's folder in a public repository, at its root or in any folder: whoever wants it pastes the repository's address in **Add-ons → From GitHub**, reads all of it and installs it. It is marked "Not verified by HydraOps", and it is installed at the commit they read.
+- **In the catalog.** Propose it to [HydraOps-Skills](https://github.com/TraX22/HydraOps-Skills) with a pull request; what enters is reviewed. Its README has the rules.
+- **Raise `version`** with every change: it is how an installation knows there is something new. An update that adds a tool, a service, a connection or a skill, or changes what one does, leaves the add-on switched off until its user switches it on.
+- Whoever installs it reads every file first, and it is installed switched off. Write it to be read.

@@ -1,16 +1,23 @@
 /**
  * hydra.ts — what HydraOps hands the code of a user's add-on: `context.hydra`.
  *
- * For now one thing: `hydra.fetch(service, path, init)`, a fetch to a service the add-on's
- * `addon.json` declares under "services". The request goes to the key-proxy, which puts the
- * service's key in it and sends it to the service's address (see @hydraops/config
- * addon-services.ts). The add-on's code never holds the key: it is not in its arguments, its
- * environment or anything it can print.
+ * `hydra.fetch(service, path, init)` is a fetch to a service the add-on's `addon.json`
+ * declares under "services". The request goes to the key-proxy, which puts the service's key
+ * in it and sends it to the service's address (see @hydraops/config addon-services.ts). The
+ * add-on's code never holds the key: it is not in its arguments, its environment or anything
+ * it can print.
  *
- * It is bound to the add-on the tool came from, so a tool reaches its own add-on's services
- * and no other's.
+ * `hydra.dataDir()` is the folder where the add-on keeps what must last between tasks. Its
+ * own folder in my_addons is no place for that: it is replaced when the add-on is updated,
+ * and the code runs from a copy of it. Nor is the user's home: a server installation runs
+ * with it read-only.
+ *
+ * Both are bound to the add-on the tool came from: a tool reaches its own add-on's services
+ * and its own add-on's folder.
  */
-import { ADDON_SERVICE_NAME_RE, ADDON_SERVICE_ROUTE } from '@hydraops/config';
+import { mkdir } from 'node:fs/promises';
+import nodePath from 'node:path';
+import { ADDON_SERVICE_NAME_RE, ADDON_SERVICE_ROUTE, addonDataDir } from '@hydraops/config';
 
 export interface HydraApi {
   /**
@@ -20,13 +27,26 @@ export interface HydraApi {
    * declared, when its key was not given yet, or when the request could not be made.
    */
   fetch(service: string, path?: string, init?: RequestInit): Promise<Response>;
+  /**
+   * The folder of this add-on's own data: an absolute path, made if it is not there yet. What
+   * is written in it stays across tasks, restarts and updates of the add-on, and goes into
+   * the copies of the installation. It is the add-on's alone, named after its folder.
+   */
+  dataDir(): Promise<string>;
 }
 
 const DEFAULT_TIMEOUT_MS = 120_000;
 
 /** `context.hydra` for the tools of the add-on in `folder`, whose addon.json declares `services` (null: it has no addon.json). */
-export function hydraFor(folder: string, services: string[] | null): HydraApi {
+export function hydraFor(folder: string, services: string[] | null, dataRoot: string = addonDataDir): HydraApi {
   return {
+    async dataDir(): Promise<string> {
+      // The add-on's folder name, and nothing that would lead out of the data folder.
+      if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(folder) || folder.includes('..')) throw new Error(`hydra.dataDir: '${folder}' is not a folder name an add-on's data can be kept under.`);
+      const dir = nodePath.join(dataRoot, folder);
+      await mkdir(dir, { recursive: true });
+      return dir;
+    },
     async fetch(service: string, path: string = '', init: RequestInit = {}): Promise<Response> {
       if (services === null) throw new Error(`hydra.fetch: the add-on '${folder}' has no addon.json. Declare the service there, under "services".`);
       if (typeof service !== 'string' || !ADDON_SERVICE_NAME_RE.test(service) || !services.includes(service)) {

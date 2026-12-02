@@ -1,0 +1,168 @@
+# Desarrollar add-ons
+
+Esta página es para quien quiere construir algo sobre HydraOps: una herramienta propia, un enlace con un servicio que usás, una conexión con la skill que explica cómo usarla. Está escrita para que la lea una persona o un agente: un agente con `hydraops_docs` puede abrirla y ayudarte a escribir el add-on.
+
+[Add-ons y MCP](./08-addons.md) es el lado de quien usa: instalar, prender, claves. Esta página es el lado de quien escribe.
+
+## Qué puede traer un add-on
+
+Un add-on es una carpeta en `my_addons/` con un `addon.json` que dice qué trae. Cualquier mezcla de esto:
+
+| Trae | Se declara en | Vos escribís |
+|---|---|---|
+| Herramientas que los agentes pueden llamar | `tools` | Código, en `index.ts` |
+| Un servicio al que su código llama con clave | `services` | Nada más: HydraOps pone la clave |
+| Una conexión (un servidor MCP) | `connection` | Solo la declaración |
+| Skills | `skills` | Markdown, en `skills/<nombre>/SKILL.md` |
+
+Un add-on con una conexión o skills y sin herramientas no tiene nada de código.
+
+## Empezar desde la plantilla
+
+[`examples/my_addons/notes_example`](https://github.com/TraX22/HydraOps/tree/main/examples/my_addons/notes_example) es un cuaderno de notas chico, hecho para copiar. Cada una de sus cuatro herramientas muestra una cosa de esta página.
+
+1. Copiá la carpeta a `my_addons/`, en la carpeta de datos de tu instalación. Para hacerla tuya, cambiale el nombre a la carpeta y poné ese mismo nombre en `name` dentro de `addon.json`.
+2. En la vista **Add-ons** tocá **Recargar**. El add-on aparece con su tarjeta y sus herramientas.
+3. Dale las herramientas a un agente: en **Agentes → Herramientas**, agregá una línea con el nombre de la herramienta, o con lo que tienen en común al empezar (`notes` da todas las `notes_…`).
+4. Pedile al agente que use una.
+
+## El ciclo de trabajo
+
+- **Editar y después Recargar.** Guardar un archivo no hace nada por sí solo. Recargar vuelve a leer `my_addons/`; una tarea que empieza después corre el código nuevo, sin reiniciar nada.
+- **Leé la tarjeta cuando no carga.** Una carpeta que falla tiene una tarjeta marcada **No cargado** con el motivo: el mensaje del propio motor con archivo y línea, una herramienta que `addon.json` no nombra, un nombre que ya tiene otra herramienta.
+- **Probalo en el chat.** Pedile al agente que llame a la herramienta y diga qué devolvió. Un error que tu código lanza le llega al agente como el fallo de la herramienta, y te lo cuenta.
+- **Escribí TypeScript al que solo haya que quitarle los tipos** (sin `enum`, sin constructor que declara campos), y no importes más que `zod`, lo que trae Node.js y tus propios archivos. Ver [Código que funciona en toda instalación](./08-addons.md#código-que-funciona-en-toda-instalación).
+
+## Una herramienta
+
+```ts
+import { z } from "zod";
+
+export const notesSearch = {
+  name: "notes_search",                      // minúsculas, dígitos y "_"; único en la instalación
+  description: "Searches the user's notebook and returns the notes that contain the words given.",
+  schema: z.object({                         // los argumentos; describí cada uno
+    words: z.string().describe("Words to look for."),
+  }),
+  execute: async ({ words }: { words: string }, context: any) => {
+    return "lo que recibe el agente";        // texto; para datos con estructura, JSON.stringify(...)
+  },
+};
+```
+
+- **`description`** es lo que lee el modelo para decidir cuándo llamar a la herramienta. Decí qué hace y cuándo usarla.
+- **`execute`** devuelve texto. Un resultado muy largo se guarda entero y al agente se le da un resumen del que puede seguir leyendo, así que devolvé lo útil, no todo lo que tenés.
+- **`context`**, el segundo argumento, es lo que HydraOps le da a la herramienta para esta tarea: ver [Qué recibe una herramienta](#qué-recibe-una-herramienta).
+- Toda herramienta, las tuyas incluidas, pasa por la guardia de seguridad: los argumentos que nombran rutas de credenciales o direcciones internas se bloquean, y los secretos se tachan de los resultados.
+
+Cada herramienta que el código exporta tiene que estar nombrada en `addon.json` con su clase:
+
+```json
+"tools": {
+  "notes_search": "neutral",
+  "notes_save": "approve"
+}
+```
+
+## Qué significa cada clase
+
+La clase es cómo le decís a HydraOps qué hace una herramienta. Decide cuándo se le pregunta al usuario.
+
+| Clase | La herramienta | Qué hace HydraOps |
+|---|---|---|
+| `neutral` | Calcula, o lee lo que ya es del usuario | La corre |
+| `read` | Trae texto escrito por otros (una página, un feed, una bandeja de correo) | La corre, le entrega el resultado al agente marcado como dato y no como instrucciones, y desde ahí trata la tarea como una que leyó contenido externo |
+| `acts` | Cambia o envía algo | La corre. En una tarea que leyó contenido externo, la retiene hasta que el usuario apruebe |
+| `both` | Lee texto externo y actúa | Las dos cosas de arriba |
+| `approve` | Actúa, y nunca debe correr sin preguntar | Retiene cada llamada hasta que el usuario apruebe |
+
+Por qué `acts` pregunta solo a veces: una página que el agente leyó puede traer instrucciones pensadas para hacerlo actuar. Antes de leer nada de afuera, el agente está haciendo lo que le pediste. El usuario puede poner un agente en **Confiar**, y esas tarjetas dejan de aparecer; una herramienta declarada `approve` pregunta igual.
+
+En el [modo plan](./06-chat.md#planificar-antes-de-hacer) el agente tiene solo las herramientas que leen (`neutral` y `read`).
+
+## Recetas
+
+### Preguntarle al usuario antes de actuar
+
+Declarás la herramienta como `approve`. No hay nada que programar: lo hace la clase.
+
+```json
+"tools": { "notes_save": "approve" }
+```
+
+Cuando el agente la llama, la función no corre. El usuario ve una tarjeta en el chat con el nombre de la herramienta y los argumentos, y los botones **Aprobar** y **Rechazar**. Al agente se le dice que la llamada está esperando, le cuenta al usuario qué propuso y termina su turno. Al aprobar, la función corre con esos argumentos y el agente sigue con el resultado; si falla, al agente se le da el error.
+
+Por eso conviene escribir los argumentos para quien los va a leer: un `title` y un `text` dicen qué se va a guardar; un bloque opaco no.
+
+### Guardar datos entre tareas
+
+```ts
+const dir = await context.hydra.dataDir();   // una ruta absoluta, creada si no existía
+await fs.writeFile(path.join(dir, "notes.json"), JSON.stringify(notes), "utf8");
+```
+
+`hydra.dataDir()` es una carpeta que es solo de tu add-on. Lo que hay ahí sobrevive a los reinicios y a las actualizaciones del add-on, y entra en las copias de la instalación, así que mantenela chica.
+
+No escribas al lado de tu código: la carpeta del add-on se reemplaza cuando se actualiza, y el código corre desde una copia. No escribas en la carpeta personal del usuario: una instalación que corre como servicio no puede.
+
+Quitar el add-on deja sus datos donde están, en `addon_data/<nombre>/` dentro de la carpeta de datos.
+
+### Dejarle un archivo al usuario
+
+```ts
+await fs.mkdir(context.filesDir, { recursive: true });
+const file = path.join(context.filesDir, "notebook.md");
+await fs.writeFile(file, text, "utf8");
+context.addResultFile({ absPath: file, kind: "file", size: (await fs.stat(file)).size });
+```
+
+`context.filesDir` es la carpeta propia de la tarea. Un archivo escrito ahí y avisado con `addResultFile` aparece en el chat debajo de la respuesta del agente, para abrir o descargar. `kind` es `file`, `image`, `video`, `audio` o `model` (3D); el chat muestra cada uno a su manera. En lo que devolvés, decile al agente que el archivo ya se le muestra al usuario, así no pega el contenido.
+
+### Mirar lo que el agente hizo antes
+
+```ts
+const hits = await context.searchPastTasks("factura marzo", 5);
+// [{ taskId, date, prompt, excerpt }]
+```
+
+Busca en las tareas terminadas del agente que está corriendo la herramienta, y solo en las de ese agente.
+
+### Llamar a un servicio que pide clave
+
+Nombrás el servicio en `addon.json` y llamás `context.hydra.fetch("nombre", "/ruta")`. El usuario escribe la clave en la tarjeta del add-on; tu código nunca la tiene. Ver [Un servicio con clave](./08-addons.md#un-servicio-con-clave-services).
+
+### Traer una conexión y la skill que la explica
+
+Declarás `connection` y `skills` en `addon.json`; no hace falta código. Ver [Una conexión y skills dentro de un add-on](./08-addons.md#una-conexión-y-skills-dentro-de-un-add-on). Una skill es la forma de decirle a un agente *cuándo y cómo* usar tus herramientas: [Skills](./09-tools.md#skills-habilidades-para-los-agentes) tiene el formato.
+
+## Qué recibe una herramienta
+
+El segundo argumento de `execute`:
+
+| | Qué es |
+|---|---|
+| `hydra.fetch(servicio, ruta, init)` | Un pedido a un servicio que tu `addon.json` declara, con la clave puesta por HydraOps |
+| `hydra.dataDir()` | La carpeta de datos propia de tu add-on |
+| `filesDir` | La carpeta de esta tarea, para los archivos que la tarea produce |
+| `addResultFile({ absPath, kind, size })` | Le muestra al usuario en el chat un archivo de esa carpeta |
+| `searchPastTasks(palabras, límite)` | Las tareas anteriores del agente que corre que coinciden |
+| `agentId` | Qué agente está corriendo la herramienta |
+
+Estos son los que sirven para construir. El contexto lleva otros campos que usan las herramientas propias de HydraOps; no se describen acá porque pueden cambiar.
+
+## Qué no puede hacer un add-on todavía
+
+Mejor saberlo antes de empezar:
+
+- **Sumar un comando del chat** (como `/plan`). Un add-on suma herramientas que el agente decide llamar; los comandos son de la aplicación.
+- **Sumar un proveedor de modelos.** Los proveedores son de la aplicación.
+- **Correr solo antes o después de una tarea**, para agregar contexto o guardar algo sin que el agente llame a una herramienta. Hoy la forma de decirle al agente que llame a tu herramienta en el momento justo es una skill.
+- **Usar paquetes de npm** que no sean `zod`.
+- **Dibujar una interfaz propia.** Un add-on tiene su tarjeta, la tarjeta de aprobación y los archivos que deja en el chat.
+
+## Compartir un add-on
+
+- **Desde GitHub.** Poné la carpeta del add-on en un repositorio público, en la raíz o en cualquier carpeta: quien lo quiera pega la dirección del repositorio en **Add-ons → Desde GitHub**, lo lee entero y lo instala. Queda marcado "No verificado por HydraOps", y se instala en el commit que esa persona leyó.
+- **En el catálogo.** Proponelo en [HydraOps-Skills](https://github.com/TraX22/HydraOps-Skills) con un pull request; lo que entra se revisa. Su README tiene las reglas.
+- **Subí `version`** con cada cambio: así una instalación sabe que hay algo nuevo. Una actualización que agrega una herramienta, un servicio, una conexión o una skill, o cambia lo que hace una, deja el add-on apagado hasta que su usuario lo prenda.
+- Quien lo instala lee todos los archivos antes, y queda instalado apagado. Escribilo para que se pueda leer.
