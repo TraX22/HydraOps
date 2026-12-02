@@ -245,7 +245,11 @@
         "attachments": "Attachments",
         "addNote": "If you approve, it goes into the calendar and the task starts at its time. Whatever the agent does then that needs approval (publishing, sending) will ask you again.",
         "updateNote": "If you approve, the entry changes as shown.",
-        "removeNote": "If you approve, the entry leaves the calendar."
+        "removeNote": "If you approve, the entry leaves the calendar.",
+        "now": "Now",
+        "becomes": "Becomes",
+        "newTitle": "New title",
+        "problem": {"not_found": "No entry of the calendar has the id \"{{id}}\": approving would change nothing. Reject it and ask the agent to look the entry up again.", "ambiguous": "More than one entry has an id that starts with \"{{id}}\": approving would change nothing. Reject it and ask the agent to give the whole id.", "invalid_id": "\"{{id}}\" is not the id of a calendar entry: approving would change nothing. Reject it.", "removed": "That entry was already removed from the calendar: approving would change nothing."}
       },
       "browser": {
         "open": "wants to open a page in your browser",

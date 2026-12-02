@@ -159,8 +159,15 @@ import { IconComponent } from '../icon/icon.component';
         </div>
       } @else if (calendar; as c) {
         <div class="cal">
-          <div class="cal-head"><span class="cal-kind">{{ ('chat.held.calendar.' + c.verb) | translate }}</span> <b>{{ c.title }}</b></div>
-          @if (c.when) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.calendar.when' | translate }}</span>{{ c.when }}</div> }
+          <div class="cal-head"><span class="cal-kind">{{ ('chat.held.calendar.' + c.verb) | translate }}</span> <b>{{ calendarEntry()?.title || c.title }}</b></div>
+          @if (calendarEntry(); as e) {
+            <div class="cal-row"><span class="cal-label">{{ 'chat.held.calendar.now' | translate }}</span>{{ e.date }}{{ e.time ? ' ' + e.time : '' }} ({{ e.timezone }})</div>
+            @if (c.verb === 'update' && c.title && c.title !== e.title) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.calendar.newTitle' | translate }}</span>{{ c.title }}</div> }
+            @if (c.verb === 'update' && calendarNewWhen(); as w) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.calendar.becomes' | translate }}</span><b>{{ w }}</b></div> }
+          } @else if (calendarProblem(); as p) {
+            <p class="post-warn">{{ 'chat.held.calendar.problem.' + p | translate:{ id: c.id } }}</p>
+          }
+          @if (c.when && !calendarEntry()) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.calendar.when' | translate }}</span>{{ c.when }}</div> }
           @if (c.agent) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.calendar.agent' | translate }}</span>{{ c.agent }}</div> }
           @if (c.repeat) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.calendar.repeat' | translate }}</span>{{ c.repeat }}</div> }
           @if (c.prompt) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.calendar.prompt' | translate }}</span><pre class="cal-pre">{{ c.prompt }}</pre></div> }
@@ -224,7 +231,7 @@ import { IconComponent } from '../icon/icon.component';
       }
       @if (action.status === 'pending') {
         <div class="held-actions">
-          <button class="held-approve" [disabled]="busy()" (click)="decide('approve')">
+          <button class="held-approve" [disabled]="busy() || !!calendarProblem()" (click)="decide('approve')">
             <app-icon name="check" /> {{ 'chat.held.approve' | translate }}
           </button>
           @if (!post && !gitPush && !projectRun && !projectServer && action.toolName !== 'x_dm' && action.toolName !== 'gmail_send' && gmailTidy?.action !== 'trash') {
@@ -340,8 +347,18 @@ export class HeldActionComponent implements OnInit {
   xAccount = signal<XAccount | null>(null);
   xChecked = signal(false);
 
+  /** For a change or a removal of a calendar entry: the entry as it stands now, or why the id names none. */
+  calendarEntry = signal<NonNullable<HeldPreview['entry']> | null>(null);
+  calendarProblem = signal('');
+
   ngOnInit(): void {
     // What the call would touch is only worth reading while it can still be decided.
+    if (this.calendar && this.calendar.verb !== 'add' && this.action.status === 'pending') {
+      this.api.getHeldPreview(this.action.id).subscribe({
+        next: p => { if (p.kind !== 'calendar') return; if (p.problem) this.calendarProblem.set(p.problem); else if (p.entry) this.calendarEntry.set(p.entry); },
+        error: () => { /* the card still shows what the agent asked */ },
+      });
+    }
     if (this.gmailTidy && this.action.status === 'pending') {
       this.api.getHeldPreview(this.action.id).subscribe({
         next: p => { if (p.kind === 'gmail_messages' && p.items?.length) this.tidyItems.set(p.items); else this.tidyFailed.set(true); },
@@ -487,7 +504,20 @@ export class HeldActionComponent implements OnInit {
   }
 
   /** A calendar_add / calendar_update / calendar_remove call, read as the entry it describes. */
-  get calendar(): { verb: 'add' | 'update' | 'remove'; title: string; when: string; agent: string; repeat: string; prompt: string; notes: string; attachments: string[] } | null {
+  /** For a change of an entry: its date and time once changed (what the call gives, over what the entry has); empty when neither changes. */
+  calendarNewWhen(): string {
+    const e = this.calendarEntry();
+    const a = (this.action.args ?? {}) as Record<string, unknown>;
+    if (!e) return '';
+    const date = typeof a['date'] === 'string' ? (a['date'] as string) : e.date ?? '';
+    const time = a['time'] === null ? '' : typeof a['time'] === 'string' ? (a['time'] as string) : e.time ?? '';
+    const zone = typeof a['timezone'] === 'string' ? (a['timezone'] as string) : e.timezone ?? '';
+    const now = `${e.date}${e.time ? ' ' + e.time : ''} (${e.timezone})`;
+    const then = `${date}${time ? ' ' + time : ''} (${zone})`;
+    return then === now ? '' : then;
+  }
+
+  get calendar(): { verb: 'add' | 'update' | 'remove'; id: string; title: string; when: string; agent: string; repeat: string; prompt: string; notes: string; attachments: string[] } | null {
     const m = /^calendar_(add|update|remove)$/.exec(this.action.toolName);
     if (!m) return null;
     const a = (this.action.args ?? {}) as Record<string, unknown>;
@@ -495,7 +525,7 @@ export class HeldActionComponent implements OnInit {
     const when = s('date') ? `${s('date')}${s('time') ? ` ${s('time')}` : ''}${s('timezone') ? ` (${s('timezone')})` : ''}` : '';
     const repeat = s('repeat') && s('repeat') !== 'none' ? `${s('repeat')}${s('repeat_until') ? ` → ${s('repeat_until')}` : ''}` : '';
     return {
-      verb: m[1] as 'add' | 'update' | 'remove', title: s('title') || s('id'), when, agent: s('agent') || (s('kind') === 'action' ? this.action.agentId : ''), repeat,
+      verb: m[1] as 'add' | 'update' | 'remove', id: s('id'), title: s('title') || s('id'), when, agent: s('agent') || (s('kind') === 'action' ? this.action.agentId : ''), repeat,
       prompt: s('prompt'), notes: s('notes'), attachments: Array.isArray(a['attachments']) ? (a['attachments'] as unknown[]).map(String) : [],
     };
   }

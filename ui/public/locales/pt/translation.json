@@ -245,7 +245,11 @@
         "attachments": "Anexos",
         "addNote": "Se aprovar, vai para o calendário e a tarefa começa na hora. O que o agente fizer então e precisar de aprovação (publicar, enviar) vai pedir de novo.",
         "updateNote": "Se aprovar, a entrada muda como mostrado.",
-        "removeNote": "Se aprovar, a entrada sai do calendário."
+        "removeNote": "Se aprovar, a entrada sai do calendário.",
+        "now": "Agora",
+        "becomes": "Fica",
+        "newTitle": "Título novo",
+        "problem": {"not_found": "Nenhuma entrada do calendário tem o id \"{{id}}\": aprovar não mudaria nada. Rejeite e peça ao agente para procurar a entrada de novo.", "ambiguous": "Mais de uma entrada tem um id que começa com \"{{id}}\": aprovar não mudaria nada. Rejeite e peça ao agente para dar o id completo.", "invalid_id": "\"{{id}}\" não é o id de uma entrada do calendário: aprovar não mudaria nada. Rejeite.", "removed": "Essa entrada já foi removida do calendário: aprovar não mudaria nada."}
       },
       "browser": {
         "open": "quer abrir uma página no seu navegador",

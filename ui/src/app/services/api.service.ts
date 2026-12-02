@@ -513,10 +513,12 @@ export interface GitPushPreview {
 }
 /** What a held call would touch, as the server read it from the stored call: the messages (or threads) of a gmail_tidy, the commits of a push. */
 export interface HeldPreview {
-  kind: 'gmail_messages' | 'git_push' | null;
+  kind: 'gmail_messages' | 'git_push' | 'calendar' | null;
   push?: GitPushPreview;
-  /** git_push: why the repository could not be read. */
+  /** git_push: why the repository could not be read. calendar: not_found | ambiguous | invalid_id | removed. */
   problem?: string;
+  /** calendar: the entry a change or a removal is about, as it stands now. */
+  entry?: { id?: string; title: string; date?: string; time?: string | null; timezone?: string; kind?: string; owner?: string; repeat?: string };
   account?: string;
   threads?: boolean;
   items?: { id: string; from: string; subject: string; at: number | null; count?: number; missing?: boolean }[];

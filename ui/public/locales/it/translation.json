@@ -245,7 +245,11 @@
         "attachments": "Allegati",
         "addNote": "Se approvi, va nel calendario e l'attività parte alla sua ora. Ciò che l'agente farà allora e richiede approvazione (pubblicare, inviare) te la chiederà di nuovo.",
         "updateNote": "Se approvi, la voce cambia come mostrato.",
-        "removeNote": "Se approvi, la voce esce dal calendario."
+        "removeNote": "Se approvi, la voce esce dal calendario.",
+        "now": "Adesso",
+        "becomes": "Diventa",
+        "newTitle": "Nuovo titolo",
+        "problem": {"not_found": "Nessuna voce del calendario ha l'id «{{id}}»: approvare non cambierebbe nulla. Rifiutala e chiedi all'agente di cercare di nuovo la voce.", "ambiguous": "Più di una voce ha un id che inizia con «{{id}}»: approvare non cambierebbe nulla. Rifiutala e chiedi all'agente di dare l'id completo.", "invalid_id": "«{{id}}» non è l'id di una voce del calendario: approvare non cambierebbe nulla. Rifiutala.", "removed": "Quella voce è già stata rimossa dal calendario: approvare non cambierebbe nulla."}
       },
       "browser": {
         "open": "vuole aprire una pagina nel tuo browser",

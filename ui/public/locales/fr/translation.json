@@ -245,7 +245,11 @@
         "attachments": "Pièces jointes",
         "addNote": "Si vous approuvez, l'entrée va au calendrier et la tâche démarre à son heure. Ce que l'agent fera alors et qui demande une approbation (publier, envoyer) vous la redemandera.",
         "updateNote": "Si vous approuvez, l'entrée change comme indiqué.",
-        "removeNote": "Si vous approuvez, l'entrée quitte le calendrier."
+        "removeNote": "Si vous approuvez, l'entrée quitte le calendrier.",
+        "now": "Actuellement",
+        "becomes": "Devient",
+        "newTitle": "Nouveau titre",
+        "problem": {"not_found": "Aucune entrée du calendrier n'a l'identifiant « {{id}} » : approuver ne changerait rien. Rejetez-la et demandez à l'agent de rechercher l'entrée à nouveau.", "ambiguous": "Plusieurs entrées ont un identifiant qui commence par « {{id}} » : approuver ne changerait rien. Rejetez-la et demandez à l'agent de donner l'identifiant complet.", "invalid_id": "« {{id}} » n'est pas l'identifiant d'une entrée du calendrier : approuver ne changerait rien. Rejetez-la.", "removed": "Cette entrée a déjà été retirée du calendrier : approuver ne changerait rien."}
       },
       "browser": {
         "open": "veut ouvrir une page dans votre navigateur",
