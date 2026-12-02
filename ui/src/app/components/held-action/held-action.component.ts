@@ -162,7 +162,7 @@ import { IconComponent } from '../icon/icon.component';
           <div class="cal-head"><span class="cal-kind">{{ ('chat.held.calendar.' + c.verb) | translate }}</span> <b>{{ calendarEntry()?.title || c.title }}</b></div>
           @if (calendarEntry(); as e) {
             <div class="cal-row"><span class="cal-label">{{ 'chat.held.calendar.now' | translate }}</span>{{ e.date }}{{ e.time ? ' ' + e.time : '' }} ({{ e.timezone }})</div>
-            @if (c.verb === 'update' && c.title && c.title !== e.title) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.calendar.newTitle' | translate }}</span>{{ c.title }}</div> }
+            @if (c.verb === 'update' && c.newTitle && c.newTitle !== e.title) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.calendar.newTitle' | translate }}</span>{{ c.newTitle }}</div> }
             @if (c.verb === 'update' && calendarNewWhen(); as w) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.calendar.becomes' | translate }}</span><b>{{ w }}</b></div> }
           } @else if (calendarProblem(); as p) {
             <p class="post-warn">{{ 'chat.held.calendar.problem.' + p | translate:{ id: c.id } }}</p>
@@ -173,7 +173,7 @@ import { IconComponent } from '../icon/icon.component';
           @if (c.prompt) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.calendar.prompt' | translate }}</span><pre class="cal-pre">{{ c.prompt }}</pre></div> }
           @if (c.notes) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.calendar.notes' | translate }}</span><pre class="cal-pre">{{ c.notes }}</pre></div> }
           @if (c.attachments.length) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.calendar.attachments' | translate }}</span>{{ c.attachments.join(', ') }}</div> }
-          <p class="cal-note">{{ ('chat.held.calendar.' + (c.verb === 'add' ? 'addNote' : c.verb === 'update' ? 'updateNote' : 'removeNote')) | translate }}</p>
+          @if (!calendarProblem()) { <p class="cal-note">{{ ('chat.held.calendar.' + (c.verb === 'add' ? 'addNote' : c.verb === 'update' ? 'updateNote' : 'removeNote')) | translate }}</p> }
         </div>
       } @else if (projectRun; as r) {
         <div class="post">
@@ -517,7 +517,7 @@ export class HeldActionComponent implements OnInit {
     return then === now ? '' : then;
   }
 
-  get calendar(): { verb: 'add' | 'update' | 'remove'; id: string; title: string; when: string; agent: string; repeat: string; prompt: string; notes: string; attachments: string[] } | null {
+  get calendar(): { verb: 'add' | 'update' | 'remove'; id: string; title: string; newTitle: string; when: string; agent: string; repeat: string; prompt: string; notes: string; attachments: string[] } | null {
     const m = /^calendar_(add|update|remove)$/.exec(this.action.toolName);
     if (!m) return null;
     const a = (this.action.args ?? {}) as Record<string, unknown>;
@@ -525,7 +525,7 @@ export class HeldActionComponent implements OnInit {
     const when = s('date') ? `${s('date')}${s('time') ? ` ${s('time')}` : ''}${s('timezone') ? ` (${s('timezone')})` : ''}` : '';
     const repeat = s('repeat') && s('repeat') !== 'none' ? `${s('repeat')}${s('repeat_until') ? ` → ${s('repeat_until')}` : ''}` : '';
     return {
-      verb: m[1] as 'add' | 'update' | 'remove', id: s('id'), title: s('title') || s('id'), when, agent: s('agent') || (s('kind') === 'action' ? this.action.agentId : ''), repeat,
+      verb: m[1] as 'add' | 'update' | 'remove', id: s('id'), title: s('title') || s('id'), newTitle: s('title'), when, agent: s('agent') || (s('kind') === 'action' ? this.action.agentId : ''), repeat,
       prompt: s('prompt'), notes: s('notes'), attachments: Array.isArray(a['attachments']) ? (a['attachments'] as unknown[]).map(String) : [],
     };
   }
