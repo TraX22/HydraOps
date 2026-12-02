@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "name": "notes_example",
+  "title": "Notes (example)",
+  "version": "1.0.0",
+  "author": "HydraOps",
+  "license": "Apache-2.0",
+  "description": "A notebook the agent can search, add to with your approval, and export as a file. A template to copy: each tool shows one thing an add-on can do.",
+  "tools": {
+    "notes_search": "neutral",
+    "notes_save": "approve",
+    "notes_export": "neutral",
+    "notes_earlier": "neutral"
+  }
+}
