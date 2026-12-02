@@ -53,6 +53,7 @@ import {
   readInstructions, writeInstructions, readMemory, listFiles, INSTRUCTIONS_FILE, MEMORY_FILE,
   readProjectFile, writeProjectFile, isSensitivePath, getChangeSummary, clearChangeSummary, logProjectEvent,
   ADDON_MANIFEST_FILE, isValidAddonName, readAddonManifest, type AddonManifest, isMcpToolClass, type McpToolClass,
+  proposedAddon,
   ADDON_SKILLS_DIR, addonConnectionEntry, addonMarkerOf, addonSkillFiles, addonContentsProblem, skillFilesDigest,
   ADDON_INSTALL_FILE, ADDON_LIMITS, isAllowedAddonPath, addonFilesProblem, scanAddonImports, blockingImports, addonChanges,
   parseInstallRecord, isNewerVersion, type AddonInstallRecord, previewGitHubAddons, readGitHubAddon,
@@ -3811,7 +3812,7 @@ async function ownAddonPackages(state: Record<string, unknown>) {
       agents: [...new Set([...agentsOf(a.tools), ...(a.manifest?.connection ? (await agentsByServer([a.manifest.connection.title])).get(a.manifest.connection.title) ?? [] : [])])],
       ...servicesOf(a.folder, a.manifest),
       ...bundleOf(a.folder, a.manifest, tools),
-      ...(disk?.record ? { install: { source: disk.record.source, version: disk.record.version, ...(disk.record.origin ? { origin: disk.record.origin, url: originUrl(disk.record.origin) } : {}) } } : {}),
+      ...(disk?.record ? { install: { source: disk.record.source, version: disk.record.version, ...(disk.record.agentId ? { agentId: disk.record.agentId } : {}), ...(disk.record.origin ? { origin: disk.record.origin, url: originUrl(disk.record.origin) } : {}) } } : {}),
       // Updated on disk since it was loaded: what runs is still the version before, until a restart.
       ...(disk?.record && a.manifest && disk.record.version !== a.manifest.version ? { restart: "update" } : {}),
     });
@@ -4114,7 +4115,7 @@ async function addonBundlePreview(manifest: AddonManifest, files: { path: string
  */
 async function installAddonFiles(opts: {
   name: string; manifest: AddonManifest; files: { path: string; content: string; sha256: string }[];
-  from: Pick<AddonInstallRecord, "source" | "origin">; replace: boolean;
+  from: Pick<AddonInstallRecord, "source" | "origin" | "agentId">; replace: boolean;
   sameOrigin: (record: AddonInstallRecord) => boolean; upToDate: (record: AddonInstallRecord) => boolean;
 }): Promise<{ status: number; body: Record<string, unknown> }> {
   const { name, manifest, files } = opts;
@@ -4178,7 +4179,7 @@ async function installAddonFiles(opts: {
     // Loaded now, in this process and (within a heartbeat, or before their next task) in the workers: switched off or not as decided above.
     await reloadAddons().catch((e) => console.error("[api] add-ons could not be read again after an install:", e?.message ?? e));
     const loaded = addonsRegistry.loadedAddons.some((a) => a.folder === name);
-    const where = opts.from.origin ? `${opts.from.origin.repo}@${opts.from.origin.commit.slice(0, 7)}` : "the catalog";
+    const where = opts.from.origin ? `${opts.from.origin.repo}@${opts.from.origin.commit.slice(0, 7)}` : opts.from.source === "agent" ? `the agent ${opts.from.agentId ?? "?"}'s proposal` : "the catalog";
     console.log(`[api] add-on '${name}' ${disk ? `updated ${disk.record!.version} → ` : "installed, "}${manifest.version} from ${where}${switchOff ? " (switched off)" : ""}`);
     return { status: 200, body: { success: true, name, version: manifest.version, updated: !!disk, switchedOff: switchOff, loaded } };
   } finally {
@@ -4204,6 +4205,46 @@ api.post("/addons/catalog/:name/install", addonsLimiter, async (req, res) => {
   } catch (err: any) {
     console.error("[api] add-on install failed:", err?.message ?? err);
     res.status(502).json({ error: "install_failed", detail: String(err?.message ?? err).slice(0, 200) });
+  }
+});
+
+// --- Add-ons an agent proposes (create_addon) ---
+// The agent's call was held and the user approved it on the card, which showed every file
+// (see /security/actions/:id/preview). The tool then asks for this: the same arguments are
+// read again here, by the same rules, and installed as any add-on is: switched off. An add-on
+// an agent wrote can be replaced only by a newer version of an agent's; anything else under
+// that name (copied in by hand, from the catalog, from GitHub) is never touched.
+
+/** What a held create_addon call would install, for its card: the add-on, every file, and how it stands against what is on this computer. */
+async function proposedAddonPreview(args: unknown, agentId: string) {
+  const p = proposedAddon(args, agentId);
+  if ("error" in p) return { kind: "addon" as const, problem: p.error };
+  const { manifest, files, findings } = p;
+  const disk = await addonOnDisk(manifest.name);
+  const taken = Object.keys(manifest.tools).filter((t) => addonsRegistry.listNative().some((n) => n.name === t && n.addon !== manifest.name));
+  const mine = disk?.record?.source === "agent";
+  const state = !disk ? "install" : !mine ? "taken" : isNewerVersion(manifest.version, disk.record!.version) ? "update" : "not_newer";
+  return {
+    kind: "addon" as const,
+    manifest, files: files.map(({ path: p2, content }) => ({ path: p2, content })), findings, taken, state,
+    ...(await addonBundlePreview(manifest, files)),
+    ...(state === "update" ? { installed: { version: disk!.record!.version, edited: addonLocalEdits(disk!) }, changes: addonChanges({ manifest: disk!.manifest, version: disk!.record!.version, files: disk!.record!.files }, { manifest, files: Object.fromEntries(files.map((x) => [x.path, x.sha256])) }) } : {}),
+  };
+}
+
+api.post("/addons/proposed/install", addonsLimiter, async (req, res) => {
+  try {
+    const agentId = String(req.body?.agentId ?? "").trim().toLowerCase().slice(0, 80);
+    const p = proposedAddon(req.body?.args, agentId);
+    if ("error" in p) return res.status(422).json({ error: "invalid", detail: p.error });
+    const done = await installAddonFiles({
+      name: p.manifest.name, manifest: p.manifest, files: p.files, from: { source: "agent", ...(agentId ? { agentId } : {}) }, replace: false,
+      sameOrigin: (r) => r.source === "agent", upToDate: (r) => !isNewerVersion(p.manifest.version, r.version),
+    });
+    res.status(done.status).json(done.body);
+  } catch (err: any) {
+    console.error("[api] installing an agent's add-on failed:", err?.message ?? err);
+    res.status(500).json({ error: "install_failed", detail: String(err?.message ?? err).slice(0, 200) });
   }
 });
 
@@ -8006,6 +8047,8 @@ api.get("/security/actions/:id/preview", securityLimiter, async (req, res) => {
       const secrets = row.toolName === "project_server" && space.repos.length && proj.serverSecrets.length ? (await secretsPlan(space, proj.serverSecrets)).copy : [];
       return res.json({ kind: "project_run", project: proj.name, changedTotal: changed.length, downloads: await commandDownloads(row.args?.command, dirs).catch(() => []), secrets });
     }
+    // A held add-on: what it is and every file, read from the call's own arguments.
+    if (row.toolName === "create_addon") return res.json(await proposedAddonPreview(row.args, String(row.agentId ?? "").toLowerCase()));
     if (row.toolName !== "gmail_tidy") return res.json({ kind: null });
     const cached = gmailHeldPreviews.get(id);
     if (cached && Date.now() - cached.at < 10 * 60_000) return res.json(cached.body);
