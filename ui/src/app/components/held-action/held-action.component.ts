@@ -235,7 +235,7 @@ import { IconComponent } from '../icon/icon.component';
             <app-icon name="check" /> {{ 'chat.held.approve' | translate }}
           </button>
           @if (!post && !gitPush && !projectRun && !projectServer && action.toolName !== 'x_dm' && action.toolName !== 'gmail_send' && gmailTidy?.action !== 'trash') {
-            <button class="held-approve held-approve-task" [disabled]="busy()" (click)="decide('approveTask')" [title]="'chat.held.approveTaskHint' | translate">
+            <button class="held-approve held-approve-task" [disabled]="busy() || !!calendarProblem()" (click)="decide('approveTask')" [title]="'chat.held.approveTaskHint' | translate">
               <app-icon name="check" /> {{ 'chat.held.approveTask' | translate }}
             </button>
           }
