@@ -80,6 +80,10 @@ export interface ToolContext {
   // older than this is the project's own asset, not something the task made, and stays
   // where it is (see harvest-files.ts).
   since?: number;
+  // Set when the tool is being run because the user approved a held call: that call's id.
+  // A tool whose work is finished by the API (create_addon) gives it, and the API takes what
+  // to do from the approved call itself, never from what the tool sends.
+  approvedActionId?: string;
   // For the tools of a user's add-on: what HydraOps offers its code (see hydra.ts).
   // `hydra.fetch` calls a service the add-on's addon.json declares, with its key put in by
   // the key-proxy. Bound to the add-on the tool came from.

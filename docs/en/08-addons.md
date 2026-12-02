@@ -23,6 +23,7 @@ They ship with the application. Today they are:
 - `remember` — the agent saves durable notes to its own memory (see [Agents](./05-agents.md)).
 - `recall` — the agent searches its past conversations, beyond the recent history.
 - `hydraops_docs` — the agent reads this manual, as it ships with the version you have installed: the list of pages, a search by words, and one page or one section at a time. Ask it how to do something in HydraOps and it looks it up instead of answering from memory. In English or Spanish. An agent you created before this tool existed gets it from its `tools.md`, like any other.
+- `create_addon` — the agent proposes an add-on it wrote: you read every file on a card in the chat, and what you approve is installed switched off. See [Let an agent write it](./17-developing-addons.md#let-an-agent-write-it).
 - `delegate_task` — the agent hands a task to another agent by name; the reply shows up in that agent's chat (see [Agents](./05-agents.md)).
 
 Each card explains what its add-on does, and the integrations with external services (Telegram, GitHub) live in [Tools](./09-tools.md).

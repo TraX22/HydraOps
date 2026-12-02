@@ -558,6 +558,7 @@ export class ChatComponent implements OnInit, OnDestroy {
     if (t === 'vault_note') return 'vaultNote';
     if (t === 'skills_view') return 'skill';
     if (t === 'create_skill') return 'createSkill';
+    if (t === 'create_addon') return 'createAddon';
     if (t.startsWith('github')) return 'github';
     if (t === 'git_read' || t === 'git_write' || t === 'git_sync') return 'git';
     if (t.startsWith('project_')) return 'project';

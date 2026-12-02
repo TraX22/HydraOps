@@ -150,6 +150,16 @@ The second argument of `execute`:
 
 These are the ones to build on. The context carries other fields that HydraOps' own tools use; they are not described here because they may change.
 
+## Let an agent write it
+
+An agent can write an add-on for you. Give it the tool `create_addon` (in **Agents → Tools**, a line `create_addon`) and ask for what you need: "make me a tool that rolls dice", "I want you to be able to read my reading list at this address".
+
+- The agent first reads this page (the tool hands it over), then writes the add-on and proposes it.
+- **Nothing is installed on its say-so.** You get a card in the chat with what the add-on is, each tool and what it does, the services it calls, and **every file, whole**. It is code that will run on your computer: read it before approving.
+- **Approved, it is installed switched off**, like one from the catalog. You switch it on in the Add-ons view and give an agent its tools. Its card says which agent wrote it.
+- A proposal that could never be installed (a package an add-on cannot have, a file type it does not bring) goes back to the agent with the reason, and you are not asked anything.
+- To change it, ask the agent: it proposes the whole add-on again as a newer version, with a new card. An agent can replace only add-ons an agent wrote; one you copied in or installed from the catalog or GitHub is never touched. Every version an agent writes comes back switched off, whatever it changes: you switch it on again once you have read it.
+
 ## What an add-on cannot do yet
 
 Better to know before starting:
