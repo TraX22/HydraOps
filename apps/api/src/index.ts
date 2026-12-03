@@ -152,6 +152,16 @@ app.use((req, res, next) => {
 });
 app.use(cors((req, cb) => cb(null, { origin: sameHostOrigin(req) ?? false })));
 app.use(express.json({ limit: "1mb" }));
+// Loopback requests pay no token, so a page of another site open in the user's browser (or a
+// sandboxed frame, whose Origin is "null") could otherwise send the API a request that changes
+// something: a plain form needs no permission from CORS. Every request that is not a read must
+// come from HydraOps itself; see sameSiteOnly. A script or a worker on this computer sends no
+// Origin and no Sec-Fetch-Site, and passes as before.
+const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+app.use("/api", (req, res, next) => {
+  if (READ_METHODS.has(req.method)) return next();
+  if (sameSiteOnly(req, res)) next();
+});
 
 // ─── Autenticación por token ─────────────────────────────────────────────────
 //
@@ -3669,7 +3679,9 @@ api.post("/system/addons/:folder/switch", addonsLimiter, async (req, res) => {
   try {
     const folder = String(req.params.folder);
     if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(folder) || folder.includes("..")) return res.status(400).json({ error: "invalid_name" });
-    const on = req.body?.on === true;
+    // Said, never assumed: a request without it must not switch an add-on off.
+    if (typeof req.body?.on !== "boolean") return res.status(400).json({ error: "invalid_body", message: "Send { on: true } or { on: false }." });
+    const on = req.body.on;
     const known = addonsRegistry.loadedAddons.find((a) => a.folder === folder);
     const disk = known ? null : await addonOnDisk(folder);
     if (!known && !disk?.manifest) return res.status(404).json({ error: "not_found" });
