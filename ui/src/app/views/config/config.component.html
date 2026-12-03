@@ -57,7 +57,7 @@
             </div>
             @if (chatgptAddressError()) { <p class="cg-error">{{ chatgptAddressError() }}</p> }
             @if (fromAnotherComputer) {
-              <p class="hint">{{ 'config.chatgpt.remoteNoTab' | translate }}</p>
+              <p class="hint cg-after">{{ 'config.chatgpt.remoteNoTab' | translate }}</p>
               <div class="cg-link">
                 <code class="net-token cg-url">{{ p.url }}</code>
                 <button class="level-btn" (click)="copyChatGPTLink()">{{ (chatgptCopied() ? 'config.chatgpt.copied' : 'config.chatgpt.copy') | translate }}</button>
