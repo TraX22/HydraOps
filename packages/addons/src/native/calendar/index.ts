@@ -41,6 +41,10 @@ async function call(method: string, route: string, body?: unknown): Promise<{ ok
   }
 }
 
+/** What an approved change that did not happen says: that nothing changed, why, and what to do about an id that names nothing. */
+const notDone = (what: string, r: { status: number; data: any }) =>
+  `${what}. ${fail(r)}.` + (r.status === 404 ? " No entry has that id: call calendar_list and use the id it shows, whole." : "");
+
 const fail = (r: { status: number; data: any }) => `Calendar: ${r.data?.error ?? `HTTP ${r.status}`}${r.data?.detail ? ` — ${r.data.detail}` : ""}`;
 
 function line(e: any): string {
@@ -148,9 +152,9 @@ export const calendarUpdateTool: HydraTool = {
   name: "calendar_update",
   title: "Calendar: update",
   risk: HELD,
-  description: "Change an entry of the shared calendar (its title, notes, date, time, repeat, or an action's prompt or agent). Waits for the user's approval. The entry id comes from calendar_list.",
+  description: "Change an entry of the shared calendar (its title, notes, date, time, repeat, or an action's prompt or agent). Waits for the user's approval. The entry id comes from calendar_list: give it whole.",
   schema: z.object({
-    id: z.string().min(8).max(40),
+    id: z.string().min(8).max(40).describe("The entry's id, whole, as calendar_list shows it."),
     title: z.string().min(1).max(200).optional(),
     notes: z.string().max(4000).optional(),
     date: dateField.optional(),
@@ -164,7 +168,9 @@ export const calendarUpdateTool: HydraTool = {
   execute: async (args: any, ctx?: ToolContext) => {
     const { id, repeat_until, agent, ...rest } = args;
     const r = await call("PATCH", `/${encodeURIComponent(id)}`, { by: ctx?.agentId ?? "user", ...rest, repeatUntil: repeat_until, agentId: agent });
-    if (!r.ok) return fail(r);
+    // This runs once the user approved the call: a change that was not made is a call that
+    // failed, and is recorded as one (not as "executed" with the reason in its result).
+    if (!r.ok) throw new Error(notDone("The entry was NOT changed", r));
     const e = r.data?.entry;
     return `Updated (id ${e.id}): ${e.title} — ${e.date}${e.time ? ` ${e.time}` : " (all day)"} ${e.timezone}${e.repeat !== "none" ? `, repeats ${e.repeat}` : ""}.`;
   },
@@ -175,10 +181,10 @@ export const calendarRemoveTool: HydraTool = {
   title: "Calendar: remove",
   risk: HELD,
   description: "Remove an entry of the shared calendar (a scheduled action no longer runs). Waits for the user's approval. An agent cannot remove the user's own entries, only its own and other agents'.",
-  schema: z.object({ id: z.string().min(8).max(40) }),
+  schema: z.object({ id: z.string().min(8).max(40).describe("The entry's id, whole, as calendar_list shows it.") }),
   execute: async (args: any, ctx?: ToolContext) => {
     const r = await call("DELETE", `/${encodeURIComponent(args.id)}`, { by: ctx?.agentId ?? "user" });
-    if (!r.ok) return fail(r);
+    if (!r.ok) throw new Error(notDone("The entry was NOT removed", r));
     return `Removed from the calendar: ${r.data?.entry?.title ?? args.id}.`;
   },
 };

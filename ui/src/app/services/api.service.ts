@@ -513,10 +513,12 @@ export interface GitPushPreview {
 }
 /** What a held call would touch, as the server read it from the stored call: the messages (or threads) of a gmail_tidy, the commits of a push. */
 export interface HeldPreview {
-  kind: 'gmail_messages' | 'git_push' | 'addon' | null;
+  kind: 'gmail_messages' | 'git_push' | 'calendar' | 'addon' | null;
   push?: GitPushPreview;
-  /** git_push: why the repository could not be read. addon: why the proposal cannot be an add-on. */
+  /** git_push: why the repository could not be read. calendar: not_found | ambiguous | invalid_id | removed. addon: why the proposal cannot be an add-on. */
   problem?: string;
+  /** calendar: the entry a change or a removal is about, as it stands now. */
+  entry?: { id?: string; title: string; date?: string; time?: string | null; timezone?: string; kind?: string; owner?: string; repeat?: string };
   /** addon: the add-on an agent proposes, with every file, and how it stands against what is installed. */
   manifest?: AddonPreview['manifest'];
   files?: { path: string; content: string }[];

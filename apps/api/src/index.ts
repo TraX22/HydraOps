@@ -3091,11 +3091,29 @@ api.post("/calendar", async (req, res) => {
   }
 });
 
+/**
+ * The entry an id names. An agent is given the whole id and often writes back only its start
+ * ("448c2d73" for "448c2d73-53c7-…"): that used to find nothing, and a change the user had
+ * approved was not made, with the post going out at the old time. The start of an id is
+ * taken when it is at least 8 characters and names ONE entry; more than one is said, never
+ * guessed at.
+ */
+async function calendarEntryOf(id: unknown): Promise<{ row: any } | { status: number; error: string }> {
+  const given = String(id ?? "").trim().toLowerCase();
+  if (!CALENDAR_ID_RE.test(given)) return { status: 400, error: "invalid_id" };
+  const [exact] = await (db as any).select().from(calendarEntries).where(eq(calendarEntries.id, given)).limit(1);
+  if (exact) return { row: exact };
+  // CALENDAR_ID_RE leaves only hex digits and "-": nothing LIKE reads as a wildcard.
+  const starting = await (db as any).select().from(calendarEntries).where(like(calendarEntries.id, `${given}%`)).limit(3);
+  if (starting.length === 1) return { row: starting[0] };
+  return starting.length ? { status: 409, error: `more than one entry has an id that starts with "${given}": give the whole id, as calendar_list shows it` } : { status: 404, error: "not_found" };
+}
+
 api.patch("/calendar/:id", async (req, res) => {
   try {
-    if (!CALENDAR_ID_RE.test(req.params.id)) return res.status(400).json({ error: "invalid_id" });
-    const [row] = await (db as any).select().from(calendarEntries).where(eq(calendarEntries.id, req.params.id)).limit(1);
-    if (!row) return res.status(404).json({ error: "not_found" });
+    const found = await calendarEntryOf(req.params.id);
+    if ("error" in found) return res.status(found.status).json({ error: found.error });
+    const row = found.row;
     if (row.status === "cancelled") return res.status(409).json({ error: "the entry was removed" });
     const b = req.body ?? {};
     const by = typeof b.by === "string" && OWNER_RE.test(b.by) ? b.by : "user";
@@ -3118,9 +3136,9 @@ api.patch("/calendar/:id", async (req, res) => {
 
 api.delete("/calendar/:id", async (req, res) => {
   try {
-    if (!CALENDAR_ID_RE.test(req.params.id)) return res.status(400).json({ error: "invalid_id" });
-    const [row] = await (db as any).select().from(calendarEntries).where(eq(calendarEntries.id, req.params.id)).limit(1);
-    if (!row) return res.status(404).json({ error: "not_found" });
+    const found = await calendarEntryOf(req.params.id);
+    if ("error" in found) return res.status(found.status).json({ error: found.error });
+    const row = found.row;
     const by = typeof req.body?.by === "string" && OWNER_RE.test(req.body.by) ? req.body.by : "user";
     if (row.owner === "user" && by !== "user") return res.status(403).json({ error: "only the user can remove their own entries; an agent may change them with approval, not remove them" });
     await (db as any).update(calendarEntries).set({ status: "cancelled", updatedAt: new Date() }).where(eq(calendarEntries.id, row.id)).run();
@@ -8060,6 +8078,16 @@ api.get("/security/actions/:id/preview", securityLimiter, async (req, res) => {
       const dirs = where && "dir" in where ? [where.dir, ...space.repos.map((r) => r.dir)] : [];
       const secrets = row.toolName === "project_server" && space.repos.length && proj.serverSecrets.length ? (await secretsPlan(space, proj.serverSecrets)).copy : [];
       return res.json({ kind: "project_run", project: proj.name, changedTotal: changed.length, downloads: await commandDownloads(row.args?.command, dirs).catch(() => []), secrets });
+    }
+    // A held change or removal of a calendar entry: which entry it is, as it stands now, so the
+    // card names it; or that the id the agent gave names none, so the user is not asked to
+    // approve a call that can only fail.
+    if (row.toolName === "calendar_update" || row.toolName === "calendar_remove") {
+      const found = await calendarEntryOf(row.args?.id);
+      if ("error" in found) return res.json({ kind: "calendar", problem: found.status === 404 ? "not_found" : found.status === 409 ? "ambiguous" : "invalid_id" });
+      const e = found.row;
+      if (e.status === "cancelled") return res.json({ kind: "calendar", problem: "removed", entry: { title: e.title } });
+      return res.json({ kind: "calendar", entry: { id: e.id, title: e.title, date: e.date, time: e.time ?? null, timezone: e.timezone, kind: e.kind, owner: e.owner, repeat: e.repeat } });
     }
     // A held add-on: what it is and every file, read from the call's own arguments.
     if (row.toolName === "create_addon") return res.json(await proposedAddonPreview(row.args, String(row.agentId ?? "").toLowerCase()));
