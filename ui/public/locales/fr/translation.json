@@ -469,6 +469,7 @@
     "agentMissing": "cet agent n'existe plus : choisissez-en un autre",
     "detached": "aucune branche",
     "files": "Fichiers",
+    "pane": { "chat": "Discussion" },
     "noFiles": "Pas encore de fichiers.",
     "treeCut": "{{n}} fichiers affichés sur {{total}}.",
     "new": {
