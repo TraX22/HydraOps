@@ -142,6 +142,33 @@ context.addResultFile({ absPath: file, kind: "file", size: (await fs.stat(file))
 
 `context.filesDir` es la carpeta propia de la tarea. Un archivo escrito ahí y avisado con `addResultFile` aparece en el chat debajo de la respuesta del agente, para abrir o descargar. `kind` es `file`, `image`, `video`, `audio` o `model` (3D); el chat muestra cada uno a su manera. En lo que devolvés, decile al agente que el archivo ya se le muestra al usuario, así no pega el contenido.
 
+### Mostrar una tabla, una lista o un gráfico
+
+Cuando lo que encontró una herramienta se entiende mejor viéndolo que leyéndolo, le pasás al chat una vista además del texto que devolvés. Aparece debajo de la respuesta del agente:
+
+```ts
+context.addResultView?.({
+  kind: "table", title: "Precios de esta semana",
+  columns: ["Producto", "Precio", "En stock"],
+  rows: [["Té", 3.5, true], ["Café", 4.2, false]],
+});
+
+context.addResultView?.({
+  kind: "list", title: "Artículos encontrados",
+  items: [{ title: "Notas de la versión", subtitle: "nodejs.org", text: "Qué cambió…", url: "https://nodejs.org/en/blog" }],
+});
+
+context.addResultView?.({
+  kind: "chart", type: "line", title: "Visitas",          // type: "bar" o "line"
+  labels: ["Lun", "Mar", "Mié"],
+  series: [{ name: "Sitio", values: [120, 98, 143] }],     // un número por etiqueta; hasta 6 series
+});
+```
+
+HydraOps las dibuja con sus propios componentes: una vista son datos, nunca HTML, y un enlace se abre solo si es `http` o `https`. Una tabla muestra hasta 200 filas y una lista 50 elementos; lo que sobra se cuenta debajo de la vista. Una tarea muestra hasta 6 vistas. Una vista que no cumple (una fila que no es una lista, una serie con menos valores que etiquetas) lanza un error con el motivo, así lo ves mientras escribís la herramienta.
+
+El agente sigue leyendo solo lo que devolvés: devolvé también el texto, corto, y decile que el usuario ya ve la tabla, así no la copia en su respuesta. Las vistas se ven en el chat de la app, no en Telegram, y no en una llamada que esperó aprobación (ahí `addResultView` no está, por eso los ejemplos la llaman con `?.`).
+
 ### Mirar lo que el agente hizo antes
 
 ```ts
@@ -170,6 +197,7 @@ El segundo argumento de `execute`:
 | `hydra.settings()` | Los valores que el usuario puso en la tarjeta del add-on |
 | `filesDir` | La carpeta de esta tarea, para los archivos que la tarea produce |
 | `addResultFile({ absPath, kind, size })` | Le muestra al usuario en el chat un archivo de esa carpeta |
+| `addResultView(vista)` | Muestra una tabla, una lista o un gráfico debajo de la respuesta del agente |
 | `searchPastTasks(palabras, límite)` | Las tareas anteriores del agente que corre que coinciden |
 | `agentId` | Qué agente está corriendo la herramienta |
 

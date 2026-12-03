@@ -142,6 +142,33 @@ context.addResultFile({ absPath: file, kind: "file", size: (await fs.stat(file))
 
 `context.filesDir` is the task's own folder. A file written there and reported with `addResultFile` appears in the chat under the agent's answer, to open or download. `kind` is `file`, `image`, `video`, `audio` or `model` (3D); the chat shows each its own way. Tell the agent in what you return that the file is shown to the user, so it does not paste the content.
 
+### Show a table, a list or a chart
+
+When what a tool found is better seen than read, hand the chat a view as well as the text you return. It appears under the agent's answer:
+
+```ts
+context.addResultView?.({
+  kind: "table", title: "Prices this week",
+  columns: ["Product", "Price", "In stock"],
+  rows: [["Tea", 3.5, true], ["Coffee", 4.2, false]],
+});
+
+context.addResultView?.({
+  kind: "list", title: "Articles found",
+  items: [{ title: "Release notes", subtitle: "nodejs.org", text: "What changed…", url: "https://nodejs.org/en/blog" }],
+});
+
+context.addResultView?.({
+  kind: "chart", type: "line", title: "Visits",          // type: "bar" or "line"
+  labels: ["Mon", "Tue", "Wed"],
+  series: [{ name: "Site", values: [120, 98, 143] }],     // one number per label; up to 6 series
+});
+```
+
+HydraOps draws them with its own components: a view is data, never HTML, and a link opens only when it is `http` or `https`. A table shows up to 200 rows and a list 50 items; what is left over is counted under the view. A task shows up to 6 views. A view that does not fit (a row that is not a list, a series with fewer values than labels) throws with the reason, so you see it while writing the tool.
+
+The agent still reads only what you return: return the text too, short, and tell it the user already sees the table, so it does not copy it into its answer. Views show in the app's chat, not on Telegram, and not for a call that waited for approval (there `addResultView` is absent, which is why the examples call it with `?.`).
+
 ### Look at what the agent did before
 
 ```ts
@@ -170,6 +197,7 @@ The second argument of `execute`:
 | `hydra.settings()` | The values the user gave on the add-on's card |
 | `filesDir` | This task's folder, for files the task produces |
 | `addResultFile({ absPath, kind, size })` | Shows a file of that folder to the user in the chat |
+| `addResultView(view)` | Shows a table, a list or a chart under the agent's answer |
 | `searchPastTasks(words, limit)` | The running agent's earlier tasks that match |
 | `agentId` | Which agent is running the tool |
 

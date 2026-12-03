@@ -262,6 +262,9 @@
               @for (media of mediaFiles(msg); track media.path) {
                 <app-media-card [file]="media" (zoom)="lightboxUrl.set($event)" />
               }
+              @for (view of resultViews(msg); track $index) {
+                <app-result-view [data]="view" />
+              }
 
               @if (hasVideo(msg)) {
                 <div class="video-frame">
