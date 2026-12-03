@@ -133,7 +133,7 @@
                       }
                       @case ('select') {
                         <select class="key-input" [value]="settingShown(p, s) ?? ''" (change)="setSetting(p.folder, s.name, $any($event.target).value)">
-                          @if (!s.required || settingShown(p, s) === null) { <option value="">{{ 'addons.settingsNone' | translate }}</option> }
+                          @if (s.default === undefined && (!s.required || settingShown(p, s) === null)) { <option value="">{{ 'addons.settingsNone' | translate }}</option> }
                           @for (o of s.options ?? []; track o) { <option [value]="o" [selected]="settingShown(p, s) === o">{{ o }}</option> }
                         </select>
                       }
