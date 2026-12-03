@@ -4,7 +4,7 @@ Las herramientas son lo que separa a un agente que *contesta* de uno que *hace*.
 
 ![La vista Add-ons: nativos, propios y servidores MCP](../img/es/addons.png)
 
-Cada add-on es una tarjeta que empieza **plegada**, con su nombre y la primera línea de lo que hace. Una tarjeta con más para mostrar (una descripción más larga, el campo de su clave) tiene a la derecha una flecha que la despliega; lo que despliegas queda desplegado.
+Cada add-on es una tarjeta que empieza **plegada**, con su nombre y la primera línea de lo que hace. Una tarjeta con más para mostrar (una descripción más larga, el campo de su clave) tiene a la derecha una flecha que la despliega; lo que desplegás queda desplegado.
 
 ## Add-ons nativos
 
@@ -15,14 +15,14 @@ Vienen con la aplicación. Hoy son:
 - `perplexity_search` — pregunta a Perplexity (Sonar): busca en la web y devuelve una respuesta razonada con sus fuentes citadas; la clave se pega en su tarjeta y viaja por el key-proxy.
 - `fetch_url` — descargar y leer una página.
 - `browser_read` — lee la página abierta en el panel del navegador junto al chat (app de escritorio): lo que ve el usuario, sesiones incluidas. `browser_open` navega el panel a una dirección y `browser_act` hace clic, escribe, elige, envía o se desplaza en ella, ambas con aprobación del usuario. Ver [Chat](./06-chat.md#el-panel-del-navegador).
-- `comfy_workflows` — los flujos que guardaste en tu ComfyUI: los lista, prepara uno para correr (una copia, con los archivos que adjuntaste ya subidos, con su tamaño en píxeles anotado, y puestos en sus entradas, y dos defectos comunes de los flujos guardados ya corregidos: un número guardado como texto y un separador de línea invisible dentro de un texto, que traen algunas plantillas oficiales y la conexión de ComfyUI no puede leer; además le dice al agente qué valores vienen de otro nodo, como un ancho que sale de un selector de resolución, para que no informe como usado el número escrito en ese campo; y lista los modelos que declaran los cargadores del flujo, como los traen las plantillas oficiales con su carpeta y su enlace de descarga, leyendo el archivo que cada cargador tiene puesto ahora, también cuando esa elección se hizo en el panel de un subgrafo, y diciendo cuáles no tiene tu ComfyUI) y trae lo que guardó un trabajo; su «set» escribe valores en esa copia por dirección (un prompt, una semilla, una región de recorte) conservando los valores que el set_workflow_slot de la conexión ComfyUI descartaría. Trabaja junto con la conexión de ComfyUI, que es la que corre el flujo, y llega a ComfyUI por la dirección configurada en esa conexión (ver [Herramientas](./09-tools.md)). Una generación larga no se espera: el agente te dice que está corriendo y termina su respuesta; preguntale más tarde si terminó y te trae el resultado, o te dice cuánto lleva y te ofrece cancelarla. El último trabajo que lanzó cada agente queda anotado, así que la pregunta no necesita ningún id, aunque la tarea que lo lanzó se haya cortado. Cuando el resultado es una imagen y el modelo del agente ve imágenes, el agente la mira (una copia más liviana; tu archivo es el original) y la compara con lo que pediste antes de informarte. También arma un **flujo nuevo** cuando pides uno que no es ninguno de los guardados ("haceme un flujo que use este checkpoint con este LoRA"): con "create" el agente escribe los nodos y sus conexiones, y la herramienta revisa cada nodo, entrada, conexión y archivo de modelo contra tu ComfyUI (un modelo que nombraste y no está instalado se informa, con los nombres instalados más parecidos, y no se reemplaza por otro), y luego escribe el flujo en el formato que abre la interfaz de ComfyUI, con los nodos ordenados de izquierda a derecha. El agente lo prueba una vez, y "save" lo guarda en tu ComfyUI, en tu lista de flujos, con el nombre que pediste o uno que te informa. Un flujo guardado tuyo nunca se reemplaza: un nombre que ya existe se rechaza.
+- `comfy_workflows` — los flujos que guardaste en tu ComfyUI: los lista, prepara uno para correr (una copia, con los archivos que adjuntaste ya subidos, con su tamaño en píxeles anotado, y puestos en sus entradas, y dos defectos comunes de los flujos guardados ya corregidos: un número guardado como texto y un separador de línea invisible dentro de un texto, que traen algunas plantillas oficiales y la conexión de ComfyUI no puede leer; además le dice al agente qué valores vienen de otro nodo, como un ancho que sale de un selector de resolución, para que no informe como usado el número escrito en ese campo; y lista los modelos que declaran los cargadores del flujo, como los traen las plantillas oficiales con su carpeta y su enlace de descarga, leyendo el archivo que cada cargador tiene puesto ahora, también cuando esa elección se hizo en el panel de un subgrafo, y diciendo cuáles no tiene tu ComfyUI) y trae lo que guardó un trabajo; su «set» escribe valores en esa copia por dirección (un prompt, una semilla, una región de recorte) conservando los valores que el set_workflow_slot de la conexión ComfyUI descartaría. Trabaja junto con la conexión de ComfyUI, que es la que corre el flujo, y llega a ComfyUI por la dirección configurada en esa conexión (ver [Herramientas](./09-tools.md)). Una generación larga no se espera: el agente te dice que está corriendo y termina su respuesta; preguntale más tarde si terminó y te trae el resultado, o te dice cuánto lleva y te ofrece cancelarla. El último trabajo que lanzó cada agente queda anotado, así que la pregunta no necesita ningún id, aunque la tarea que lo lanzó se haya cortado. Cuando el resultado es una imagen y el modelo del agente ve imágenes, el agente la mira (una copia más liviana; tu archivo es el original) y la compara con lo que pediste antes de informarte. También arma un **flujo nuevo** cuando pedís uno que no es ninguno de los guardados ("haceme un flujo que use este checkpoint con este LoRA"): con "create" el agente escribe los nodos y sus conexiones, y la herramienta revisa cada nodo, entrada, conexión y archivo de modelo contra tu ComfyUI (un modelo que nombraste y no está instalado se informa, con los nombres instalados más parecidos, y no se reemplaza por otro), y luego escribe el flujo en el formato que abre la interfaz de ComfyUI, con los nodos ordenados de izquierda a derecha. El agente lo prueba una vez, y "save" lo guarda en tu ComfyUI, en tu lista de flujos, con el nombre que pediste o uno que te informa. Un flujo guardado tuyo nunca se reemplaza: un nombre que ya existe se rechaza.
 - `comfy_download_model` — baja un modelo que necesita un flujo a la carpeta donde tu ComfyUI lee ese tipo de modelo, que informa el propio ComfyUI: funciona con cualquier instalación (portable, de escritorio, desde git, en otro disco, con carpetas de modelos extra) sin decirle a HydraOps dónde está. Solo https y solo archivos `.safetensors` o `.gguf` (formatos que no pueden ejecutar código al cargarse), nunca sobre un archivo existente y solo para un ComfyUI en esta computadora. Cada descarga espera tu aprobación; corre en segundo plano, y `comfy_workflows` ("downloads") dice cuánto avanzó. Para un modelo que declara el flujo, el agente usa el enlace que viene en el propio flujo. Los enlaces de Hugging Face y Civitai usan el token o la clave que guardaste en [Herramientas](./09-tools.md): un modelo gated de Hugging Face (después de aceptar sus condiciones en su página) y un modelo de Civitai que pide sesión iniciada también se bajan, y la clave va solo a ese sitio, nunca al servidor del que sale el archivo. Un modelo de Civitai marcado como adulto no se baja mientras el contenido adulto esté bloqueado. Un agente que tiene esta herramienta ya no recibe `download_model` de la conexión ComfyUI, que escribe en la carpeta propia de comfy-cli y se niega cuando la conexión tiene una dirección configurada.
 - `image_edit` — ediciones simples de una imagen de la tarea, de un adjunto o de un archivo que dejó una respuesta anterior de la conversación, sin GPU: su tamaño y el recuadro del sujeto, recortar, voltear, rotar, escalar, quitar el fondo liso alrededor, volver transparente un fondo liso (un sprite o un logo pasa a PNG con alfa), o componer varias imágenes en un lienzo (una hoja de vistas a partir de imágenes sueltas, un perfil espejado junto al original, con `equal_heights` para que las figuras midan lo mismo). El resultado se guarda como PNG en la carpeta de la tarea, aparece en el chat y el agente lo ve para revisar su propio trabajo. No toca nada fuera de la tarea, así que corre sin aprobación.
 - `calendar_list`, `calendar_add`, `calendar_update`, `calendar_remove` — el calendario compartido (ver [Tareas programadas](./10-scheduled-tasks.md)): el agente lee la agenda, agrega una nota libremente, y programa una acción, cambia o quita una entrada con tu aprobación.
 - `youtube_transcript` — transcripción de un vídeo de YouTube, sin clave.
 - `remember` — el agente guarda notas duraderas en su propia memoria (ver [Agentes](./05-agents.md)).
 - `recall` — el agente busca en sus conversaciones pasadas, más allá del historial reciente.
-- `hydraops_docs` — el agente lee este manual, tal como viene con la versión que tienes instalada: la lista de páginas, una búsqueda por palabras, y una página o una sección por vez. Pregúntale cómo se hace algo en HydraOps y lo consulta en vez de responder de memoria. En inglés o en español. Un agente que creaste antes de que existiera esta herramienta la recibe desde su `tools.md`, como cualquier otra.
+- `hydraops_docs` — el agente lee este manual, tal como viene con la versión que tenés instalada: la lista de páginas, una búsqueda por palabras, y una página o una sección por vez. Preguntale cómo se hace algo en HydraOps y lo consulta en vez de responder de memoria. En inglés o en español. Un agente que creaste antes de que existiera esta herramienta la recibe desde su `tools.md`, como cualquier otra.
 - `create_addon` — el agente propone un add-on que escribió: leés todos los archivos en una tarjeta del chat, y lo que aprobás queda instalado y apagado. Ver [Que lo escriba un agente](./17-developing-addons.md#que-lo-escriba-un-agente).
 - `delegate_task` — el agente le pasa una tarea a otro agente por su nombre; la respuesta aparece en el chat del otro (ver [Agentes](./05-agents.md)).
 
@@ -32,7 +32,7 @@ Todos pasan por un **guard de seguridad** que bloquea rutas de credenciales, com
 
 ## Tus add-ons (`my_addons/`)
 
-Puedes escribir herramientas propias: cada una es una carpeta dentro de `my_addons/` (en la carpeta de datos) con un pequeño módulo que exporta la herramienta. Se cargan cuando HydraOps arranca, y cada vez que pulsas **Recargar** en la vista Add-ons: después de copiar uno o editarlo, púlsalo y el add-on se vuelve a leer, sin reiniciar nada. Cada uno aparece en esa vista con una tarjeta propia. La carpeta es tuya: nada de lo que trae la aplicación vive en ella, y en una instalación desde el código Git la ignora. Hay un ejemplo comentado para copiar en [`examples/my_addons`](https://github.com/TraX22/HydraOps/tree/main/examples/my_addons), y [Desarrollar add-ons](./17-developing-addons.md) es la guía para escribir uno: recetas, qué recibe una herramienta y cómo compartirlo.
+Podés escribir herramientas propias: cada una es una carpeta dentro de `my_addons/` (en la carpeta de datos) con un pequeño módulo que exporta la herramienta. Se cargan cuando HydraOps arranca, y cada vez que pulsás **Recargar** en la vista Add-ons: después de copiar uno o editarlo, pulsalo y el add-on se vuelve a leer, sin reiniciar nada. Cada uno aparece en esa vista con una tarjeta propia. La carpeta es tuya: nada de lo que trae la aplicación vive en ella, y en una instalación desde el código Git la ignora. Hay un ejemplo comentado para copiar en [`examples/my_addons`](https://github.com/TraX22/HydraOps/tree/main/examples/my_addons), y [Desarrollar add-ons](./17-developing-addons.md) es la guía para escribir uno: recetas, qué recibe una herramienta y cómo compartirlo.
 
 Un add-on que no carga no desaparece sin más: la vista Add-ons muestra una tarjeta para su carpeta, marcada **No cargado**, con el motivo. Es lo que dijo el entorno ante un error de sintaxis o un paquete que no encontró (con el archivo y la línea), una carpeta sin `index.ts` ni `index.js`, un módulo que no exporta ninguna herramienta, o una herramienta a la que le falta `name`, `description`, `schema` o `execute`. Una herramienta no puede llevar el nombre de otra que ya existe, nativa o de otro add-on: no se carga y la tarjeta lo dice, así un add-on nunca reemplaza en silencio una herramienta que le diste a un agente.
 
@@ -46,7 +46,7 @@ Junto a su código, un add-on puede tener un `addon.json` que dice qué es y qu�
   "name": "luces-casa",
   "title": "Luces de casa",
   "version": "1.0.0",
-  "author": "tú",
+  "author": "vos",
   "license": "MIT",
   "description": "Prende y apaga las luces, y dice cuáles están prendidas.",
   "tools": {
@@ -67,7 +67,7 @@ Un add-on sin el archivo sigue funcionando como siempre, marcado "Copiado a mano
 Una instalación desde el código corre un add-on con un cargador de TypeScript; la app instalada lo corre como Node puro, que solo le quita los tipos. De ahí salen dos cosas, y de la primera se ocupa HydraOps:
 
 - **Tus propios archivos se pueden importar con o sin extensión.** `./lib/words`, `./lib/words.ts`, `./lib/words.js` (como lo escribe TypeScript) y una carpeta por su nombre (su `index.ts`) funcionan, en las dos.
-- **Escribe TypeScript al que solo haya que quitarle los tipos.** Un `enum`, o un constructor que declara campos (`constructor(private host: string)`), hay que reescribirlo para que corra: anda desde el código y falla en la app instalada. Usa un objeto `const` o una unión de textos en vez de un enum, y declara los campos en la clase. Un add-on que los tiene no se puede instalar del catálogo ni de GitHub: la vista previa dice dónde.
+- **Escribí TypeScript al que solo haya que quitarle los tipos.** Un `enum`, o un constructor que declara campos (`constructor(private host: string)`), hay que reescribirlo para que corra: anda desde el código y falla en la app instalada. Usá un objeto `const` o una unión de textos en vez de un enum, y declará los campos en la clase. Un add-on que los tiene no se puede instalar del catálogo ni de GitHub: la vista previa dice dónde.
 
 ### Un servicio con clave (`services`)
 
@@ -98,13 +98,13 @@ execute: async ({ city }: { city: string }, context: any) => {
 - **La clave se escribe en la tarjeta del add-on**, debajo del servicio, y se guarda en el almacén cifrado. Nunca está en los archivos del add-on, en lo que recibe la herramienta ni en su entorno, y los agentes no la ven.
 - **Se envía a esa dirección y a ninguna otra.** Un pedido puede ir a cualquier ruta debajo de la `url` del servicio, nunca por encima ni a otro servidor, y una redirección se le devuelve a la herramienta en vez de seguirla. Una cabecera `Authorization` o una cookie que el código ponga por su cuenta se descarta.
 - **La dirección debe ser https**, o http sin cifrar hacia esta computadora o tu red local. Una cabecera que autentica (`Authorization`, `Cookie`) debe tomar su valor de un secreto: una clave escrita en el archivo se rechaza.
-- **Un servicio que cada persona corre en su casa** (un Home Assistant, un NAS) declara `"userUrl": true`: `url` es entonces donde suele estar, y la tarjeta tiene un campo para la dirección real. Una clave se escribe para una dirección, así que si mudas el servicio a otro equipo hay que escribirla de nuevo.
+- **Un servicio que cada persona corre en su casa** (un Home Assistant, un NAS) declara `"userUrl": true`: `url` es entonces donde suele estar, y la tarjeta tiene un campo para la dirección real. Una clave se escribe para una dirección, así que si mudás el servicio a otro equipo hay que escribirla de nuevo.
 - **Una clave sin la cual el servicio igual responde** se marca `"optional": true`: sin ella el pedido sale sin clave.
-- Antes de que des la clave, `hydra.fetch` lanza un error que nombra la que falta; una herramienta que lo deja pasar se lo dice al agente, y el agente a ti.
+- Antes de que des la clave, `hydra.fetch` lanza un error que nombra la que falta; una herramienta que lo deja pasar se lo dice al agente, y el agente a vos.
 
 La vista previa de un add-on lista sus servicios y las claves que piden antes de que lo instales. Una actualización que agrega un servicio, o apunta uno a otra dirección o le cambia las cabeceras, deja el add-on apagado hasta que lo prendas, y una clave escrita para el servidor anterior no se usa para el nuevo.
 
-Lo que esto no hace: un add-on es código que corre en tu computadora como tú, y un código que se proponga encontrar una clave puede buscarla donde tú puedes. El key-proxy mantiene la clave fuera de las manos de la herramienta, del contexto del modelo, de la base de datos y de las copias de seguridad; no vuelve seguro un código en el que no confías. Lee lo que instalas.
+Lo que esto no hace: un add-on es código que corre en tu computadora como vos, y un código que se proponga encontrar una clave puede buscarla donde vos podés. El key-proxy mantiene la clave fuera de las manos de la herramienta, del contexto del modelo, de la base de datos y de las copias de seguridad; no vuelve seguro un código en el que no confiás. Leé lo que instalás.
 
 ### Una conexión y skills dentro de un add-on
 
@@ -149,13 +149,13 @@ Son del add-on, así que lo siguen:
 - **El interruptor del add-on vale para todo lo que trae.** Apagado, sus herramientas están apagadas, su conexión queda apagada y sus skills no se instalan. Un add-on recién instalado está apagado.
 - **Actualizar el add-on las actualiza.** Los valores que le diste a las variables de la conexión y su clave se conservan; una actualización que trae una conexión o una skill que no traía, o cambia cómo arranca la conexión o lo que hacen sus herramientas, deja el add-on apagado hasta que lo prendas.
 - **Quitar el add-on las quita**, y olvida la clave de la conexión. No se pueden quitar de a una desde sus propias vistas.
-- **Nada tuyo se reemplaza.** Si ya tienes una conexión o una skill con ese nombre que no es de este add-on, la tuya se queda y la tarjeta del add-on dice que la suya no se agregó.
+- **Nada tuyo se reemplaza.** Si ya tenés una conexión o una skill con ese nombre que no es de este add-on, la tuya se queda y la tarjeta del add-on dice que la suya no se agregó.
 
 La vista previa de un add-on muestra lo que trae antes de que lo instales: cómo arranca la conexión o dónde está, y lo que encuentra una lectura del texto de cada skill.
 
 ### La tarjeta de un add-on
 
-Cada add-on tuyo tiene una tarjeta en la vista Add-ons: su nombre, versión, autor y licencia, sus herramientas con lo que hace cada una, un interruptor que las prende o apaga todas, y qué agentes lo tienen. Las herramientas que trae HydraOps aparecen juntas bajo su propio título, plegadas una vez que tienes add-ons propios.
+Cada add-on tuyo tiene una tarjeta en la vista Add-ons: su nombre, versión, autor y licencia, sus herramientas con lo que hace cada una, un interruptor que las prende o apaga todas, y qué agentes lo tienen. Las herramientas que trae HydraOps aparecen juntas bajo su propio título, plegadas una vez que tenés add-ons propios.
 
 Un add-on que pide **ajustes** (una carpeta, una opción, un número) los muestra como un formulario en su tarjeta; **Guardar ajustes** los guarda, y uno obligatorio que sigue vacío se marca. Quitar el add-on los olvida. Cómo los declara y los lee un add-on: [Desarrollar add-ons](./17-developing-addons.md#pedirle-ajustes-al-usuario).
 
@@ -165,31 +165,31 @@ Un add-on que pide **ajustes** (una carpeta, una opción, un número) los muestr
 
 **Recargar**, arriba de tus add-ons, vuelve a leer `my_addons/`: una carpeta nueva o cuyos archivos cambiaron se carga de nuevo, una que ya no está pierde sus herramientas, y el resto queda como estaba. Instalar, actualizar y quitar un add-on desde esta vista lo hacen solos. La aplicación y sus workers lo siguen: una tarea que empieza después tiene los add-ons como están ahora, y una que ya estaba corriendo termina con las herramientas con que empezó.
 
-Un add-on se sigue leyendo solo cuando se pide: guardar un archivo no hace nada hasta que pulses Recargar. Y lo que se había cargado antes queda en memoria hasta que HydraOps reinicie, porque el código ya cargado no se puede descargar. Para add-ons de pocos kilobytes eso no importa; si recargas cientos de veces mientras escribes uno, un reinicio devuelve esa memoria.
+Un add-on se sigue leyendo solo cuando se pide: guardar un archivo no hace nada hasta que pulses Recargar. Y lo que se había cargado antes queda en memoria hasta que HydraOps reinicie, porque el código ya cargado no se puede descargar. Para add-ons de pocos kilobytes eso no importa; si recargás cientos de veces mientras escribís uno, un reinicio devuelve esa memoria.
 
 ### Add-ons del catálogo
 
 Debajo de tus add-ons, la vista Add-ons lista los publicados en el catálogo de HydraOps. **Ver e instalar** abre una vista previa antes de escribir nada: qué es el add-on, cada una de sus herramientas con lo que hace, y todos los archivos de su código.
 
 - **Se instala apagado.** Su carpeta se escribe en `my_addons/` y se carga en el momento, sin reiniciar nada, pero ningún agente puede usar sus herramientas hasta que lo prendas en su tarjeta. Después suma sus herramientas a los agentes que deban tenerlas.
-- **Lo que instalas es lo que leíste.** Si el catálogo cambia entre la vista previa y la instalación, no se escribe nada y se te pide mirar de nuevo.
+- **Lo que instalás es lo que leíste.** Si el catálogo cambia entre la vista previa y la instalación, no se escribe nada y se te pide mirar de nuevo.
 - **El código que no puede cargar se rechaza.** Un add-on puede importar `zod`, lo que trae Node.js y sus propios archivos. Uno que importa otra cosa, o un archivo fuera de su carpeta, no tiene botón de instalar, y la vista previa nombra la importación.
-- **Tus carpetas nunca se reemplazan.** Si en `my_addons/` ya hay una carpeta con ese nombre que copiaste tú, el del catálogo no se puede instalar encima.
+- **Tus carpetas nunca se reemplazan.** Si en `my_addons/` ya hay una carpeta con ese nombre que copiaste vos, el del catálogo no se puede instalar encima.
 
-Cuando el catálogo tiene una versión más nueva, la tarjeta del add-on lo dice. La vista previa de una actualización muestra qué cambia: cada herramienta marcada como nueva, cambiada o igual, y los archivos que cambian. Si las herramientas son las mismas y hacen lo mismo, el add-on conserva su interruptor como lo dejaste. Si la actualización trae una herramienta nueva, o una que hace otra cosa que antes, el add-on queda apagado después de actualizar y lo prendes de nuevo cuando lo hayas leído. Los archivos del add-on que editaste tú se reemplazan al actualizar, y antes se te pregunta.
+Cuando el catálogo tiene una versión más nueva, la tarjeta del add-on lo dice. La vista previa de una actualización muestra qué cambia: cada herramienta marcada como nueva, cambiada o igual, y los archivos que cambian. Si las herramientas son las mismas y hacen lo mismo, el add-on conserva su interruptor como lo dejaste. Si la actualización trae una herramienta nueva, o una que hace otra cosa que antes, el add-on queda apagado después de actualizar y lo prendés de nuevo cuando lo hayas leído. Los archivos del add-on que editaste vos se reemplazan al actualizar, y antes se te pregunta.
 
 ### Add-ons desde GitHub
 
-La misma vista tiene una caja, **Desde GitHub**: pega la dirección de un repositorio público que tenga un add-on (su raíz, o cualquier carpeta con un `addon.json`) y HydraOps lista los add-ons que encuentra. Cada uno abre la misma vista previa que uno del catálogo, y se instala igual: cargado en el momento y apagado.
+La misma vista tiene una caja, **Desde GitHub**: pegá la dirección de un repositorio público que tenga un add-on (su raíz, o cualquier carpeta con un `addon.json`) y HydraOps lista los add-ons que encuentra. Cada uno abre la misma vista previa que uno del catálogo, y se instala igual: cargado en el momento y apagado.
 
 - **Nadie en HydraOps lo revisó.** El catálogo se revisa antes de que entre algo. Un repositorio es lo que publicó su dueño. La vista previa lo dice, y el add-on instalado conserva la marca "No verificado por HydraOps" en su tarjeta, junto al repositorio del que vino.
-- **Se instala en un commit.** Lo que lees es el repositorio en el commit que muestra la vista previa, y ese commit es el que se escribe. Una rama que avanza después no cambia nada en tu computadora.
-- **Las actualizaciones las pides tú.** **Buscar actualización**, en la tarjeta, le pregunta a GitHub si los archivos del add-on cambiaron desde entonces. Si cambiaron, se abre la vista previa de la actualización, con lo que cambia, en el commit nuevo. Un commit en otra parte del repositorio no es una actualización.
-- **Un nombre, un origen.** Un add-on se instala con el `name` que da su `addon.json`. Si en `my_addons/` ya hay uno con ese nombre de otro origen (el catálogo, otro repositorio, o copiado por ti), no se reemplaza: quítalo primero.
+- **Se instala en un commit.** Lo que leés es el repositorio en el commit que muestra la vista previa, y ese commit es el que se escribe. Una rama que avanza después no cambia nada en tu computadora.
+- **Las actualizaciones las pedís vos.** **Buscar actualización**, en la tarjeta, le pregunta a GitHub si los archivos del add-on cambiaron desde entonces. Si cambiaron, se abre la vista previa de la actualización, con lo que cambia, en el commit nuevo. Un commit en otra parte del repositorio no es una actualización.
+- **Un nombre, un origen.** Un add-on se instala con el `name` que da su `addon.json`. Si en `my_addons/` ya hay uno con ese nombre de otro origen (el catálogo, otro repositorio, o copiado por vos), no se reemplaza: quitalo primero.
 
 Los archivos de la carpeta que un add-on no puede traer (imágenes, binarios, cualquier cosa demasiado grande) quedan afuera y la vista previa los nombra. GitHub permite una cantidad limitada de pedidos por hora desde una misma red sin cuenta; cuando se agota, la vista lo dice y vuelve a funcionar más tarde.
 
-Ojo: un add-on es código y se ejecuta sin restricción, lo hayas escrito tú o lo hayas instalado. La vista previa está para que lo leas; instala solo lo que te da confianza.
+Ojo: un add-on es código y se ejecuta sin restricción, lo hayas escrito vos o lo hayas instalado. La vista previa está para que lo leas; instalá solo lo que te da confianza.
 
 Decile a HydraOps qué hace tu herramienta agregando un campo `risk` al objeto exportado: `{ readsExternal: true }` si devuelve texto escrito por terceros (una página, un feed, una bandeja de entrada), `{ sensitive: true }` si actúa o manda algo hacia afuera, o ambos. Una herramienta que no declara nada se trata como las dos cosas — la suposición segura. Ver [Seguridad](./13-security.md).
 
@@ -211,11 +211,11 @@ MCP (Model Context Protocol) es el estándar para conectar herramientas de terce
 
 ### La clave de una conexión
 
-No escribas una clave en ese cuadro. Escribe su **nombre**, como `{{secret:NOMBRE}}`, donde va la clave en una cabecera (`NOMBRE` en mayúsculas, como una variable de entorno). La tarjeta de la conexión muestra entonces un campo para ella: lo que escribes ahí se guarda en el almacén cifrado, junto a tus otras claves, y nunca en la entrada de la conexión.
+No escribas una clave en ese cuadro. Escribí su **nombre**, como `{{secret:NOMBRE}}`, donde va la clave en una cabecera (`NOMBRE` en mayúsculas, como una variable de entorno). La tarjeta de la conexión muestra entonces un campo para ella: lo que escribís ahí se guarda en el almacén cifrado, junto a tus otras claves, y nunca en la entrada de la conexión.
 
 - La entrada guarda solo el nombre, así que la clave no está en la base de datos, ni en las copias de seguridad, ni en el cuadro **Editar JSON**.
 - Los agentes y los workers nunca la tienen. Un worker llega a esa conexión a través del key-proxy, que añade la clave al salir, hacia la dirección que da la entrada y hacia ninguna otra; una redirección se devuelve, no se sigue.
-- Una clave pertenece a una conexión en una dirección. Si le cambias el nombre a la conexión o la apuntas a otro servidor, queda sin clave hasta que la escribas de nuevo: una clave nunca se envía a un lugar para el que no la escribiste.
+- Una clave pertenece a una conexión en una dirección. Si le cambiás el nombre a la conexión o la apuntás a otro servidor, queda sin clave hasta que la escribas de nuevo: una clave nunca se envía a un lugar para el que no la escribiste.
 - La dirección tiene que ser `https`. El `http` sin cifrar se acepta solo para esta computadora o tu red local (un Home Assistant en casa); por internet la clave viajaría a la vista, así que no se guarda ninguna y la tarjeta lo dice.
 - La tarjeta dice si la clave está puesta y tiene un botón para quitarla. Al quitar la conexión se quita su clave.
 - Una conexión del catálogo que necesita clave la declara igual, con un enlace a dónde se consigue. Una clave sin la cual el servicio igual responde aparece como opcional, y sin ella el pedido sale sin clave.
@@ -237,14 +237,14 @@ No escribas una clave en ese cuadro. Escribe su **nombre**, como `{{secret:NOMBR
 
 La diferencia está en cómo le llega la clave. A un programa no se llega a través del key-proxy: hay que **entregarle** la clave. Entonces, cuando HydraOps arranca el programa, el worker le pide al key-proxy las claves de esa conexión, las pone en los argumentos o en el entorno del programa y no las guarda en ningún otro lado.
 
-- El key-proxy entrega una clave solo para una conexión que es un programa así (nunca la de un proveedor, nunca la de una conexión a la que se llega por una URL), y solo a quien presente un token que escribe en cada arranque en un archivo que solo tú puedes leer. Otro usuario de la máquina, o una página en tu navegador, no recibe nada.
-- La clave pertenece a ese programa: si cambias el comando, sus argumentos, su carpeta o los nombres de sus variables, la conexión queda sin clave hasta que la escribas de nuevo.
+- El key-proxy entrega una clave solo para una conexión que es un programa así (nunca la de un proveedor, nunca la de una conexión a la que se llega por una URL), y solo a quien presente un token que escribe en cada arranque en un archivo que solo vos podés leer. Otro usuario de la máquina, o una página en tu navegador, no recibe nada.
+- La clave pertenece a ese programa: si cambiás el comando, sus argumentos, su carpeta o los nombres de sus variables, la conexión queda sin clave hasta que la escribas de nuevo.
 - Si el programa repite su propia clave en una respuesta, se quita antes de que llegue al modelo, al registro de la tarea o a un log.
 - Una clave opcional que no diste se omite: su variable no se define, y su argumento se va junto con la opción que lo precede.
 
-Lo que esto no cambia: **el programa mismo tiene la clave**, como debe para usarla, así que instala solo los que te merezcan confianza. Y, como con todo el almacén de claves, un programa que corre con tu propio usuario puede leer lo que tu usuario puede leer.
+Lo que esto no cambia: **el programa mismo tiene la clave**, como debe para usarla, así que instalá solo los que te merezcan confianza. Y, como con todo el almacén de claves, un programa que corre con tu propio usuario puede leer lo que tu usuario puede leer.
 
-Una clave que ya escribiste directamente en una cabecera sigue funcionando. Para mudarla, reemplázala por `{{secret:NOMBRE}}` y escríbela en la tarjeta.
+Una clave que ya escribiste directamente en una cabecera sigue funcionando. Para mudarla, reemplazala por `{{secret:NOMBRE}}` y escribila en la tarjeta.
 
 Cada servidor tiene su interruptor, y la vista muestra su estado real según lo reportan los workers: Conectado, Conectando…, Error de conexión, Tiempo agotado, Apagado.
 
@@ -258,7 +258,7 @@ Cuando un agente le pasa a una conexión un archivo que la conversación nombra 
 
 Algunas herramientas responden con una imagen: una captura del visor de Blender, una captura de página de un servidor de navegador. Si el modelo del agente ve imágenes (los modelos de chat de OpenAI, Anthropic y Gemini, y otros cuyo nombre lo indica), la imagen se le muestra justo después del resultado de la herramienta, así puede comprobar de verdad su trabajo; las dos más recientes siguen adjuntas mientras dura la tarea. A un modelo que no ve imágenes se le dice claramente que no se le mostró, para que no afirme haberla mirado.
 
-Con un modelo local, pon `LOCAL_LLM_VISION=1` en el `.env` si tu servidor tiene cargado el proyector multimodal. `HYDRA_TOOL_IMAGES=off` lo desactiva para todos los modelos y `all` lo fuerza.
+Con un modelo local, poné `LOCAL_LLM_VISION=1` en el `.env` si tu servidor tiene cargado el proyector multimodal. `HYDRA_TOOL_IMAGES=off` lo desactiva para todos los modelos y `all` lo fuerza.
 
 ### Qué hace cada herramienta (`toolRisk`)
 

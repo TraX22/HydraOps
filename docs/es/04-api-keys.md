@@ -2,7 +2,7 @@
 
 ## Poner una clave de API
 
-En **Configuración → Claves API** hay un campo por proveedor: OpenAI, Anthropic, Gemini, Groq, xAI, Mistral, DeepSeek, Qwen, Kimi, GLM, MiniMax, OpenRouter y Leonardo. Pega la clave y guarda. No hace falta rellenarlos todos: con un proveedor ya funcionan los agentes que usen sus modelos.
+En **Configuración → Claves API** hay un campo por proveedor: OpenAI, Anthropic, Gemini, Groq, xAI, Mistral, DeepSeek, Qwen, Kimi, GLM, MiniMax, OpenRouter y Leonardo. Pegá la clave y guardá. No hace falta rellenarlos todos: con un proveedor ya funcionan los agentes que usen sus modelos.
 
 ![La vista Configuración, con las claves siempre enmascaradas](../img/es/config.png)
 
@@ -34,7 +34,7 @@ Los modelos de proveedores sin clave aparecen como "no disponible" hasta que pon
 
 ## Modelo local
 
-Si tienes un servidor local compatible con OpenAI (llama.cpp, LM Studio, vLLM, Ollama…), se configura con tres variables en el archivo `.env` del proyecto (o del servidor, en modo headless):
+Si tenés un servidor local compatible con OpenAI (llama.cpp, LM Studio, vLLM, Ollama…), se configura con tres variables en el archivo `.env` del proyecto (o del servidor, en modo headless):
 
 ```bash
 LOCAL_LLM_URL=http://127.0.0.1:8080/v1   # la URL de tu servidor
@@ -42,7 +42,7 @@ LOCAL_LLM_KEY=                           # si tu servidor pide clave; si no, vac
 LOCAL_LLM_MODEL=mi-modelo                # el nombre que tu servidor anuncia
 ```
 
-Viven en el `.env` a propósito y los workers lo releen **en cada tarea**: puedes cambiar de servidor o de modelo local sin reiniciar nada. En la lista de modelos, el local aparece con la etiqueta "Local:".
+Viven en el `.env` a propósito y los workers lo releen **en cada tarea**: podés cambiar de servidor o de modelo local sin reiniciar nada. En la lista de modelos, el local aparece con la etiqueta "Local:".
 
 Si tu servidor local soporta visión (un modelo multimodal con su proyector), los agentes también podrán ver las imágenes que adjuntes en el chat.
 

@@ -2,48 +2,48 @@
 
 La sección **Herramientas** de la barra lateral conecta HydraOps con servicios externos. No confundir con los [Add-ons](./08-addons.md): un add-on es una herramienta que *usan los agentes* (buscar en la web, leer una página); una herramienta de esta sección es un **conector** que te deja *operar HydraOps desde fuera*.
 
-Cada herramienta es una tarjeta. Las tarjetas empiezan **plegadas**, mostrando su nombre y una línea; la flecha a la derecha de una tarjeta la despliega para ver y cambiar sus ajustes, y lo que despliegas queda desplegado. El interruptor ON/OFF funciona también con la tarjeta plegada.
+Cada herramienta es una tarjeta. Las tarjetas empiezan **plegadas**, mostrando su nombre y una línea; la flecha a la derecha de una tarjeta la despliega para ver y cambiar sus ajustes, y lo que desplegás queda desplegado. El interruptor ON/OFF funciona también con la tarjeta plegada.
 
 Hoy están **Telegram** (hablar con tus agentes desde el móvil), **GitHub**, **[Git](#git-commits-ramas-y-envíos-a-github)** (commits, ramas y envíos desde las carpetas que elijas), **[Hugging Face](#hugging-face-modelos-datasets-y-spaces)** (modelos, datasets y Spaces), **[Civitai](#civitai-modelos-palabras-disparadoras-y-ajustes-de-ejemplo)** (modelos, palabras disparadoras y ajustes de ejemplo), las **[Skills](#skills-habilidades-para-los-agentes)** (las habilidades que los agentes leen cuando una tarea las necesita) y las **[Conexiones](#conexiones-servidores-mcp-listos-para-usar)** (aplicaciones y servicios que los agentes pueden manejar) y **[X](#x-tus-cuentas-publicadas-con-tu-aprobación)** (tus cuentas de X). Discord, Signal y Reddit aparecen como "próximamente".
 
 ## Telegram: manejar los agentes desde el móvil
 
-Con el bot de Telegram le escribes a un agente desde el teléfono y recibes su respuesta, igual que en el chat de la aplicación.
+Con el bot de Telegram le escribís a un agente desde el teléfono y recibís su respuesta, igual que en el chat de la aplicación.
 
-### 1. Crea el bot en Telegram
+### 1. Creá el bot en Telegram
 
-En Telegram, abre una conversación con **@BotFather** (el bot oficial que crea bots) y envía `/newbot`. Sigue los pasos (un nombre y un usuario que termine en `bot`). Al terminar te da un **token** con esta pinta:
+En Telegram, abrí una conversación con **@BotFather** (el bot oficial que crea bots) y enviá `/newbot`. Seguí los pasos (un nombre y un usuario que termine en `bot`). Al terminar te da un **token** con esta pinta:
 
 ```
 123456789:AAF-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 ```
 
-BotFather también te da el enlace a tu bot (`t.me/TuBot`). Guárdalo: es donde escribirás **tú**, no en el chat de BotFather.
+BotFather también te da el enlace a tu bot (`t.me/TuBot`). Guardalo: es donde vas a escribir **vos**, no en el chat de BotFather.
 
-### 2. Configúralo en HydraOps
+### 2. Configuralo en HydraOps
 
-Ve a **Herramientas → Telegram** y:
+Andá a **Herramientas → Telegram** y:
 
-1. **Pega el token** en el campo y pulsa **Guardar**. La insignia pasa a "Token configurado". El token va al almacén de claves cifrado de HydraOps, fuera del proyecto — nunca al repositorio, la base de datos ni ningún `.env` (ver [Seguridad](./13-security.md)).
-2. **Elige un agente predeterminado** (opcional): con él, los mensajes normales van a ese agente sin tener que nombrarlo.
-3. **Genera un código de emparejamiento** con el botón. Es un número corto que autoriza a quien lo use.
-4. **Activa** el interruptor (ON). El bot empieza a escuchar en segundos, sin reiniciar nada.
+1. **Pegá el token** en el campo y pulsá **Guardar**. La insignia pasa a "Token configurado". El token va al almacén de claves cifrado de HydraOps, fuera del proyecto — nunca al repositorio, la base de datos ni ningún `.env` (ver [Seguridad](./13-security.md)).
+2. **Elegí un agente predeterminado** (opcional): con él, los mensajes normales van a ese agente sin tener que nombrarlo.
+3. **Generá un código de emparejamiento** con el botón. Es un número corto que autoriza a quien lo use.
+4. **Activá** el interruptor (ON). El bot empieza a escuchar en segundos, sin reiniciar nada.
 
-### 3. Vincula tu teléfono
+### 3. Vinculá tu teléfono
 
-Abre **tu** bot en Telegram (el enlace `t.me/…` de BotFather) y envía:
+Abrí **tu** bot en Telegram (el enlace `t.me/…` de BotFather) y enviá:
 
 ```
 /start <código de emparejamiento>
 ```
 
-Si el código coincide, tu cuenta queda autorizada y ya puedes hablar con los agentes. Cualquier persona que no esté autorizada solo puede intentar emparejarse: sin un código válido, el bot no responde a sus mensajes.
+Si el código coincide, tu cuenta queda autorizada y ya podés hablar con los agentes. Cualquier persona que no esté autorizada solo puede intentar emparejarse: sin un código válido, el bot no responde a sus mensajes.
 
 ### Comandos
 
 El bot usa **los mismos comandos que el chat de la aplicación** (ver [Comandos](./15-commands.md)): `/agents`, `/use <agente>`, `/delegate`, `/tasks`, `/status`, `/remember`, `/recall`, `/crons`, `/cron`, `/pause`, `/resume`, `/run`, `/model`, `/tools`, `/grant`… con sus alias en español. Los que solo tienen sentido con la interfaz (`/oneshot`, `/close`, `/profile`, `/lang`, `/theme`) responden con un aviso.
 
-| Escribes | Qué pasa |
+| Escribís | Qué pasa |
 |---|---|
 | `/<agente> <mensaje>` | Envía un mensaje puntual a ese agente (ej. `/elena resume esto`) y el bot te devuelve la respuesta. |
 | `/use <agente>` | Fija el agente activo de este chat de Telegram. |
@@ -54,7 +54,7 @@ El código responde con marco monoespaciado, así que un "hola mundo" pedido a u
 
 ### Control de acceso
 
-Como el bot es alcanzable por cualquiera que conozca su usuario, el acceso se controla con una **lista de autorizados** (los IDs de Telegram que pueden usarlo) más el **código de emparejamiento**. Puedes editar la lista a mano desde la tarjeta —añadir o quitar IDs— y regenerar el código cuando quieras; al regenerarlo, el anterior deja de servir para nuevos emparejamientos.
+Como el bot es alcanzable por cualquiera que conozca su usuario, el acceso se controla con una **lista de autorizados** (los IDs de Telegram que pueden usarlo) más el **código de emparejamiento**. Podés editar la lista a mano desde la tarjeta —añadir o quitar IDs— y regenerar el código cuando quieras; al regenerarlo, el anterior deja de servir para nuevos emparejamientos.
 
 ### Dónde corre el bot
 
@@ -99,7 +99,7 @@ HydraOps no redistribuye nada: la skill viene del repositorio de su autor, con l
 
 ### Instalar a mano
 
-También puedes copiar una skill a mano: la carpeta entera (con su `SKILL.md`) dentro de la carpeta de skills de tus datos:
+También podés copiar una skill a mano: la carpeta entera (con su `SKILL.md`) dentro de la carpeta de skills de tus datos:
 
 | Instalación | Carpeta |
 |---|---|
@@ -112,11 +112,11 @@ La ruta exacta aparece al pie de la tarjeta. El nombre de la carpeta tiene que c
 
 ### Skills que crean los agentes
 
-Un agente con `create_skill` puede proponer una skill cuando resolvió algo que vale la pena repetir. La propuesta **no se guarda sola**: queda retenida con una tarjeta **Aprobar / Rechazar** en el chat, en la tabla **Instaladas** (marcada *pendiente de aprobación*) y, si Telegram está configurado, en tu teléfono. Léela entera antes de aprobarla: va a ser instrucciones para todos los agentes que usan skills.
+Un agente con `create_skill` puede proponer una skill cuando resolvió algo que vale la pena repetir. La propuesta **no se guarda sola**: queda retenida con una tarjeta **Aprobar / Rechazar** en el chat, en la tabla **Instaladas** (marcada *pendiente de aprobación*) y, si Telegram está configurado, en tu teléfono. Leela entera antes de aprobarla: va a ser instrucciones para todos los agentes que usan skills.
 
 Las skills que crean los agentes se quedan **en tu equipo**: no se suben a ningún repositorio. Un agente tampoco puede modificar ni reemplazar una skill que ya existe.
 
-Por ahora las skills no se editan desde la aplicación: para cambiar una, edita su `SKILL.md` en la carpeta o bórrala y vuelve a instalarla.
+Por ahora las skills no se editan desde la aplicación: para cambiar una, editá su `SKILL.md` en la carpeta o borrala y volvé a instalarla.
 
 ## Herramientas bajo demanda
 
@@ -334,24 +334,24 @@ Con las herramientas **git** un agente usa el Git instalado en tu equipo, dentro
 
 HydraOps no trae Git: usa el de tu equipo (versión 2.28 o más nueva).
 
-- **Windows**: descárgalo de [git-scm.com/downloads](https://git-scm.com/downloads) e instálalo con las opciones por defecto (Git LFS viene incluido).
+- **Windows**: descargalo de [git-scm.com/downloads](https://git-scm.com/downloads) e instalalo con las opciones por defecto (Git LFS viene incluido).
 - **macOS**: `xcode-select --install`, o `brew install git git-lfs`.
 - **Linux**: `sudo apt install git git-lfs`, o el equivalente de tu distribución.
 
-Después dile a Git quién eres, una sola vez, en una terminal. Cada commit lleva este nombre y esta dirección:
+Después decile a Git quién sos, una sola vez, en una terminal. Cada commit lleva este nombre y esta dirección:
 
 ```
 git config --global user.name "Tu Nombre"
 git config --global user.email "tu@ejemplo.com"
 ```
 
-Para un repositorio público puedes usar la dirección privada que te da GitHub (Settings → Emails → *Keep my email addresses private*) en lugar de la tuya.
+Para un repositorio público podés usar la dirección privada que te da GitHub (Settings → Emails → *Keep my email addresses private*) en lugar de la tuya.
 
-**Git LFS** mantiene los archivos binarios grandes (texturas, audio, modelos 3D: un proyecto de Unity o Unreal está lleno de ellos) fuera del historial del repositorio. Si el proyecto lo usa, ejecuta `git lfs install` una vez. La tarjeta **Herramientas → Git** muestra si encontró Git y Git LFS; reinicia HydraOps después de instalarlos.
+**Git LFS** mantiene los archivos binarios grandes (texturas, audio, modelos 3D: un proyecto de Unity o Unreal está lleno de ellos) fuera del historial del repositorio. Si el proyecto lo usa, ejecutá `git lfs install` una vez. La tarjeta **Herramientas → Git** muestra si encontró Git y Git LFS; reiniciá HydraOps después de instalarlos.
 
 ### 2. Elegir las carpetas
 
-En **Herramientas → Git** escribe las carpetas donde Git puede trabajar, una por línea, y guarda. Una carpeta incluye sus subcarpetas, así que puede ser un proyecto o la carpeta donde guardas todos. Los agentes pueden usar Git **solo ahí**. Sin ninguna carpeta, las herramientas de Git no hacen nada y lo avisan.
+En **Herramientas → Git** escribí las carpetas donde Git puede trabajar, una por línea, y guardá. Una carpeta incluye sus subcarpetas, así que puede ser un proyecto o la carpeta donde guardás todos. Los agentes pueden usar Git **solo ahí**. Sin ninguna carpeta, las herramientas de Git no hacen nada y lo avisan.
 
 La carpeta que hay que escribir es **la del proyecto mismo**: la que tiene sus archivos y su historial de Git (una carpeta oculta `.git`); en un proyecto de Unity, la que tiene `Assets` y `ProjectSettings`. No es un lugar donde Git guarda cosas: una carpeta vacía, o la carpeta donde salen tus compilaciones, no le da al agente nada con qué trabajar. Al guardar, la tarjeta dice qué es cada carpeta: **Repositorio Git**, **Repositorios dentro** (una carpeta que contiene varios proyectos) o **No es un repositorio Git**, que es la señal de que la ruta no es la del proyecto. Un proyecto nuevo que todavía no tiene historial también aparece así hasta que un agente lo inicie ahí.
 
@@ -361,7 +361,7 @@ Las carpetas de datos y de claves de HydraOps no se pueden permitir, ni una carp
 
 Hacer commits no necesita token: ocurre en tu equipo. Para push, pull o clone, HydraOps usa el token de **Herramientas → GitHub**, y trabaja solo con repositorios de github.com.
 
-Crea un token fine-grained en [github.com/settings/tokens](https://github.com/settings/tokens?type=beta), elige los repositorios que cubre y, en *Repository permissions*, dale **Contents: Read and write** (con solo lectura alcanza para pull y clone). Un token clásico necesita el scope `repo`.
+Creá un token fine-grained en [github.com/settings/tokens](https://github.com/settings/tokens?type=beta), elegí los repositorios que cubre y, en *Repository permissions*, dale **Contents: Read and write** (con solo lectura alcanza para pull y clone). Un token clásico necesita el scope `repo`.
 
 Los agentes nunca ven el token. En cada comando, Git apunta al proxy de claves de HydraOps, que agrega el token camino a GitHub. Nada de eso se escribe en la configuración del repositorio, y no se usa el inicio de sesión de tu propia terminal (Git Credential Manager, una clave SSH): lo que un agente puede alcanzar es lo que ese token permite.
 
@@ -427,7 +427,7 @@ Una **conexión** es un servidor MCP ya configurado: Blender, un navegador real,
 
 Las conexiones salen del mismo catálogo público que las skills ([HydraOps-Skills](https://github.com/TraX22/HydraOps-Skills), carpeta `presets/`). Una conexión es **configuración, no código**: instalarla escribe una entrada en tu configuración MCP y nada más. El programa del servidor lo publica un tercero y lo trae el lanzador que corresponda.
 
-Una conexión puede necesitar una **clave** (Context7, por ejemplo). La entrada del catálogo nunca trae una: nombra las claves que pide, y la vista previa las lista antes de instalar, cada una marcada como opcional u obligatoria, con un enlace a dónde se consigue. La clave la escribes después, en la tarjeta de la conexión en [Add-ons](./08-addons.md#la-clave-de-una-conexión), y se guarda en el almacén cifrado.
+Una conexión puede necesitar una **clave** (Context7, por ejemplo). La entrada del catálogo nunca trae una: nombra las claves que pide, y la vista previa las lista antes de instalar, cada una marcada como opcional u obligatoria, con un enlace a dónde se consigue. La clave la escribís después, en la tarjeta de la conexión en [Add-ons](./08-addons.md#la-clave-de-una-conexión), y se guarda en el almacén cifrado.
 
 ### Qué necesita cada una
 
@@ -445,8 +445,8 @@ El catálogo no acepta ningún otro comando. El botón **Ver** te dice si el lan
 ### Instalar y usar
 
 1. En **Herramientas → Conexiones**, tabla **Disponibles**: **Ver** muestra qué necesita, el comando exacto con que se arranca y la clasificación de cada herramienta. **Instalar** la agrega.
-2. Dásela a un agente: en **Agentes → Herramientas**, agrega la línea que indica el panel (el nombre de la conexión en minúsculas, por ejemplo `blenderlab`). Ningún agente recibe una conexión que no le diste.
-3. El worker de ese agente la conecta solo en unos segundos. La tabla **En este equipo** muestra el estado: *Conectada*, *Sin respuesta · se reintenta sola* (la aplicación estaba cerrada: ábrela, no hace falta reiniciar nada), *Conectada · sin herramientas · se reintenta sola* (el servidor corre pero el programa que maneja no está abierto, el editor de Unity por ejemplo: ábrelo y la próxima tarea del agente encuentra las herramientas) o *Ningún agente la usa todavía*. Si nadie la pide, una conexión que sigue terminando igual se reintenta sola cada vez menos seguido: al minuto, después a los dos, cuatro, ocho, y de ahí en más cada diez minutos. Una tarea para un agente que la tiene no espera eso: la reintenta en el momento. **Reconectar** también reinicia una conexión en el acto.
+2. Dásela a un agente: en **Agentes → Herramientas**, agregá la línea que indica el panel (el nombre de la conexión en minúsculas, por ejemplo `blenderlab`). Ningún agente recibe una conexión que no le diste.
+3. El worker de ese agente la conecta solo en unos segundos. La tabla **En este equipo** muestra el estado: *Conectada*, *Sin respuesta · se reintenta sola* (la aplicación estaba cerrada: abrila, no hace falta reiniciar nada), *Conectada · sin herramientas · se reintenta sola* (el servidor corre pero el programa que maneja no está abierto, el editor de Unity por ejemplo: abrilo y la próxima tarea del agente encuentra las herramientas) o *Ningún agente la usa todavía*. Si nadie la pide, una conexión que sigue terminando igual se reintenta sola cada vez menos seguido: al minuto, después a los dos, cuatro, ocho, y de ahí en más cada diez minutos. Una tarea para un agente que la tiene no espera eso: la reintenta en el momento. **Reconectar** también reinicia una conexión en el acto.
 
 Las clases de las herramientas:
 
