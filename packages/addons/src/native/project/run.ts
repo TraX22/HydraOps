@@ -151,16 +151,15 @@ export interface RunResult {
   seconds?: number;
   output?: string;
   cwd?: string;
-  /** Where it ran, in HydraOps' copy, and the same folder in the user's repository. */
+  /** Where it ran, in HydraOps' copy: where what it made is. (The user's folder is not named: the agent has no use for it.) */
   copyDir?: string;
-  userDir?: string;
   shell?: string;
   /** Folders where the command started a repository of its own; its Git data was removed, the files stay. */
   nestedRepos?: string[];
 }
 
 /** The folder of the working copy for a folder of the project, or an error in words. */
-export async function runFolder(space: ProjectSpace, cwdRaw: unknown): Promise<{ dir: string; shown: string; userDir: string } | { error: string }> {
+export async function runFolder(space: ProjectSpace, cwdRaw: unknown): Promise<{ dir: string; shown: string } | { error: string }> {
   if (!space.repos.length) return { error: "The project has no repository to run a command in." };
   const single = space.repos.length === 1 && space.repos[0].prefix === "";
   const given = String(cwdRaw ?? "").trim();
@@ -175,7 +174,7 @@ export async function runFolder(space: ProjectSpace, cwdRaw: unknown): Promise<{
   if (cwd === "" || cwd === ".") {
     // Several repositories have no folder in common that is the project's: one of them has to be named.
     if (!single) return { error: `This project holds ${space.repos.length} repositories; give "cwd" as one of them or a folder inside it: ${space.repos.map((r) => r.prefix).join(", ")}.` };
-    return { dir: space.repos[0].dir, shown: "the project's top folder", userDir: space.repos[0].source };
+    return { dir: space.repos[0].dir, shown: "the project's top folder" };
   }
   const parts = cwd.split("/");
   if (path.posix.isAbsolute(cwd) || /^[a-z]:/i.test(cwd) || parts.some((p) => p === ".." || p === "." || p === "" || p.toLowerCase() === ".git")) return { error: `"${cwdRaw}" is not a folder of the project. Give it as the project's paths are written (apps/api), or leave it out for the top folder.` };
@@ -184,7 +183,7 @@ export async function runFolder(space: ProjectSpace, cwdRaw: unknown): Promise<{
   const abs = path.join(repo.dir, ...(single ? parts : parts.slice(1)));
   const st = await lstat(abs).catch(() => null);
   if (!st?.isDirectory()) return { error: `There is no folder "${cwd}" in the project${st ? " (that is not a folder)" : ""}.` };
-  return { dir: abs, shown: cwd, userDir: path.join(repo.source, ...(single ? parts : parts.slice(1))) };
+  return { dir: abs, shown: cwd };
 }
 
 /** What stops a command before anyone is asked to approve it, in words; "" when nothing does. */
@@ -248,7 +247,7 @@ export function runInProject(space: ProjectSpace, req: RunRequest): Promise<RunR
     const seconds = Math.round((Date.now() - t0) / 100) / 10;
     if (run.failed) return { ok: false, error: `The command could not be started (${shell.described}): ${run.failed}` };
     const nestedRepos = await removeNestedRepositories(space).catch(() => [] as string[]);
-    return { ok: true, exitCode: run.code, timedOut: run.timedOut, seconds, output: run.out, cwd: where.shown, copyDir: where.dir, userDir: where.userDir, shell: shell.described, nestedRepos };
+    return { ok: true, exitCode: run.code, timedOut: run.timedOut, seconds, output: run.out, cwd: where.shown, copyDir: where.dir, shell: shell.described, nestedRepos };
   });
 }
 
@@ -266,7 +265,7 @@ const shownCommand = (command: string): string =>
  */
 function whereItRan(r: RunResult): string {
   if (!r.copyDir) return "";
-  return `\nIt ran in HydraOps' copy of the project, at ${r.copyDir}. The user's folder${r.userDir ? ` (${r.userDir})` : ""} is not touched: ` +
+  return `\nIt ran in HydraOps' copy of the project, at ${r.copyDir}. The user's own folder is not touched: ` +
     "what this command built or wrote is in the copy only. When you tell the user something is ready to try, say where it is: in the copy, at that path, " +
     "or in their folder once they accept your changes and build it there themselves.";
 }
