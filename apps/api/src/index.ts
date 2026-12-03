@@ -56,7 +56,7 @@ import {
   proposedAddon,
   settingValue, effectiveSettings, missingSettings, type AddonSetting,
   ADDON_SKILLS_DIR, addonConnectionEntry, addonMarkerOf, addonSkillFiles, addonContentsProblem, skillFilesDigest,
-  createResultFiles,
+  createResultFiles, redactSecrets,
   ADDON_INSTALL_FILE, ADDON_LIMITS, isAllowedAddonPath, addonFilesProblem, scanAddonImports, blockingImports, addonChanges,
   parseInstallRecord, isNewerVersion, type AddonInstallRecord, previewGitHubAddons, readGitHubAddon,
   syncOwnAddons, clearAddonCopies, type AddonReload,
@@ -3892,6 +3892,8 @@ const addonActionsRunning = new Set<string>();
 // answers with what it returned and the files it left. Only an add-on that is loaded and
 // switched on, and only a tool of its own that is not switched off.
 api.post("/system/addons/:folder/actions/:action", addonsLimiter, async (req, res) => {
+  // Loopback pays no token: a page of another site must not press a button for the user.
+  if (!sameSiteOnly(req, res)) return;
   const folder = String(req.params.folder);
   const actionName = String(req.params.action);
   try {
@@ -3924,7 +3926,8 @@ api.post("/system/addons/:folder/actions/:action", addonsLimiter, async (req, re
         new Promise<{ ok: false; r: string }>((resolve) => { timer = setTimeout(() => resolve({ ok: false, r: `It did not end within ${ADDON_ACTION_MINUTES} minutes.` }), ADDON_ACTION_MINUTES * 60_000); }),
       ]);
       clearTimeout(timer);
-      let text = typeof outcome.r === "string" ? outcome.r : JSON.stringify(outcome.r);
+      // What the tool returned or threw goes to the card the way it would go to an agent: without secrets.
+      let text = redactSecrets(typeof outcome.r === "string" ? outcome.r : JSON.stringify(outcome.r) ?? "");
       const blocked = text.startsWith("⛔ Blocked by HydraOps security guard");
       if (text.length > ADDON_ACTION_MAX_TEXT) text = text.slice(0, ADDON_ACTION_MAX_TEXT) + "\n[… cut here]";
       console.log(`[api] add-on '${folder}': button '${actionName}' ran ${action.tool} (${outcome.ok && !blocked ? "ok" : "failed"}, ${Date.now() - t0} ms)`);
