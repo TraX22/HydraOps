@@ -65,7 +65,7 @@ interface ChartGeometry {
         @case ('table') {
           <div class="rv-table-wrap">
             <table class="rv-table">
-              <thead><tr>@for (c of table().columns; track $index) { <th>{{ c }}</th> }</tr></thead>
+              <thead><tr>@for (c of table().columns; track $index) { <th [class.num]="numericColumns()[$index]">{{ c }}</th> }</tr></thead>
               <tbody>
                 @for (r of table().rows; track $index) {
                   <tr>@for (c of r; track $index) { <td [class.num]="isNum(c)">{{ shown(c) }}</td> }</tr>
@@ -121,7 +121,8 @@ interface ChartGeometry {
     .rv-table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
     .rv-table th, .rv-table td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--border-color); vertical-align: top; }
     .rv-table th { position: sticky; top: 0; background: var(--bg-primary, #fff); font-weight: 600; }
-    .rv-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .rv-table td.num, .rv-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .rv-item-title a { color: var(--accent, #4f46e5); text-decoration: underline; text-underline-offset: 2px; }
     .rv-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
     .rv-item-title { font-weight: 500; font-size: 13px; overflow-wrap: anywhere; }
     .rv-item-sub { font-size: 12px; color: var(--text-secondary); }
@@ -141,6 +142,12 @@ export class ResultViewComponent {
   readonly W = W; readonly H = H; readonly PAD_L = PAD_L; readonly PAD_R = PAD_R; readonly PAD_B = PAD_B;
 
   table = computed(() => this.v() as ViewTable);
+  /** A column whose cells are all numbers (or empty) is aligned to the right, its header too. */
+  numericColumns = computed(() => {
+    const t = this.v() as ViewTable;
+    if (!t || t.kind !== 'table') return [] as boolean[];
+    return t.columns.map((_, i) => t.rows.some((r) => typeof r[i] === 'number') && t.rows.every((r) => r[i] === null || typeof r[i] === 'number'));
+  });
   list = computed(() => this.v() as ViewList);
 
   isNum(c: ViewCell): boolean { return typeof c === 'number'; }
@@ -159,10 +166,15 @@ export class ResultViewComponent {
     const all = c.series.flatMap((s) => s.values).filter((x): x is number => x !== null);
     let lo = Math.min(0, ...all), hi = Math.max(0, ...all);
     if (lo === hi) hi = lo + 1;
+    // Round ticks: a step of 1, 2 or 5 times a power of ten, about four of them.
+    const raw = (hi - lo) / 4, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const step = [1, 2, 5, 10].map((m) => m * mag).find((x) => x >= raw) ?? 10 * mag;
+    lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
     const plotW = W - PAD_L - PAD_R, plotH = H - PAD_T - PAD_B;
     const y = (v: number) => PAD_T + (hi - v) / (hi - lo) * plotH;
     const n = c.labels.length, slot = plotW / n;
-    const ticks = Array.from({ length: 5 }, (_, i) => { const v = lo + (hi - lo) * i / 4; return { v, y: y(v) }; });
+    const count = Math.round((hi - lo) / step);
+    const ticks = Array.from({ length: count + 1 }, (_, i) => { const v = lo + step * i; return { v: Math.round(v * 1e6) / 1e6, y: y(v) }; });
     const legend = c.series.map((s, i) => ({ name: s.name, color: COLORS[i % COLORS.length] }));
     const every = Math.ceil(n / 12);
     const xLabels = c.labels.map((t, i) => ({ text: t.length > 10 ? t.slice(0, 9) + '…' : t, x: PAD_L + slot * (i + 0.5) })).filter((_, i) => i % every === 0);
