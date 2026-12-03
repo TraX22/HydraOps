@@ -126,3 +126,4 @@
 /* The address pasted to finish a sign-in from another computer. */
 .cg-address { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-input); color: var(--text-primary); font: inherit; font-size: 12.5px; }
 .cg-address:focus { outline: none; border-color: var(--accent); }
+.cg-remote { margin: 8px 0 6px; padding: 8px 10px; border-left: 3px solid #f59e0b; border-radius: 4px; background: rgba(245, 158, 11, .12); font-size: 12.5px; line-height: 1.45; color: var(--text-primary); }
