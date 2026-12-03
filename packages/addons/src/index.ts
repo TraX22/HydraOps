@@ -38,6 +38,7 @@ export { ADDON_INSTALL_FILE, ADDON_LIMITS, isAllowedAddonPath, addonFilesProblem
 export { ADDON_SKILLS_DIR, addonConnectionEntry, addonMarkerOf, addonSkillFiles, addonContentsProblem, skillFilesDigest, type AddonConnection, type AddonConnectionMarker } from './addon-bundle.js';
 export { parseAddonSettings, settingValue, effectiveSettings, missingSettings, ADDON_SETTING_NAME_RE, type AddonSetting, type AddonSettingType } from './addon-settings.js';
 export { resultView, createResultViews, safeUrl, RESULT_VIEW_LIMITS, type ResultView, type ResultTableView, type ResultListView, type ResultChartView, type ResultCell } from './result-views.js';
+export { parseAddonActions, ADDON_ACTION_NAME_RE, ADDON_ACTIONS_LIMITS, type AddonAction } from './addon-actions.js';
 export { proposedAddon, PROPOSAL_LIMITS, type ProposedAddon } from './addon-proposal.js';
 export { ADDON_MANIFEST_FILE, ADDON_SCHEMA, isValidAddonName, parseAddonManifest, readAddonManifest, type AddonManifest, type LoadedAddon } from './addon-manifest.js';
 export { guardTool, checkToolArgs, redactSecrets, assertPublicUrl } from './guard.js';

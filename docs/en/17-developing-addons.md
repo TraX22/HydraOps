@@ -169,6 +169,25 @@ HydraOps draws them with its own components: a view is data, never HTML, and a l
 
 The agent still reads only what you return: return the text too, short, and tell it the user already sees the table, so it does not copy it into its answer. Views show in the app's chat, not on Telegram, and not for a call that waited for approval (there `addResultView` is absent, which is why the examples call it with `?.`).
 
+### Put buttons on the card
+
+Some things the user wants to do without asking an agent: sync now, export, clear a cache. Declare them in `addon.json` as `actions`, and the add-on's card in **Add-ons** shows a button for each:
+
+```json
+"actions": {
+  "sync": { "label": "Sync now", "tool": "notes_sync", "help": "Fetches the notes changed since the last sync." },
+  "export": { "label": "Export", "tool": "notes_export", "args": { "format": "md" },
+              "confirm": "This writes the whole notebook to a file." }
+}
+```
+
+A button runs one of the add-on's own tools (one its `tools` names), with the arguments written in `args`, and nothing else: no agent, no model, no tokens. The card shows what the tool returned, and the files it left with `addResultFile` as links to open. Up to 6 buttons.
+
+- **The user pressed it, so the call is not held for approval.** When the tool's class is `acts`, `both` or `approve`, or the button has `confirm`, the card asks "are you sure?" first, in your words when you wrote them.
+- **The arguments are yours.** Nothing typed on the card reaches the tool. They are checked against the tool's schema when the button runs; if they do not fit, the card shows the reason.
+- **One button of an add-on runs at a time,** for up to 3 minutes. A switched-off add-on, or a tool switched off in **Tools**, does not run.
+- The tool is the same one an agent calls: `hydra.fetch`, `hydra.settings()` and `hydra.dataDir` work the same. `context.addResultView` is not there (the card shows text and files), so call it with `?.`.
+
 ### Look at what the agent did before
 
 ```ts

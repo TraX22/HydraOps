@@ -158,6 +158,43 @@
                 <span class="addon-type key-note">{{ 'addons.settingsNote' | translate }}</span>
               </div>
             }
+            @if (p.actions?.length) {
+              <div class="pkg-tools pkg-buttons">
+                <span class="pkg-label">{{ 'addons.actionsTitle' | translate }}</span>
+                <div class="addon-keyrow">
+                  @for (a of p.actions!; track a.name) {
+                    <button class="btn-secondary key-save" [disabled]="p.on === false || !!runningAction()" [title]="a.help || a.label" (click)="pressAction(p, a)">
+                      @if (runningAction() === p.folder + ':' + a.name) { {{ 'addons.actionRunning' | translate }} } @else { {{ a.label }} }
+                    </button>
+                  }
+                </div>
+                @for (a of p.actions!; track a.name) { @if (a.help) { <span class="addon-type key-note">{{ a.label }}: {{ a.help }}</span> } }
+                @if (p.on === false) { <span class="addon-type key-note">{{ 'addons.actionsOffNote' | translate }}</span> }
+                @if (confirmingFor(p); as a) {
+                  <div class="pkg-confirm" role="alertdialog" [attr.aria-label]="a.label">
+                    <strong>{{ 'addons.actionConfirmTitle' | translate:{ label: a.label } }}</strong>
+                    <span>{{ a.confirm || ('addons.actionConfirmActs' | translate:{ tool: a.tool }) }}</span>
+                    <div class="pkg-actions">
+                      <button class="btn-secondary" (click)="confirmingAction.set(null)">{{ 'common.cancel' | translate }}</button>
+                      <button class="btn-primary" (click)="runAction(p, a)">{{ 'addons.actionRun' | translate }}</button>
+                    </div>
+                  </div>
+                }
+                @if (actionResultOf(p); as r) {
+                  <div class="pkg-action-result" [class.failed]="r.error || !r.ok" role="status">
+                    <div class="pkg-action-head">
+                      <strong>{{ r.label }}</strong>
+                      @if (r.error) { <span>{{ r.error | translate }}</span> }
+                      @else { <span>{{ (r.ok ? 'addons.actionDone' : 'addons.actionToolFailed') | translate:{ s: r.seconds } }}</span> }
+                      <button class="btn-link" (click)="closeActionResult(p.folder)" [attr.aria-label]="'common.close' | translate">✕</button>
+                    </div>
+                    @if (r.detail) { <pre class="pkg-action-out">{{ r.detail }}</pre> }
+                    @if (r.text) { <pre class="pkg-action-out">{{ r.text }}</pre> }
+                    @for (f of r.files ?? []; track f.path) { <a class="key-help" [href]="fileUrl(f.path)" target="_blank" rel="noopener" [attr.download]="f.name">{{ f.name }}</a> }
+                  </div>
+                }
+              </div>
+            }
             @if (removing() === p.folder) {
               <div class="pkg-confirm" role="alertdialog" [attr.aria-label]="'addons.removeTitle' | translate:{ name: p.manifest?.title || p.folder }">
                 <strong>{{ 'addons.removeTitle' | translate:{ name: p.manifest?.title || p.folder } }}</strong>
