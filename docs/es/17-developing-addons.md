@@ -107,6 +107,30 @@ No escribas al lado de tu código: la carpeta del add-on se reemplaza cuando se 
 
 Quitar el add-on deja sus datos donde están, en `addon_data/<nombre>/` dentro de la carpeta de datos.
 
+### Pedirle ajustes al usuario
+
+Cuando tu add-on necesita algo que solo sabe el usuario (una carpeta, una ciudad, cuál de unas pocas opciones), lo declarás en `addon.json` y HydraOps dibuja un formulario en la tarjeta del add-on:
+
+```json
+"settings": {
+  "notes_folder": { "type": "folder", "label": "Carpeta de notas", "required": true },
+  "units": { "type": "select", "label": "Unidades", "options": ["metric", "imperial"], "default": "metric" },
+  "max_results": { "type": "number", "label": "Resultados por búsqueda", "min": 1, "max": 50, "default": 10 },
+  "include_drafts": { "type": "boolean", "label": "Incluir borradores", "default": false }
+}
+```
+
+Tu código lee los valores:
+
+```ts
+const { notes_folder, units } = await context.hydra.settings();
+if (!notes_folder) return "The notes folder is not set: ask the user to fill it in on the add-on's card.";
+```
+
+Cada valor es el del usuario, o el `default` del ajuste, o `null` si no tiene ninguno. Los tipos son `text`, `number`, `boolean`, `select` (con `options`) y `folder` (una ruta completa, que HydraOps verifica que exista en la computadora donde corre). `label` y `help` son lo que muestra la tarjeta; un ajuste `required` sin valor se marca en la tarjeta. Hasta 12 ajustes.
+
+Un ajuste no es lugar para una clave: los ajustes se guardan tal cual y tu código los puede leer. Una clave va en `services`, donde HydraOps la guarda cifrada (mirá las recetas que siguen), y un ajuste cuyo nombre dice que guarda una (`api_key`, `token`, `password`…) se rechaza.
+
 ### Dejarle un archivo al usuario
 
 ```ts
@@ -143,6 +167,7 @@ El segundo argumento de `execute`:
 |---|---|
 | `hydra.fetch(servicio, ruta, init)` | Un pedido a un servicio que tu `addon.json` declara, con la clave puesta por HydraOps |
 | `hydra.dataDir()` | La carpeta de datos propia de tu add-on |
+| `hydra.settings()` | Los valores que el usuario puso en la tarjeta del add-on |
 | `filesDir` | La carpeta de esta tarea, para los archivos que la tarea produce |
 | `addResultFile({ absPath, kind, size })` | Le muestra al usuario en el chat un archivo de esa carpeta |
 | `searchPastTasks(palabras, límite)` | Las tareas anteriores del agente que corre que coinciden |

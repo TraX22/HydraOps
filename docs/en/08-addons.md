@@ -157,6 +157,8 @@ The preview of an add-on shows what it brings before you install it: how the con
 
 Each of your add-ons has one card in the Add-ons view: its name, version, author and license, its tools with what each does, a switch that turns all of them on or off, and which agents have it. The tools HydraOps brings are shown together under their own heading, folded once you have add-ons of your own.
 
+An add-on that asks for **settings** (a folder, an option, a number) shows them as a form on its card; **Save settings** keeps them, and a required one still empty is pointed out. Removing the add-on forgets them. How an add-on declares and reads them: [Developing add-ons](./17-developing-addons.md#ask-the-user-for-settings).
+
 **Remove** deletes the add-on's folder from `my_addons/`. From that moment no agent has its tools: nothing needs restarting. An agent that had it keeps the name in its tools, without effect.
 
 ### Reloading without restarting

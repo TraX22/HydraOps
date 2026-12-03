@@ -21,6 +21,7 @@
 import { parseAddonServices, type AddonService } from '@hydraops/config';
 import { isMcpToolClass, riskOfClass, type McpToolClass, type ToolRisk } from './provenance.js';
 import { parseAddonConnection, parseAddonSkills, type AddonConnection } from './addon-bundle.js';
+import { parseAddonSettings, type AddonSetting } from './addon-settings.js';
 
 export const ADDON_MANIFEST_FILE = 'addon.json';
 /** The only `schema` this version reads. A newer one is refused, with the reason, not guessed at. */
@@ -43,6 +44,8 @@ export interface AddonManifest {
   connection?: AddonConnection;
   /** The skills it brings: the names of the folders under `skills/`. Absent when it has none. */
   skills?: string[];
+  /** What it asks its user for on its card (see addon-settings.ts). Absent when it asks nothing. */
+  settings?: Record<string, AddonSetting>;
   /** The services its code calls through `hydra.fetch`, by name. Absent when it has none. */
   services?: Record<string, AddonService>;
 }
@@ -83,6 +86,8 @@ export function parseAddonManifest(raw: unknown, folder: string): { manifest: Ad
   }
   const s = parseAddonSkills(m.skills);
   if ('error' in s) return { error: s.error };
+  const asks = parseAddonSettings(m.settings);
+  if ('error' in asks) return { error: asks.error };
   const brings = !!connection || s.skills.length > 0;
   // An add-on that brings a connection or skills may have no tools of its own.
   if (m.tools === undefined && brings) m.tools = {};
@@ -114,6 +119,7 @@ export function parseAddonManifest(raw: unknown, folder: string): { manifest: Ad
       ...(Object.keys(parsed.services).length ? { services: parsed.services } : {}),
       ...(connection ? { connection } : {}),
       ...(s.skills.length ? { skills: s.skills } : {}),
+      ...(Object.keys(asks.settings).length ? { settings: asks.settings } : {}),
     },
   };
 }

@@ -33,6 +33,11 @@ export interface HydraApi {
    * the copies of the installation. It is the add-on's alone, named after its folder.
    */
   dataDir(): Promise<string>;
+  /**
+   * The settings the user gave on the add-on's card, each by its name, as its addon.json
+   * declares them: the user's value, or the setting's default, or null when it has neither.
+   */
+  settings(): Promise<Record<string, string | number | boolean | null>>;
 }
 
 const DEFAULT_TIMEOUT_MS = 120_000;
@@ -40,6 +45,15 @@ const DEFAULT_TIMEOUT_MS = 120_000;
 /** `context.hydra` for the tools of the add-on in `folder`, whose addon.json declares `services` (null: it has no addon.json). */
 export function hydraFor(folder: string, services: string[] | null, dataRoot: string = addonDataDir): HydraApi {
   return {
+    async settings(): Promise<Record<string, string | number | boolean | null>> {
+      const api = (process.env.HYDRA_API_URL || `http://127.0.0.1:${process.env.PORT || 3000}`).replace(/\/$/, '');
+      let r: Response;
+      try { r = await fetch(`${api}/api/addons/${encodeURIComponent(folder)}/settings`, { signal: AbortSignal.timeout(15_000) }); }
+      catch (e: any) { throw new Error(`hydra.settings: HydraOps did not answer (${String(e?.message ?? e).slice(0, 120)}).`); }
+      const data: any = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(`hydra.settings: ${String(data?.error ?? `HTTP ${r.status}`).slice(0, 200)}`);
+      return data?.values && typeof data.values === 'object' ? data.values : {};
+    },
     async dataDir(): Promise<string> {
       // The add-on's folder name, and nothing that would lead out of the data folder.
       if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(folder) || folder.includes('..')) throw new Error(`hydra.dataDir: '${folder}' is not a folder name an add-on's data can be kept under.`);

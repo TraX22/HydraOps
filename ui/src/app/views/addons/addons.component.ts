@@ -10,7 +10,7 @@ import {
   McpStatusResponse,
   NativeAddon,
   AddonProblem,
-  AddonPackage,
+  AddonPackage, AddonSettingStatus,
 } from '../../services/api.service';
 
 const STATUS_POLL_MS = 15_000;
@@ -228,6 +228,37 @@ export class AddonsComponent implements OnInit {
     this.api.setAddonServiceUrl(folder, service, value).subscribe({
       next: r => { this.putServices(folder, r.services); this.flashSaved(field); },
       error: e => this.serviceUrlError.update(m => ({ ...m, [field]: e?.error?.error === 'insecure_url' ? 'addons.serviceUrlInsecure' : 'addons.serviceUrlBad' })),
+    });
+  }
+
+  // ── An add-on's settings form: the values typed and not saved yet, by add-on and setting ──
+  settingsDraft = signal<Record<string, Record<string, unknown>>>({});
+  /** Why a value was not saved, by add-on and setting (the API's words), or a general failure under "". */
+  settingsErrors = signal<Record<string, Record<string, string>>>({});
+
+  settingShown(p: AddonPackage, s: AddonSettingStatus): unknown {
+    const d = this.settingsDraft()[p.folder];
+    return d && Object.prototype.hasOwnProperty.call(d, s.name) ? d[s.name] : s.value;
+  }
+  setSetting(folder: string, name: string, value: unknown): void {
+    this.settingsDraft.update(m => ({ ...m, [folder]: { ...(m[folder] ?? {}), [name]: value } }));
+  }
+  settingsChanged(folder: string): boolean { return Object.keys(this.settingsDraft()[folder] ?? {}).length > 0; }
+  settingLabel(p: AddonPackage, name: string): string { return p.settings?.find(s => s.name === name)?.label || name; }
+  missingLabels(p: AddonPackage): string { return (p.settingsMissing ?? []).map(n => this.settingLabel(p, n)).join(', '); }
+
+  saveSettings(p: AddonPackage): void {
+    const values = this.settingsDraft()[p.folder];
+    if (!values) return;
+    this.settingsErrors.update(m => ({ ...m, [p.folder]: {} }));
+    this.api.setAddonSettings(p.folder, values).subscribe({
+      next: r => {
+        this.packages.update(list => list.map(x => (x.folder === p.folder ? { ...x, settings: r.settings, settingsMissing: r.settingsMissing } : x)));
+        this.settingsDraft.update(m => { const n = { ...m }; delete n[p.folder]; return n; });
+        this.keySaved.update(m => ({ ...m, ['settings:' + p.folder]: true }));
+        setTimeout(() => this.keySaved.update(m => ({ ...m, ['settings:' + p.folder]: false })), 2000);
+      },
+      error: e => this.settingsErrors.update(m => ({ ...m, [p.folder]: e?.error?.problems ?? { '': 'addons.settingsFailed' } })),
     });
   }
 

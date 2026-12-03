@@ -123,6 +123,11 @@
 .pkg-service-url { font-size: 12px; color: var(--text-secondary); }
 .pkg-service-url code { font-size: 12px; }
 .pkg-service .addon-keyrow { margin-top: 4px; }
+.pkg-setting { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.pkg-setting-name { font-size: 13px; font-weight: 500; }
+.pkg-setting .req { color: var(--danger, #d9534f); }
+.pkg-setting input[type=checkbox] { align-self: flex-start; }
+.pkg-settings .addon-keyrow { margin-top: 10px; }
 .pkg-key-state { font-size: 11px; font-weight: 600; color: var(--text-secondary); min-width: 84px; }
 .pkg-key-state.set { color: var(--success, #2e9e5b); }
 .pkg-brings-kind { font-size: 11px; font-weight: 600; color: var(--text-secondary); min-width: 70px; }
