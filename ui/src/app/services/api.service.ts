@@ -344,6 +344,10 @@ export interface AddonPackage {
   agents: string[];
   /** The services its code calls with a key. Absent when it has none. */
   services?: AddonServiceStatus[];
+  /** What it asks its user for, as a form on its card. Absent when it asks nothing. */
+  settings?: AddonSettingStatus[];
+  /** Required settings that have no value yet. */
+  settingsMissing?: string[];
   /** On as a whole: its tools, its connection and its skills. */
   on?: boolean;
   /** The connection (an MCP server) it brings, by the name it has among the connections. */
@@ -356,6 +360,23 @@ export interface AddonPackage {
   install?: { source: 'catalog' | 'github' | 'agent'; version: string; agentId?: string; origin?: GitHubAddonOrigin; url?: string };
   /** Installed or updated since HydraOps started: what is on disk loads at the next start. */
   restart?: 'install' | 'update';
+}
+
+/** One field of an add-on's settings form: what its addon.json declares, and the value in force now. */
+export interface AddonSettingStatus {
+  name: string;
+  type: 'text' | 'number' | 'boolean' | 'select' | 'folder';
+  label?: string;
+  help?: string;
+  default?: string | number | boolean;
+  required?: boolean;
+  options?: string[];
+  min?: number;
+  max?: number;
+  /** The user's value, or the default, or null. */
+  value: string | number | boolean | null;
+  /** The user gave this value (it is not the default). */
+  given: boolean;
 }
 
 /** Where an add-on from GitHub came from: the repository, the ref it follows, the commit installed and its folder. */
@@ -1431,6 +1452,10 @@ export class ApiService {
   /** Sets the address of a service the user runs themselves; an empty one goes back to the add-on's own. */
   setAddonServiceUrl(folder: string, service: string, url: string): Observable<{ success: boolean; services: AddonServiceStatus[] }> {
     return this.http.put<{ success: boolean; services: AddonServiceStatus[] }>(`${this.base}/system/addons/${encodeURIComponent(folder)}/services/${encodeURIComponent(service)}/url`, { url });
+  }
+
+  setAddonSettings(folder: string, values: Record<string, unknown>): Observable<{ success: boolean; settings?: AddonSettingStatus[]; settingsMissing?: string[] }> {
+    return this.http.put<{ success: boolean; settings?: AddonSettingStatus[]; settingsMissing?: string[] }>(`${this.base}/system/addons/${encodeURIComponent(folder)}/settings`, { values });
   }
 
   setConnectionSecret(server: string, name: string, value: string): Observable<{ success: boolean; secrets: ConnectionSecret[] }> {

@@ -54,6 +54,7 @@ import {
   readProjectFile, writeProjectFile, isSensitivePath, getChangeSummary, clearChangeSummary, logProjectEvent,
   ADDON_MANIFEST_FILE, isValidAddonName, readAddonManifest, type AddonManifest, isMcpToolClass, type McpToolClass,
   proposedAddon,
+  settingValue, effectiveSettings, missingSettings, type AddonSetting,
   ADDON_SKILLS_DIR, addonConnectionEntry, addonMarkerOf, addonSkillFiles, addonContentsProblem, skillFilesDigest,
   ADDON_INSTALL_FILE, ADDON_LIMITS, isAllowedAddonPath, addonFilesProblem, scanAddonImports, blockingImports, addonChanges,
   parseInstallRecord, isNewerVersion, type AddonInstallRecord, previewGitHubAddons, readGitHubAddon,
@@ -3480,6 +3481,8 @@ const addonsLimiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: 
 const ADDON_SERVICES_REGISTRY_PATH = path.join(keyStoreDir, ADDON_SERVICES_REGISTRY_FILE);
 /** The addresses the user gave for the services they run themselves, by `<folder>/<service>`. */
 const ADDON_SERVICE_URLS_KEY = "addon_service_urls";
+/** The values the user gave on each add-on's card: { folder: { setting: value } }. */
+const ADDON_SETTINGS_KEY = "addon_settings";
 let addonServicesWritten = "";
 
 /** The add-ons in my_addons with a readable addon.json, and whether some folder has one that cannot be read. */
@@ -3788,6 +3791,83 @@ api.put("/system/addons/:folder/services/:service/url", addonsLimiter, async (re
   }
 });
 
+/** An add-on's settings as its card shows them: each declared field with the user's value, and the required ones still missing. */
+function addonSettingsStatus(manifest: AddonManifest | null, stored: Record<string, unknown> | undefined) {
+  const declared = manifest?.settings;
+  if (!declared || !Object.keys(declared).length) return {};
+  const now = effectiveSettings(declared, stored);
+  const settings = Object.entries(declared).map(([name, s]) => ({ name, ...s, value: now[name], given: !!stored && Object.prototype.hasOwnProperty.call(stored, name) }));
+  const missing = missingSettings(declared, stored);
+  return { settings, ...(missing.length ? { settingsMissing: missing } : {}) };
+}
+
+/** An add-on's addon.json as it is on disk now; null when the folder has no valid one. */
+async function addonManifestOnDisk(folder: string): Promise<AddonManifest | null> {
+  if (!isValidAddonName(folder)) return null;
+  const raw = await readFile(path.join(myAddonsDir, folder, ADDON_MANIFEST_FILE), "utf-8").catch(() => null);
+  const read = raw === null ? null : readAddonManifest(raw, folder);
+  return read && "manifest" in read ? read.manifest : null;
+}
+
+// Add-ons → an add-on's card → its settings form. Each value is checked against what the
+// add-on's addon.json declares now; a folder has to be one that exists on this computer. A
+// null or empty value clears it (its default applies again). Settings are not secret: a key
+// goes in the add-on's services, to the encrypted key store.
+api.put("/system/addons/:folder/settings", addonsLimiter, async (req, res) => {
+  try {
+    const folder = String(req.params.folder);
+    const given = req.body?.values;
+    if (!given || typeof given !== "object" || Array.isArray(given)) return res.status(400).json({ error: "invalid_values" });
+    const manifest = await addonManifestOnDisk(folder);
+    const declared = manifest?.settings ?? {};
+    if (!manifest) return res.status(404).json({ error: "not_found" });
+    const problems: Record<string, string> = {};
+    const changes: Record<string, string | number | boolean | null> = {};
+    for (const [name, value] of Object.entries(given as Record<string, unknown>)) {
+      if (!Object.prototype.hasOwnProperty.call(declared, name)) { problems[String(name).slice(0, 40)] = "unknown"; continue; }
+      const r = settingValue(declared[name], value);
+      if ("error" in r) { problems[name] = r.error; continue; }
+      if ("cleared" in r) { changes[name] = null; continue; }
+      if (declared[name].type === "folder") {
+        const v = String(r.value);
+        if (!path.isAbsolute(v)) { problems[name] = "must be a full path"; continue; }
+        if (!(await stat(v).then((s) => s.isDirectory()).catch(() => false))) { problems[name] = "there is no such folder on this computer"; continue; }
+      }
+      changes[name] = r.value;
+    }
+    if (Object.keys(problems).length) return res.status(400).json({ error: "invalid_values", problems });
+    const stored = await oneConfigChangeAtATime(async () => {
+      const all: Record<string, Record<string, unknown>> = await readConfigJson(ADDON_SETTINGS_KEY, {});
+      const mine: Record<string, unknown> = { ...(all[folder] ?? {}) };
+      // Values of settings the add-on no longer declares are dropped.
+      for (const k of Object.keys(mine)) if (!Object.prototype.hasOwnProperty.call(declared, k)) delete mine[k];
+      for (const [k, v] of Object.entries(changes)) { if (v === null) delete mine[k]; else mine[k] = v; }
+      if (Object.keys(mine).length) all[folder] = mine; else delete all[folder];
+      await writeConfigJson(ADDON_SETTINGS_KEY, all);
+      return mine;
+    });
+    res.json({ success: true, ...addonSettingsStatus(manifest, stored) });
+  } catch (err: any) {
+    console.error("[api] PUT /system/addons/:folder/settings failed", err?.message ?? err);
+    res.status(500).json({ error: "internal_error" });
+  }
+});
+
+// What an add-on's code reads with context.hydra.settings(): each declared setting with the
+// user's value, or its default, or null.
+api.get("/addons/:folder/settings", async (req, res) => {
+  try {
+    const folder = String(req.params.folder);
+    const manifest = await addonManifestOnDisk(folder);
+    if (!manifest) return res.status(404).json({ error: "not_found" });
+    const all: Record<string, Record<string, unknown>> = await readConfigJson(ADDON_SETTINGS_KEY, {});
+    res.json({ values: effectiveSettings(manifest.settings ?? {}, all[folder]), missing: missingSettings(manifest.settings ?? {}, all[folder]) });
+  } catch (err: any) {
+    console.error("[api] GET /addons/:folder/settings failed", err?.message ?? err);
+    res.status(500).json({ error: "internal_error" });
+  }
+});
+
 // UI-friendly Spanish descriptions for the built-in tools; custom addons show their own
 const ADDON_DESCRIPTION_OVERRIDES: Record<string, string> = {
   web_search: "Busca información actualizada en internet (DuckDuckGo).",
@@ -3810,6 +3890,8 @@ async function ownAddonPackages(state: Record<string, unknown>) {
   const keyStore = await loadKeyStore();
   const userUrls: Record<string, unknown> = await readConfigJson(ADDON_SERVICE_URLS_KEY, {});
   const servicesOf = (folder: string, m: AddonManifest | null) => { const s = addonServicesStatus(folder, m, keyStore, userUrls); return s.length ? { services: s } : {}; };
+  const allSettings: Record<string, Record<string, unknown>> = await readConfigJson(ADDON_SETTINGS_KEY, {});
+  const settingsOf = (folder: string, m: AddonManifest | null) => addonSettingsStatus(m, allSettings[folder]);
   const off = await addonsOff();
   // What it brings besides its tools, whether it is on as a whole, and what could not be put in its place.
   const bundleOf = (folder: string, m: AddonManifest | null, tools: { enabled: boolean }[]) => {
@@ -3841,6 +3923,7 @@ async function ownAddonPackages(state: Record<string, unknown>) {
       // Who has one of its tools, or the connection it brings.
       agents: [...new Set([...agentsOf(a.tools), ...(a.manifest?.connection ? (await agentsByServer([a.manifest.connection.title])).get(a.manifest.connection.title) ?? [] : [])])],
       ...servicesOf(a.folder, a.manifest),
+      ...settingsOf(a.folder, disk?.manifest ?? a.manifest),
       ...bundleOf(a.folder, a.manifest, tools),
       ...(disk?.record ? { install: { source: disk.record.source, version: disk.record.version, ...(disk.record.agentId ? { agentId: disk.record.agentId } : {}), ...(disk.record.origin ? { origin: disk.record.origin, url: originUrl(disk.record.origin) } : {}) } } : {}),
       // Updated on disk since it was loaded: what runs is still the version before, until a restart.
@@ -3857,7 +3940,7 @@ async function ownAddonPackages(state: Record<string, unknown>) {
     out.push({
       folder: d.name, manifest: summary(disk.manifest),
       tools: names.map((name) => ({ name, description: "", class: disk.manifest!.tools[name], enabled: state[name] !== false })),
-      agents: agentsOf(names), ...servicesOf(d.name, disk.manifest), ...bundleOf(d.name, disk.manifest, names.map((name) => ({ enabled: state[name] !== false }))), install: { source: disk.record.source, version: disk.record.version, ...(disk.record.origin ? { origin: disk.record.origin, url: originUrl(disk.record.origin) } : {}) }, restart: "install",
+      agents: agentsOf(names), ...servicesOf(d.name, disk.manifest), ...settingsOf(d.name, disk.manifest), ...bundleOf(d.name, disk.manifest, names.map((name) => ({ enabled: state[name] !== false }))), install: { source: disk.record.source, version: disk.record.version, ...(disk.record.origin ? { origin: disk.record.origin, url: originUrl(disk.record.origin) } : {}) }, restart: "install",
     });
   }
   return out;
@@ -3944,6 +4027,10 @@ api.delete("/system/addons/:folder", addonsLimiter, async (req, res) => {
       await writeConfigJson(REMOVED_ADDON_TOOLS_KEY, [...new Set([...(Array.isArray(removed) ? removed : []), ...tools])]);
     }
     await rm(real, { recursive: true, force: true });
+    await oneConfigChangeAtATime(async () => {
+      const all: Record<string, unknown> = await readConfigJson(ADDON_SETTINGS_KEY, {});
+      if (Object.prototype.hasOwnProperty.call(all, folder)) { delete all[folder]; await writeConfigJson(ADDON_SETTINGS_KEY, all); }
+    });
     await setAddonOff(folder, false);
     await reloadAddons();
     console.log(`[api] add-on '${folder}' removed from my_addons (${tools.length} tool(s) switched off)`);

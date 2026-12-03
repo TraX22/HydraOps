@@ -157,6 +157,8 @@ La vista previa de un add-on muestra lo que trae antes de que lo instales: cómo
 
 Cada add-on tuyo tiene una tarjeta en la vista Add-ons: su nombre, versión, autor y licencia, sus herramientas con lo que hace cada una, un interruptor que las prende o apaga todas, y qué agentes lo tienen. Las herramientas que trae HydraOps aparecen juntas bajo su propio título, plegadas una vez que tienes add-ons propios.
 
+Un add-on que pide **ajustes** (una carpeta, una opción, un número) los muestra como un formulario en su tarjeta; **Guardar ajustes** los guarda, y uno obligatorio que sigue vacío se marca. Quitar el add-on los olvida. Cómo los declara y los lee un add-on: [Desarrollar add-ons](./17-developing-addons.md#pedirle-ajustes-al-usuario).
+
 **Quitar** borra la carpeta del add-on de `my_addons/`. Desde ese momento ningún agente tiene sus herramientas: no hace falta reiniciar nada. Un agente que lo tenía conserva el nombre en sus herramientas, sin efecto.
 
 ### Recargar sin reiniciar

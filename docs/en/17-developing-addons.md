@@ -107,6 +107,30 @@ Do not write beside your code: the add-on's folder is replaced when it is update
 
 Removing the add-on leaves its data where it is, in `addon_data/<name>/` in the data folder.
 
+### Ask the user for settings
+
+When your add-on needs something only the user knows (a folder, a city, which of a few options), declare it in `addon.json` and HydraOps draws a form for it on the add-on's card:
+
+```json
+"settings": {
+  "notes_folder": { "type": "folder", "label": "Notes folder", "required": true },
+  "units": { "type": "select", "label": "Units", "options": ["metric", "imperial"], "default": "metric" },
+  "max_results": { "type": "number", "label": "Results per search", "min": 1, "max": 50, "default": 10 },
+  "include_drafts": { "type": "boolean", "label": "Include drafts", "default": false }
+}
+```
+
+Your code reads the values:
+
+```ts
+const { notes_folder, units } = await context.hydra.settings();
+if (!notes_folder) return "The notes folder is not set: ask the user to fill it in on the add-on's card.";
+```
+
+Each value is the user's, or the setting's `default`, or `null` when it has neither. The types are `text`, `number`, `boolean`, `select` (with `options`) and `folder` (a full path, which HydraOps checks exists on the computer where it runs). `label` and `help` are what the card shows; a `required` setting with no value is pointed out on the card. Up to 12 settings.
+
+A setting is not a place for a key: settings are stored as they are and your code can read them. A key goes in `services`, where HydraOps keeps it encrypted (see the next recipes), and a setting whose name says it holds one (`api_key`, `token`, `password`…) is refused.
+
 ### Leave a file for the user
 
 ```ts
@@ -143,6 +167,7 @@ The second argument of `execute`:
 |---|---|
 | `hydra.fetch(service, path, init)` | A request to a service your `addon.json` declares, with its key put in by HydraOps |
 | `hydra.dataDir()` | Your add-on's own data folder |
+| `hydra.settings()` | The values the user gave on the add-on's card |
 | `filesDir` | This task's folder, for files the task produces |
 | `addResultFile({ absPath, kind, size })` | Shows a file of that folder to the user in the chat |
 | `searchPastTasks(words, limit)` | The running agent's earlier tasks that match |

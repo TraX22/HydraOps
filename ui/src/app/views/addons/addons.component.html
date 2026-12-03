@@ -120,6 +120,44 @@
                 @if (s.secrets.length) { <span class="addon-type key-note">{{ 'addons.serviceKeyNote' | translate }}</span> }
               </div>
             }
+            @if (p.settings?.length) {
+              <div class="pkg-tools pkg-settings">
+                <span class="pkg-label">{{ 'addons.settingsTitle' | translate }}</span>
+                @if (p.settingsMissing?.length) { <span class="pkg-warn" role="status">{{ 'addons.settingsMissing' | translate:{ names: missingLabels(p) } }}</span> }
+                @for (s of p.settings!; track s.name) {
+                  <label class="pkg-setting">
+                    <span class="pkg-setting-name">{{ s.label || s.name }}@if (s.required) { <span class="req" aria-hidden="true"> *</span> }</span>
+                    @switch (s.type) {
+                      @case ('boolean') {
+                        <input type="checkbox" [checked]="settingShown(p, s) === true" (change)="setSetting(p.folder, s.name, $any($event.target).checked)" />
+                      }
+                      @case ('select') {
+                        <select class="key-input" [value]="settingShown(p, s) ?? ''" (change)="setSetting(p.folder, s.name, $any($event.target).value)">
+                          @if (!s.required || settingShown(p, s) === null) { <option value="">{{ 'addons.settingsNone' | translate }}</option> }
+                          @for (o of s.options ?? []; track o) { <option [value]="o" [selected]="settingShown(p, s) === o">{{ o }}</option> }
+                        </select>
+                      }
+                      @case ('number') {
+                        <input type="number" class="key-input" [attr.min]="s.min ?? null" [attr.max]="s.max ?? null" [value]="settingShown(p, s) ?? ''" (input)="setSetting(p.folder, s.name, $any($event.target).value)" />
+                      }
+                      @default {
+                        <input type="text" class="key-input" autocomplete="off" spellcheck="false"
+                          [placeholder]="s.type === 'folder' ? ('addons.settingsFolderHint' | translate) : ''"
+                          [value]="settingShown(p, s) ?? ''" (input)="setSetting(p.folder, s.name, $any($event.target).value)" />
+                      }
+                    }
+                    @if (s.help) { <span class="addon-type key-note">{{ s.help }}</span> }
+                    @if (settingsErrors()[p.folder]?.[s.name]; as e) { <span class="addon-error" role="alert">{{ e }}</span> }
+                  </label>
+                }
+                <div class="addon-keyrow">
+                  <button class="btn-primary key-save" [disabled]="!settingsChanged(p.folder)" (click)="saveSettings(p)">{{ 'addons.settingsSave' | translate }}</button>
+                  @if (keySaved()['settings:' + p.folder]) { <span class="saved-msg">✓ {{ 'common.saved' | translate }}</span> }
+                  @if (settingsErrors()[p.folder]?.['']; as e) { <span class="addon-error" role="alert">{{ e | translate }}</span> }
+                </div>
+                <span class="addon-type key-note">{{ 'addons.settingsNote' | translate }}</span>
+              </div>
+            }
             @if (removing() === p.folder) {
               <div class="pkg-confirm" role="alertdialog" [attr.aria-label]="'addons.removeTitle' | translate:{ name: p.manifest?.title || p.folder }">
                 <strong>{{ 'addons.removeTitle' | translate:{ name: p.manifest?.title || p.folder } }}</strong>
