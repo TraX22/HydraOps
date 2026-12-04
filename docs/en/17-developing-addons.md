@@ -14,6 +14,7 @@ An add-on is a folder in `my_addons/` with an `addon.json` that says what it bri
 | A service its code calls with a key | `services` | Nothing more: HydraOps puts the key in |
 | A connection (an MCP server) | `connection` | Only the declaration |
 | Skills | `skills` | Markdown, in `skills/<name>/SKILL.md` |
+| A page of its own, opened from its card | `page` | HTML, CSS and JavaScript, in `ui/` |
 
 An add-on with a connection or skills and no tools has no code at all.
 
@@ -187,6 +188,42 @@ A button runs one of the add-on's own tools (one its `tools` names), with the ar
 - **The arguments are yours.** Nothing typed on the card reaches the tool. They are checked against the tool's schema when the button runs; if they do not fit, the card shows the reason.
 - **One button of an add-on runs at a time,** for up to 3 minutes. A switched-off add-on, or a tool switched off in **Tools**, does not run.
 - The tool is the same one an agent calls: `hydra.fetch`, `hydra.settings()` and `hydra.dataDir` work the same. `context.addResultView` is not there (the card shows text and files), so call it with `?.`.
+
+### Give the add-on a page of its own
+
+When a form, a table or a button is not enough (a board, an editor, a map of your own data), the add-on can bring a page. Put it in `ui/`, with `ui/index.html` as the entry, and declare it in `addon.json`:
+
+```json
+"page": { "title": "Notes board" }
+```
+
+The add-on's card then has an **Open** button, and the page fills the app's main area. It talks to HydraOps with one helper, `_hydra.js`, served next to your files:
+
+```html
+<!-- ui/index.html -->
+<link rel="stylesheet" href="style.css">
+<ul id="list"></ul>
+<script src="_hydra.js"></script>
+<script src="app.js"></script>
+```
+
+```js
+// ui/app.js
+const r = await hydra.call("notes_list", { query: "tea" });   // { ok, text, files }
+const notes = JSON.parse(r.text);
+hydra.onTheme((t) => { /* "light" or "dark": also set as data-theme on <html> */ });
+```
+
+`hydra.call` runs one of the add-on's own tools with the arguments the page gives, checked against the tool's schema, and gives back what the tool returned. It rejects with an Error when HydraOps refuses the call or the user cancels it.
+
+The page runs apart from everything else:
+
+- **In a sandboxed frame,** with scripts only. Its origin is empty: it does not see the user's session, the app's storage or the page around it, and the API refuses any request from it.
+- **It connects nowhere.** It is served with a policy that lets it load only its own files under `ui/` (no inline scripts, no files from other sites) and blocks `fetch`, WebSocket and beacons. When the page needs the web, its tools go out with `hydra.fetch`, to the services the add-on declares.
+- **It calls only the add-on's own tools.** A tool whose class is `acts`, `both` or `approve` asks the user first, in a dialog HydraOps draws outside the frame, showing the tool and the exact arguments. The page can neither draw nor press it.
+- **If the page sends its frame to another address,** HydraOps closes it and says so. A page can always navigate its own frame, and no policy prevents that. What it could carry away is what its own tools gave it, which the add-on's code already has.
+
+Write the page's text with `textContent`, not `innerHTML`: a note may contain anything. Up to 4 calls run at once, and the page is served only while the add-on is switched on. The files of `ui/` are shown with the rest of the code when the add-on is installed.
 
 ### Look at what the agent did before
 

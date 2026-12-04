@@ -1,3 +1,4 @@
+import { RouterLink } from '@angular/router';
 import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { TranslatePipe } from '@ngx-translate/core';
@@ -18,7 +19,7 @@ const STATUS_POLL_MS = 15_000;
 @Component({
   selector: 'app-addons',
   standalone: true,
-  imports: [FormsModule, TranslatePipe, FoldCardDirective, AddonCatalogComponent],
+  imports: [FormsModule, TranslatePipe, FoldCardDirective, AddonCatalogComponent, RouterLink],
   templateUrl: './addons.component.html',
   styleUrl: './addons.component.css',
 })

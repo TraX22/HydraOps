@@ -1,4 +1,15 @@
 {
+  "addonPage": {
+    "back": "Add-ons",
+    "isolated": "runs apart from HydraOps",
+    "unavailable": "This page cannot be opened: the add-on is switched off, was removed, or brings no page.",
+    "noFile": "The add-on declares a page but has no ui/index.html.",
+    "leftPage": "The page tried to go to another address, so HydraOps closed it.",
+    "reload": "Open it again",
+    "confirmTitle": "Run this?",
+    "confirmBody": "The page of {{addon}} asks to run {{tool}}, which changes something. These are the arguments it sends:",
+    "run": "Run"
+  },
   "llm": {
     "errors": {
       "final_answer_failed": "⚠️ The tools ran, but the model failed while writing the final answer. What the tools did is real; ask it to continue to get the summary. Reason: {{reason}}",
@@ -1621,6 +1632,9 @@
     "actionBusy": "Another button of this add-on is still running.",
     "actionBadArgs": "The add-on's addon.json gives this button arguments its tool does not take:",
     "actionFailed": "It could not be run.",
+    "openPage": "Open",
+    "openPageHint": "Open the add-on's own page",
+    "openPageOff": "Switch the add-on on to open its page",
     "removeKey": "Remove",
     "connectionKeyNote": "The key is saved in the encrypted key store, not in this connection's entry: the agents and the Edit JSON box never see it.",
     "byAgent": "Written by {{agent}}",

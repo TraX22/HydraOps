@@ -338,6 +338,8 @@ export interface AddonServiceChange { name: string; url?: string; was?: string; 
 /** One of the user's add-ons: a folder of my_addons, what its addon.json says, its tools, who uses it. */
 export interface AddonPackage {
   folder: string;
+  /** A page of its own, opened from its card. Absent when it has none. */
+  page?: { title: string };
   /** Null for an add-on copied in by hand, without an addon.json. */
   manifest: { name: string; title: string; version: string; description: string; author: string; license: string; homepage?: string } | null;
   tools: { name: string; description: string; class?: McpToolClass; enabled: boolean }[];
@@ -1441,6 +1443,16 @@ export class ApiService {
   /** Removes one of the user's add-ons: its folder in my_addons. Its tools are switched off at once. */
   runAddonAction(folder: string, action: string): Observable<AddonActionResult> {
     return this.http.post<AddonActionResult>(`${this.base}/system/addons/${encodeURIComponent(folder)}/actions/${encodeURIComponent(action)}`, {});
+  }
+
+  /** A ticket for an add-on's page: the address its sandboxed frame loads. */
+  addonPage(folder: string): Observable<{ title: string; url: string }> {
+    return this.http.get<{ title: string; url: string }>(`${this.base}/system/addons/${encodeURIComponent(folder)}/page`);
+  }
+
+  /** A call an add-on's page asked for: one of its own tools, with the page's arguments. */
+  addonPageCall(folder: string, tool: string, args: unknown): Observable<{ ok: boolean; text: string; files: ResultFile[]; ms: number }> {
+    return this.http.post<{ ok: boolean; text: string; files: ResultFile[]; ms: number }>(`${this.base}/system/addons/${encodeURIComponent(folder)}/page/call`, { tool, args });
   }
 
   removeAddon(folder: string): Observable<{ success: boolean; tools: string[] }> {

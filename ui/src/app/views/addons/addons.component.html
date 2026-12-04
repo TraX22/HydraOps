@@ -43,6 +43,13 @@
                   <span class="addon-type pkg-meta">{{ 'addons.manualDesc' | translate }} <code>my_addons/{{ p.folder }}</code></span>
                 }
               </div>
+              @if (p.page) {
+                @if (packageOn(p)) {
+                  <a class="btn-secondary key-save pkg-open" [routerLink]="['/addons', p.folder, 'page']" [title]="'addons.openPageHint' | translate">{{ 'addons.openPage' | translate }}</a>
+                } @else {
+                  <button class="btn-secondary key-save pkg-open" disabled [title]="'addons.openPageOff' | translate">{{ 'addons.openPage' | translate }}</button>
+                }
+              }
               <button class="toggle-btn" [class.on]="packageOn(p)" [attr.aria-pressed]="packageOn(p)" (click)="togglePackage(p)">
                 {{ packageOn(p) ? 'ON' : 'OFF' }}
               </button>
