@@ -74,8 +74,9 @@ Leonardo, Google Imagen and Veo, xAI Grok Imagine, or from your own ComfyUI.
   [catalog](https://github.com/TraX22/HydraOps-Skills) or from a GitHub repository after
   reading every file, or let an agent write one for your approval (`create_addon`); they
   come in switched off and load without restarting. An add-on can call a service with a
-  key its code never holds, ask you for settings on its card, and bring a connection and
-  the skills that explain it. See [Developing add-ons](docs/en/17-developing-addons.md).
+  key its code never holds, ask you for settings on its card, put buttons there, show a
+  table, a list or a chart under the agent's answer, open a page of its own in a sandboxed
+  frame, and bring a connection and the skills that explain it. See [Developing add-ons](docs/en/17-developing-addons.md).
 - **Connections.** A catalog of MCP servers to install from the app: Blender, Unity (its
   official CLI), ComfyUI, a real browser, a document converter, library documentation
   (Context7) and web search (Exa). The program's version is pinned and every tool is

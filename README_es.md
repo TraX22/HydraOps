@@ -82,7 +82,9 @@ ComfyUI.
   después de leer todos sus archivos, o dejás que un agente escriba uno para que lo
   apruebes (`create_addon`); entran apagados y se cargan sin reiniciar. Un add-on puede
   llamar a un servicio con una clave que su código nunca tiene, pedirte ajustes en su
-  tarjeta, y traer una conexión y las skills que la explican. Ver
+  tarjeta, poner botones ahí, mostrar una tabla, una lista o un gráfico debajo de la
+  respuesta del agente, abrir una página propia en un marco aislado, y traer una conexión
+  y las skills que la explican. Ver
   [Desarrollar add-ons](docs/es/17-developing-addons.md).
 - **Conexiones.** Un catálogo de servidores MCP para instalar desde la app: Blender,
   Unity (su CLI oficial), ComfyUI, un navegador real, un conversor de documentos,
