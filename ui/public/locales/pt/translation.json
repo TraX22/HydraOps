@@ -63,6 +63,11 @@
     "expand": "Expandir a barra"
   },
   "chat": {
+    "resultView": {
+      "moreRows": "mais {{n}} linhas não exibidas",
+      "moreItems": "mais {{n}} itens não exibidos",
+      "chart": "Gráfico"
+    },
     "title": "Chat",
     "mainChannel": "Chat Principal",
     "placeholder": "Digite uma mensagem...",

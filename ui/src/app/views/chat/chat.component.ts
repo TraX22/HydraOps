@@ -15,6 +15,7 @@ import { DropOverlayComponent } from '../../components/drop-overlay/drop-overlay
 import { HeldActionComponent } from '../../components/held-action/held-action.component';
 import { ModelCardComponent } from '../../components/model-card/model-card.component';
 import { MediaCardComponent } from '../../components/media-card/media-card.component';
+import { ResultViewComponent, asResultView, type ResultViewData } from '../../components/result-view/result-view.component';
 import { BrowserPanelComponent } from '../../components/browser-panel/browser-panel.component';
 import { BrowserPanelService } from '../../services/browser-panel.service';
 import { PlanCardComponent, type PlanVersionRef } from '../../components/plan-card/plan-card.component';
@@ -24,7 +25,7 @@ import { CommandService, PaletteItem } from '../../services/command.service';
 @Component({
   selector: 'app-chat',
   standalone: true,
-  imports: [FormsModule, TranslatePipe, MarkdownPipe, DatePipe, IconComponent, HeldActionComponent, PlanCardComponent, DropOverlayComponent, ModelCardComponent, MediaCardComponent, BrowserPanelComponent],
+  imports: [FormsModule, TranslatePipe, MarkdownPipe, DatePipe, IconComponent, HeldActionComponent, PlanCardComponent, DropOverlayComponent, ModelCardComponent, MediaCardComponent, ResultViewComponent, BrowserPanelComponent],
   templateUrl: './chat.component.html',
   styleUrl: './chat.component.css',
 })
@@ -767,6 +768,13 @@ export class ChatComponent implements OnInit, OnDestroy {
     return this.resultFiles(msg).filter((f) =>
       (f.kind === 'image' && /\.(png|jpe?g|webp|gif)$/i.test(f.name)) || (f.kind === 'video' && /\.(mp4|webm)$/i.test(f.name)),
     ).slice(0, 12);
+  }
+
+  /** The tables, lists and charts this reply's tools handed the chat (result-views.ts), checked again. */
+  resultViews(msg: ChatMessage): ResultViewData[] {
+    const views = (msg.resultMeta as Record<string, unknown> | undefined)?.['views'];
+    if (!Array.isArray(views)) return [];
+    return views.slice(0, 6).map(asResultView).filter((v): v is ResultViewData => !!v);
   }
 
   private resultFiles(msg: ChatMessage): ResultFile[] {

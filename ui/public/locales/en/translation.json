@@ -63,6 +63,11 @@
     "expand": "Expand the sidebar"
   },
   "chat": {
+    "resultView": {
+      "moreRows": "{{n}} more rows not shown",
+      "moreItems": "{{n}} more items not shown",
+      "chart": "Chart"
+    },
     "title": "Chat",
     "mainChannel": "Main Chat",
     "placeholder": "Type a message...",

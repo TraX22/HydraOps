@@ -73,6 +73,9 @@ export interface ToolContext {
   // A file this tool left for the user in the task's folder (see result-files.ts): the
   // worker stores it with the task's result and the chat shows it next to the answer.
   addResultFile?: (file: ReportedFile) => void;
+  // A result with a shape (a table, a list, a chart; see result-views.ts) shown to the user
+  // under the agent's answer. Throws with the reason when the view does not fit.
+  addResultView?: (view: unknown) => void;
   // The files the conversation's recent replies left (see conversation-files.ts): a tool
   // that takes a file accepts them by the path the chat shows, read-only.
   conversationFiles?: () => ConversationFile[];
