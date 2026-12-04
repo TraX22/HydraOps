@@ -257,7 +257,7 @@ import slugify from "./lib/slugify.mjs";
 
 - **JavaScript or TypeScript only.** A library with compiled parts (a database driver, an image codec) does not work this way.
 - **Its imports come too.** If the library imports another package, copy that one as well and point the import to its file; otherwise the add-on is not installed and the preview says which import is missing.
-- **Any of the usual forms loads:** an ES module (`.mjs`, or `.js` with `export`), or a CommonJS file (`module.exports`). Rename a `.cjs` file to `.js`: an add-on brings `.ts`, `.js`, `.mjs`, `.json` and `.md` files.
+- **Any of the usual forms loads:** an ES module (`.mjs`, or `.js` with `export`), or a CommonJS file (`module.exports`). Rename a `.cjs` file to `.js`: an add-on brings `.ts`, `.js`, `.mjs`, `.json` and `.md` files (and its page's HTML, CSS and SVG, only under `ui/`).
 - **Not minified.** A library squeezed into one long line still loads, but nobody can read it in the preview. Copy the readable build when there is one.
 - **Its license.** Keep its notice beside it, and check that the license lets you redistribute it.
 - **It is yours to keep.** Nothing warns you when the library gets a fix: updating it is a new version of your add-on. Prefer small libraries you can read, and copy only what you use.
@@ -302,7 +302,6 @@ Better to know before starting:
 - **Add a model provider.** The providers are the application's.
 - **Run by itself before or after a task**, to add context or store something without the agent calling a tool. Today a skill is the way to tell the agent to call your tool at the right moment.
 - **Install npm packages** other than `zod`. A small library can come copied into the add-on instead: see [Use a third-party library](#use-a-third-party-library).
-- **Draw its own interface.** An add-on has its card, the approval card and the files it leaves in the chat.
 
 ## Sharing an add-on
 

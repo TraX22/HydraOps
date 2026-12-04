@@ -257,7 +257,7 @@ import slugify from "./lib/slugify.mjs";
 
 - **Solo JavaScript o TypeScript.** Una librería con partes compiladas (un driver de base de datos, un códec de imágenes) no funciona así.
 - **Sus importaciones vienen también.** Si la librería importa otro paquete, copiá ese también y apuntá la importación a su archivo; si no, el add-on no se instala y la vista previa dice qué importación falta.
-- **Carga en cualquiera de las formas habituales:** un módulo ES (`.mjs`, o `.js` con `export`) o un archivo CommonJS (`module.exports`). Un archivo `.cjs` renombralo a `.js`: un add-on trae archivos `.ts`, `.js`, `.mjs`, `.json` y `.md`.
+- **Carga en cualquiera de las formas habituales:** un módulo ES (`.mjs`, o `.js` con `export`) o un archivo CommonJS (`module.exports`). Un archivo `.cjs` renombralo a `.js`: un add-on trae archivos `.ts`, `.js`, `.mjs`, `.json` y `.md` (y el HTML, el CSS y el SVG de su página, solo en `ui/`).
 - **Sin minificar.** Una librería comprimida en una sola línea larga igual carga, pero nadie la puede leer en la vista previa. Copiá la versión legible cuando exista.
 - **Su licencia.** Dejá su aviso al lado, y fijate que la licencia permita redistribuirla.
 - **La mantenés vos.** Nada te avisa cuando la librería recibe un arreglo: actualizarla es una versión nueva de tu add-on. Preferí librerías chicas que puedas leer, y copiá solo lo que usás.
@@ -302,7 +302,6 @@ Mejor saberlo antes de empezar:
 - **Sumar un proveedor de modelos.** Los proveedores son de la aplicación.
 - **Correr solo antes o después de una tarea**, para agregar contexto o guardar algo sin que el agente llame a una herramienta. Hoy la forma de decirle al agente que llame a tu herramienta en el momento justo es una skill.
 - **Instalar paquetes de npm** que no sean `zod`. Una librería chica puede venir copiada dentro del add-on: ver [Usar una librería de terceros](#usar-una-librería-de-terceros).
-- **Dibujar una interfaz propia.** Un add-on tiene su tarjeta, la tarjeta de aprobación y los archivos que deja en el chat.
 
 ## Compartir un add-on
 
