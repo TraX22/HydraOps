@@ -1,4 +1,15 @@
 {
+  "addonPage": {
+    "back": "Add-ons",
+    "isolated": "roda isolada do HydraOps",
+    "unavailable": "Esta página não pode ser aberta: o add-on está desativado, foi removido ou não tem página.",
+    "noFile": "O add-on declara uma página mas não tem ui/index.html.",
+    "leftPage": "A página tentou ir para outro endereço, então o HydraOps a fechou.",
+    "reload": "Abrir de novo",
+    "confirmTitle": "Executar isto?",
+    "confirmBody": "A página de {{addon}} pede para executar {{tool}}, que altera algo. Estes são os argumentos que ela envia:",
+    "run": "Executar"
+  },
   "llm": {
     "errors": {
       "final_answer_failed": "⚠️ As ferramentas foram executadas, mas o modelo falhou ao escrever a resposta final. O que as ferramentas fizeram é real; peça para continuar e obter o resumo. Motivo: {{reason}}",
@@ -1621,6 +1632,9 @@
     "actionBusy": "Outro botão deste add-on ainda está em execução.",
     "actionBadArgs": "O addon.json do add-on dá a este botão argumentos que a ferramenta não aceita:",
     "actionFailed": "Não foi possível executar.",
+    "openPage": "Abrir",
+    "openPageHint": "Abrir a página própria do add-on",
+    "openPageOff": "Ative o add-on para abrir sua página",
     "removeKey": "Remover",
     "connectionKeyNote": "A chave fica no cofre criptografado, não na entrada desta conexão: nem os agentes nem «Editar JSON» a veem.",
     "byAgent": "Escrito por {{agent}}",

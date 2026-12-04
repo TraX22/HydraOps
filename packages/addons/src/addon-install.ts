@@ -8,6 +8,7 @@
  * of a package that is not there is refused before it fails at start, and an update says
  * which tools are new or do something else than before.
  */
+import { ADDON_PAGE_DIR, ADDON_PAGE_ONLY_EXTENSIONS } from './addon-page.js';
 import { builtinModules } from 'node:module';
 import path from 'node:path';
 import type { McpToolClass } from './provenance';
@@ -39,7 +40,10 @@ export function isAllowedAddonPath(p: unknown): p is string {
   if (typeof p !== 'string' || !p || p.length > 200 || p.includes('\\')) return false;
   const parts = p.split('/');
   if (parts.length > 4 || parts.some((s) => !SEGMENT_RE.test(s) || s.includes('..') || s === 'node_modules')) return false;
-  return ADDON_EXTENSIONS.has(path.posix.extname(p).toLowerCase());
+  const ext = path.posix.extname(p).toLowerCase();
+  // A page's own files (HTML, CSS, SVG) belong in ui/, its folder, and nowhere else.
+  if (ADDON_PAGE_ONLY_EXTENSIONS.has(ext)) return parts[0] === ADDON_PAGE_DIR && parts.length > 1;
+  return ADDON_EXTENSIONS.has(ext);
 }
 
 /** Why a set of files cannot be an add-on, or null. */

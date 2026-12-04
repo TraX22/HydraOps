@@ -23,6 +23,7 @@ import { isMcpToolClass, riskOfClass, type McpToolClass, type ToolRisk } from '.
 import { parseAddonConnection, parseAddonSkills, type AddonConnection } from './addon-bundle.js';
 import { parseAddonSettings, type AddonSetting } from './addon-settings.js';
 import { parseAddonActions, type AddonAction } from './addon-actions.js';
+import { parseAddonPage, type AddonPage } from './addon-page.js';
 
 export const ADDON_MANIFEST_FILE = 'addon.json';
 /** The only `schema` this version reads. A newer one is refused, with the reason, not guessed at. */
@@ -49,6 +50,8 @@ export interface AddonManifest {
   settings?: Record<string, AddonSetting>;
   /** Buttons on its card, each running one of its tools (see addon-actions.ts). Absent when it has none. */
   actions?: Record<string, AddonAction>;
+  /** A page of its own, `ui/index.html` (see addon-page.ts). Absent when it has none. */
+  page?: AddonPage;
   /** The services its code calls through `hydra.fetch`, by name. Absent when it has none. */
   services?: Record<string, AddonService>;
 }
@@ -110,6 +113,8 @@ export function parseAddonManifest(raw: unknown, folder: string): { manifest: Ad
   if ('error' in parsed) return { error: parsed.error };
   const buttons = parseAddonActions(m.actions, tools);
   if ('error' in buttons) return { error: buttons.error };
+  const ownPage = parseAddonPage(m.page);
+  if ('error' in ownPage) return { error: ownPage.error };
   return {
     manifest: {
       schema: ADDON_SCHEMA,
@@ -126,6 +131,7 @@ export function parseAddonManifest(raw: unknown, folder: string): { manifest: Ad
       ...(s.skills.length ? { skills: s.skills } : {}),
       ...(Object.keys(asks.settings).length ? { settings: asks.settings } : {}),
       ...(Object.keys(buttons.actions).length ? { actions: buttons.actions } : {}),
+      ...(ownPage.page ? { page: ownPage.page } : {}),
     },
   };
 }

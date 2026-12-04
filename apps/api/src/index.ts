@@ -57,6 +57,7 @@ import {
   settingValue, effectiveSettings, missingSettings, type AddonSetting,
   ADDON_SKILLS_DIR, addonConnectionEntry, addonMarkerOf, addonSkillFiles, addonContentsProblem, skillFilesDigest,
   createResultFiles, redactSecrets,
+  addonPageCsp, addonPageFileType, ADDON_PAGE_DIR, ADDON_PAGE_ENTRY, ADDON_PAGE_HELPER, ADDON_PAGE_HELPER_JS, ADDON_PAGE_LIMITS,
   ADDON_INSTALL_FILE, ADDON_LIMITS, isAllowedAddonPath, addonFilesProblem, scanAddonImports, blockingImports, addonChanges,
   parseInstallRecord, isNewerVersion, type AddonInstallRecord, previewGitHubAddons, readGitHubAddon,
   syncOwnAddons, clearAddonCopies, type AddonReload,
@@ -3881,7 +3882,39 @@ function actionsOf(manifest: AddonManifest | null) {
   };
 }
 
-const ADDON_ACTION_MINUTES = 3;
+/** How long a tool run from an add-on's card or page may take. */
+const ADDON_TOOL_RUN_MINUTES = 3;
+
+/**
+ * Runs one of an add-on's own tools here, for a button on its card or a call from its page:
+ * through the same guard and `hydra` binding as an agent's call, with the arguments checked
+ * against the tool's schema. The files it leaves go to a folder of its own under results/, as a
+ * task's, and are served the same way. What it returned or threw comes back without secrets, the
+ * way it would reach an agent, cut at maxText. `refused` when it did not run.
+ */
+async function runOwnAddonTool(toolName: string, args: unknown, state: Record<string, boolean>, runPrefix: string, maxText: number) {
+  const filesDir = path.join(storageDir, "results", `${runPrefix}-${randomUUID()}`);
+  const files = createResultFiles(storageDir);
+  const tool = addonsRegistry.getRawTools([toolName], state, undefined, { filesDir, uploadsDir: path.join(storageDir, "uploads"), addResultFile: files.add }).find((t) => t.name === toolName);
+  if (!tool) return { refused: { status: 409, body: { error: "tool_off" } } };
+  const checked: any = tool.schema?.safeParse ? tool.schema.safeParse(args) : { success: true, data: args };
+  if (!checked.success) {
+    const why = (checked.error?.issues ?? []).map((i: any) => `${(i.path ?? []).join(".") || "args"}: ${i.message}`).join("; ").slice(0, 400);
+    return { refused: { status: 400, body: { error: "bad_args", detail: why || "the arguments do not fit the tool" } } };
+  }
+  const t0 = Date.now();
+  let timer: NodeJS.Timeout | undefined;
+  const outcome = await Promise.race([
+    Promise.resolve().then(() => tool.execute(checked.data)).then((r) => ({ ok: true as const, r }), (e: any) => ({ ok: false as const, r: String(e?.message ?? e) })),
+    new Promise<{ ok: false; r: string }>((resolve) => { timer = setTimeout(() => resolve({ ok: false, r: `It did not end within ${ADDON_TOOL_RUN_MINUTES} minutes.` }), ADDON_TOOL_RUN_MINUTES * 60_000); }),
+  ]);
+  clearTimeout(timer);
+  let text = redactSecrets(typeof outcome.r === "string" ? outcome.r : JSON.stringify(outcome.r) ?? "");
+  const blocked = text.startsWith("⛔ Blocked by HydraOps security guard");
+  if (text.length > maxText) text = text.slice(0, maxText) + "\n[… cut here]";
+  return { ok: outcome.ok && !blocked, text, files: files.list(), ms: Date.now() - t0 };
+}
+
 const ADDON_ACTION_MAX_TEXT = 20_000;
 /** The add-ons with a button running now: one at a time per add-on. */
 const addonActionsRunning = new Set<string>();
@@ -3905,38 +3938,98 @@ api.post("/system/addons/:folder/actions/:action", addonsLimiter, async (req, re
     if (state[action.tool] === false || !loaded.tools.includes(action.tool)) return res.status(409).json({ error: "tool_off" });
     if (addonActionsRunning.has(folder)) return res.status(409).json({ error: "busy" });
     addonActionsRunning.add(folder);
-    const t0 = Date.now();
     try {
-      // A folder of its own under results/, as a task's: the files it leaves are served to the card the same way.
-      const runId = `action-${randomUUID()}`;
-      const filesDir = path.join(storageDir, "results", runId);
-      const files = createResultFiles(storageDir);
-      const tool = addonsRegistry.getRawTools([action.tool], state, undefined, { filesDir, uploadsDir: path.join(storageDir, "uploads"), addResultFile: files.add }).find((t) => t.name === action.tool);
-      if (!tool) return res.status(409).json({ error: "tool_off" });
-      const args = action.args ?? {};
       // The arguments are the add-on author's: when they do not fit the tool, the card says so in the tool's words.
-      const checked: any = tool.schema?.safeParse ? tool.schema.safeParse(args) : { success: true, data: args };
-      if (!checked.success) {
-        const why = (checked.error?.issues ?? []).map((i: any) => `${(i.path ?? []).join(".") || "args"}: ${i.message}`).join("; ").slice(0, 400);
-        return res.status(400).json({ error: "bad_args", detail: why || "the arguments do not fit the tool" });
-      }
-      let timer: NodeJS.Timeout | undefined;
-      const outcome = await Promise.race([
-        Promise.resolve().then(() => tool.execute(checked.data)).then((r) => ({ ok: true as const, r }), (e: any) => ({ ok: false as const, r: String(e?.message ?? e) })),
-        new Promise<{ ok: false; r: string }>((resolve) => { timer = setTimeout(() => resolve({ ok: false, r: `It did not end within ${ADDON_ACTION_MINUTES} minutes.` }), ADDON_ACTION_MINUTES * 60_000); }),
-      ]);
-      clearTimeout(timer);
-      // What the tool returned or threw goes to the card the way it would go to an agent: without secrets.
-      let text = redactSecrets(typeof outcome.r === "string" ? outcome.r : JSON.stringify(outcome.r) ?? "");
-      const blocked = text.startsWith("⛔ Blocked by HydraOps security guard");
-      if (text.length > ADDON_ACTION_MAX_TEXT) text = text.slice(0, ADDON_ACTION_MAX_TEXT) + "\n[… cut here]";
-      console.log(`[api] add-on '${folder}': button '${actionName}' ran ${action.tool} (${outcome.ok && !blocked ? "ok" : "failed"}, ${Date.now() - t0} ms)`);
-      res.json({ ok: outcome.ok && !blocked, text, files: files.list(), seconds: Math.round((Date.now() - t0) / 100) / 10 });
+      const r = await runOwnAddonTool(action.tool, action.args ?? {}, state, "action", ADDON_ACTION_MAX_TEXT);
+      if ("refused" in r) return res.status(r.refused.status).json(r.refused.body);
+      console.log(`[api] add-on '${folder}': button '${actionName}' ran ${action.tool} (${r.ok ? "ok" : "failed"}, ${r.ms} ms)`);
+      res.json({ ok: r.ok, text: r.text, files: r.files, seconds: Math.round(r.ms / 100) / 10 });
     } finally {
       addonActionsRunning.delete(folder);
     }
   } catch (err: any) {
     console.error("[api] POST /system/addons/:folder/actions/:action failed", err?.message ?? err);
+    if (!res.headersSent) res.status(500).json({ error: "internal_error" });
+  }
+});
+
+// ─── An add-on's own page (see @hydraops/addons addon-page.ts) ───────────────
+//
+// The app asks for a ticket, then loads the page in a sandboxed frame from
+// /addon-pages/<folder>/<ticket>/. The frame sends no cookie, so on the network the ticket is
+// what lets its files load; it names one add-on and lasts some hours. The page's calls reach
+// the API through the app (postMessage), never from the frame itself.
+
+const addonPageTickets = new Map<string, { folder: string; expires: number }>();
+const ADDON_PAGE_TICKET_RE = /^[A-Za-z0-9_-]{32,64}$/;
+function addonPageTicket(folder: string): string {
+  const now = Date.now();
+  for (const [t, v] of addonPageTickets) if (v.expires < now) addonPageTickets.delete(t);
+  while (addonPageTickets.size >= 200) addonPageTickets.delete(addonPageTickets.keys().next().value as string);
+  const ticket = randomBytes(24).toString("base64url");
+  addonPageTickets.set(ticket, { folder, expires: now + ADDON_PAGE_LIMITS.ticketHours * 3_600_000 });
+  return ticket;
+}
+/** The add-on, when it is loaded, switched on and has a page. */
+async function addonWithPage(folder: string) {
+  const loaded = addonsRegistry.loadedAddons.find((a) => a.folder === folder);
+  if (!loaded?.manifest?.page) return null;
+  if ((await addonsOff()).has(folder)) return null;
+  return loaded;
+}
+
+// Add-ons → an add-on's card → Open: a ticket for its page.
+api.get("/system/addons/:folder/page", addonsLimiter, async (req, res) => {
+  try {
+    const folder = String(req.params.folder);
+    const loaded = await addonWithPage(folder);
+    if (!loaded) return res.status(404).json({ error: "not_found" });
+    const entry = path.join(myAddonsDir, folder, ADDON_PAGE_DIR, ADDON_PAGE_ENTRY);
+    if (!(await stat(entry).then((s) => s.isFile()).catch(() => false))) return res.status(404).json({ error: "no_page_file", message: `The add-on declares a page, but it has no ${ADDON_PAGE_DIR}/${ADDON_PAGE_ENTRY}.` });
+    const ticket = addonPageTicket(folder);
+    res.json({ title: loaded.manifest!.page!.title, url: `/addon-pages/${encodeURIComponent(folder)}/${ticket}/${ADDON_PAGE_ENTRY}` });
+  } catch (err: any) {
+    console.error("[api] GET /system/addons/:folder/page failed", err?.message ?? err);
+    res.status(500).json({ error: "internal_error" });
+  }
+});
+
+/** The page's calls in flight, by add-on. */
+const addonPageCalls = new Map<string, number>();
+const ADDON_PAGE_MAX_TEXT = 50_000;
+
+// A call the page asked for, passed on by the app. Only the add-on's own tools, with the
+// arguments the page gave, checked against the tool's schema. A tool that acts was confirmed
+// by the user in the app, outside the frame, before this is sent.
+api.post("/system/addons/:folder/page/call", addonsLimiter, async (req, res) => {
+  if (!sameSiteOnly(req, res)) return;
+  const folder = String(req.params.folder);
+  try {
+    const loaded = await addonWithPage(folder);
+    if (!loaded) return res.status(404).json({ error: "not_found" });
+    const toolName = typeof req.body?.tool === "string" ? req.body.tool : "";
+    if (!toolName || !Object.prototype.hasOwnProperty.call(loaded.manifest!.tools, toolName) || !loaded.tools.includes(toolName)) {
+      return res.status(403).json({ error: "not_its_tool", message: "A page calls only its add-on's own tools." });
+    }
+    const args = req.body?.args ?? {};
+    if (!args || typeof args !== "object" || Array.isArray(args) || JSON.stringify(args).length > ADDON_PAGE_LIMITS.argsChars) {
+      return res.status(400).json({ error: "bad_args", detail: `the arguments must be an object of at most ${ADDON_PAGE_LIMITS.argsChars} characters` });
+    }
+    const state: Record<string, boolean> = await readConfigJson("native_addons_state", {});
+    if (state[toolName] === false) return res.status(409).json({ error: "tool_off" });
+    const inFlight = addonPageCalls.get(folder) ?? 0;
+    if (inFlight >= ADDON_PAGE_LIMITS.callsInFlight) return res.status(429).json({ error: "busy" });
+    addonPageCalls.set(folder, inFlight + 1);
+    try {
+      const r = await runOwnAddonTool(toolName, args, state, "page", ADDON_PAGE_MAX_TEXT);
+      if ("refused" in r) return res.status(r.refused.status).json(r.refused.body);
+      res.json(r);
+    } finally {
+      const n = (addonPageCalls.get(folder) ?? 1) - 1;
+      if (n > 0) addonPageCalls.set(folder, n); else addonPageCalls.delete(folder);
+    }
+  } catch (err: any) {
+    console.error("[api] POST /system/addons/:folder/page/call failed", err?.message ?? err);
     if (!res.headersSent) res.status(500).json({ error: "internal_error" });
   }
 });
@@ -3998,6 +4091,7 @@ async function ownAddonPackages(state: Record<string, unknown>) {
       ...servicesOf(a.folder, a.manifest),
       ...settingsOf(a.folder, disk?.manifest ?? a.manifest),
       ...actionsOf(a.manifest),
+      ...(a.manifest?.page ? { page: a.manifest.page } : {}),
       ...bundleOf(a.folder, a.manifest, tools),
       ...(disk?.record ? { install: { source: disk.record.source, version: disk.record.version, ...(disk.record.agentId ? { agentId: disk.record.agentId } : {}), ...(disk.record.origin ? { origin: disk.record.origin, url: originUrl(disk.record.origin) } : {}) } } : {}),
       // Updated on disk since it was loaded: what runs is still the version before, until a restart.
@@ -7823,6 +7917,42 @@ api.get("/stats", async (_req, res) => {
 });
 
 // ─── La API, ya completa, bajo su prefijo ────────────────────────────────────
+// An add-on's page and its files, under its ticket. Served with the policy that sandboxes it
+// and lets it connect nowhere (addonPageCsp); only what is under its ui/ folder.
+app.get(/^\/addon-pages\/([^/]+)\/([^/]+)\/(.*)$/, async (req, res) => {
+  const fail = () => res.status(404).type("text/plain").send("Not found");
+  try {
+    const folder = decodeURIComponent((req.params as any)[0]);
+    const ticket = String((req.params as any)[1]);
+    const rel = String((req.params as any)[2] || ADDON_PAGE_ENTRY);
+    const pass = ADDON_PAGE_TICKET_RE.test(ticket) ? addonPageTickets.get(ticket) : undefined;
+    if (!pass || pass.folder !== folder || pass.expires < Date.now()) return fail();
+    if (!(await addonWithPage(folder))) return fail();
+    const host = String(req.headers.host || "");
+    const headers = {
+      "Content-Security-Policy": addonPageCsp(host, encodeURIComponent(folder), ticket),
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      "Cache-Control": "no-store",
+    };
+    if (rel === ADDON_PAGE_HELPER) {
+      res.set(headers).type("text/javascript; charset=utf-8").send(ADDON_PAGE_HELPER_JS);
+      return;
+    }
+    const type = addonPageFileType(rel);
+    if (!type) return fail();
+    const uiDir = await realpath(path.join(myAddonsDir, folder, ADDON_PAGE_DIR)).catch(() => "");
+    const file = uiDir ? await realpath(path.join(uiDir, ...rel.split("/"))).catch(() => "") : "";
+    if (!file || !file.startsWith(uiDir + path.sep)) return fail();
+    const body = await readFile(file).catch(() => null);
+    if (!body) return fail();
+    res.set(headers).set("Content-Type", type).send(body);
+  } catch (err: any) {
+    console.error("[api] GET /addon-pages failed", err?.message ?? err);
+    if (!res.headersSent) res.status(500).type("text/plain").send("Error");
+  }
+});
+
 app.use("/api", api);
 
 // ─── La interfaz ─────────────────────────────────────────────────────────────

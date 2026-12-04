@@ -137,3 +137,4 @@
 .pkg-action-head { display: flex; gap: 8px; align-items: baseline; font-size: 13px; }
 .pkg-action-head .btn-link { margin-left: auto; background: none; border: 0; cursor: pointer; color: var(--text-secondary); }
 .pkg-action-out { margin: 0; max-height: 260px; overflow: auto; white-space: pre-wrap; font-size: 12px; background: var(--bg-secondary, transparent); padding: 6px 8px; border-radius: 6px; }
+.pkg-open { margin-right: 8px; text-decoration: none; align-self: center; }

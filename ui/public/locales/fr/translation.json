@@ -1,4 +1,15 @@
 {
+  "addonPage": {
+    "back": "Add-ons",
+    "isolated": "s'exécute à l'écart de HydraOps",
+    "unavailable": "Cette page ne peut pas s'ouvrir : l'add-on est désactivé, a été retiré ou n'a pas de page.",
+    "noFile": "L'add-on déclare une page mais n'a pas de ui/index.html.",
+    "leftPage": "La page a tenté d'aller à une autre adresse, HydraOps l'a donc fermée.",
+    "reload": "La rouvrir",
+    "confirmTitle": "Lancer ceci ?",
+    "confirmBody": "La page de {{addon}} demande de lancer {{tool}}, qui modifie quelque chose. Voici les arguments qu'elle envoie :",
+    "run": "Lancer"
+  },
   "llm": {
     "errors": {
       "final_answer_failed": "⚠️ Les outils ont été exécutés, mais le modèle a échoué en rédigeant la réponse finale. Ce que les outils ont fait est réel ; demandez-lui de continuer pour obtenir le résumé. Raison : {{reason}}",
@@ -1621,6 +1632,9 @@
     "actionBusy": "Un autre bouton de cet add-on est encore en cours.",
     "actionBadArgs": "L'addon.json de l'add-on donne à ce bouton des arguments que son outil n'accepte pas :",
     "actionFailed": "Impossible de le lancer.",
+    "openPage": "Ouvrir",
+    "openPageHint": "Ouvrir la page propre de l'add-on",
+    "openPageOff": "Activez l'add-on pour ouvrir sa page",
     "removeKey": "Retirer",
     "connectionKeyNote": "La clé est enregistrée dans le coffre chiffré, pas dans l'entrée de cette connexion : ni les agents ni « Modifier le JSON » ne la voient.",
     "byAgent": "Écrit par {{agent}}",
