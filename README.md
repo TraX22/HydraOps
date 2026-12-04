@@ -45,8 +45,8 @@ Leonardo, Google Imagen and Veo, xAI Grok Imagine, or from your own ComfyUI.
   set per agent.
 - **Cheaper rounds.** Tools load on demand (a description first, the full tool once it
   is named), and you choose per agent how much earlier chat it carries.
-- **Your ChatGPT plan instead of a key**, if you have one: sign in once and the agents
-  use it.
+- **Your ChatGPT plan instead of a key**, if you have one: sign in once, also from
+  another computer of your network, and the agents use it.
 
 ### Code with agents: Projects and Git
 
@@ -68,13 +68,21 @@ Leonardo, Google Imagen and Veo, xAI Grok Imagine, or from your own ComfyUI.
 ### Tools, connections and skills
 
 - **Tools.** Native add-ons (web search, Brave, Perplexity, `fetch_url` with RSS
-  fallback, YouTube transcripts, GitHub, Telegram), your own add-ons in `my_addons/`
-  (hot-loaded) and MCP servers, local or remote. Each agent gets only the tools you
-  grant it.
+  fallback, YouTube transcripts, GitHub, Telegram), your own add-ons and MCP servers,
+  local or remote. Each agent gets only the tools you grant it.
+- **Add-ons.** Tools of your own, in TypeScript, in `my_addons/`. Install them from the
+  [catalog](https://github.com/TraX22/HydraOps-Skills) or from a GitHub repository after
+  reading every file, or let an agent write one for your approval (`create_addon`); they
+  come in switched off and load without restarting. An add-on can call a service with a
+  key its code never holds, ask you for settings on its card, put buttons there, show a
+  table, a list or a chart under the agent's answer, open a page of its own in a sandboxed
+  frame, and bring a connection and the skills that explain it. See [Developing add-ons](docs/en/17-developing-addons.md).
 - **Connections.** A catalog of MCP servers to install from the app: Blender, Unity (its
-  official CLI), ComfyUI, a real browser, a document converter. The program's version is
-  pinned and every tool is classified by what it does, so the ones that only read run
-  freely and the rest ask when it matters.
+  official CLI), ComfyUI, a real browser, a document converter, library documentation
+  (Context7) and web search (Exa). The program's version is pinned and every tool is
+  classified by what it does, so the ones that only read run freely and the rest ask when
+  it matters. A connection's key is typed on its card and kept in the encrypted key
+  store.
 - **Skills.** Tested procedures in the open Agent Skills format, which an agent opens
   when a task calls for one. Install them from the
   [catalog](https://github.com/TraX22/HydraOps-Skills) or from any GitHub repository
@@ -128,8 +136,9 @@ Leonardo, Google Imagen and Veo, xAI Grok Imagine, or from your own ComfyUI.
   for your approval in the chat or on Telegram, and the agent picks up where it left off
   once you decide.
 - **Credential firewall.** API keys are never in the repository, the database or the
-  `.env`. They live outside the project and a local proxy injects them at the network
-  boundary; workers only ever see the `proxy` placeholder.
+  `.env`. They live outside the project, encrypted, and a local proxy injects them at the
+  network boundary, only on the way to the service they belong to; workers only ever see
+  a placeholder.
 - **Tool guard.** Every tool goes through a filter that blocks credential paths,
   catastrophic commands and requests to internal networks, and redacts secrets from
   results.
@@ -190,7 +199,7 @@ application never touches anything of yours.
 
 ### Option B — from source
 
-Requirements: **Node 20+**, **pnpm 9** and the **nats-server** binary.
+Requirements: **Node 22+**, **pnpm 9** and the **nats-server** binary.
 
 > **nats-server is required**: it is the message bus between the API and the agents; without
 > it the *workers* won't start. Download it from its
@@ -298,13 +307,17 @@ Per agent, from the Agents view: the model, the worker type, the steps a task ma
 how much earlier chat it carries. The calendar's time zone is in Settings; integrations
 (GitHub, Hugging Face, Civitai, X, Telegram) have their cards in Tools.
 
+On a server without a desktop, set `HYDRA_KEYSTORE_PASSPHRASE` in the `.env`: the key
+store's master key is then derived from it instead of being kept in a file next to the
+keys. See [Server mode](docs/en/12-server-mode.md).
+
 ## Security
 
 Four things already taken care of:
 
-- **API keys never leave the firewall.** They live outside the project and the key-proxy
-  injects them at the network boundary: neither the workers, nor the database, nor the
-  `.env` ever see a real key.
+- **API keys never leave the firewall.** They live outside the project, encrypted, and
+  the key-proxy injects them at the network boundary: neither the workers, nor the
+  database, nor the `.env` ever see a real key.
 - **Every tool goes through a guard** that blocks credential paths and destructive
   commands, redacts secrets from results, and keeps `fetch_url` away from internal
   addresses.

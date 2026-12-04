@@ -2,14 +2,14 @@
 
 ## Envío mensajes y nadie contesta
 
-- **¿Hay agentes?** Sin agentes, las tareas se quedan sin asignar en silencio. Crea uno en la vista Agentes.
-- **¿El agente tiene modelo utilizable?** Si su modelo es de un proveedor sin clave, la tarea falla. Mira su ficha y la vista Configuración.
+- **¿Hay agentes?** Sin agentes, las tareas se quedan sin asignar en silencio. Creá uno en la vista Agentes.
+- **¿El agente tiene modelo utilizable?** Si su modelo es de un proveedor sin clave, la tarea falla. Mirá su ficha y la vista Configuración.
 - **¿Están vivos los workers?** Vista Sistema: si el worker del tipo del agente está caído, sus logs dicen por qué.
-- **¿Está `nats-server` instalado?** Es el bus que conecta la API con los agentes; sin él los workers no arrancan y las tareas se quedan sin respuesta. Instálalo (`.deb`/`.rpm` de doble clic en Linux) siguiendo [Instalación](./02-installation.md) y comprueba con `nats-server --version`.
+- **¿Está `nats-server` instalado?** Es el bus que conecta la API con los agentes; sin él los workers no arrancan y las tareas se quedan sin respuesta. Instalalo (`.deb`/`.rpm` de doble clic en Linux) siguiendo [Instalación](./02-installation.md) y comprobá con `nats-server --version`.
 
 ## "No hay servidor local configurado" / errores de conexión con el modelo local
 
-Los tres `LOCAL_LLM_*` viven en el `.env` — ver [Claves de API y modelos](./04-api-keys.md). Comprueba que `LOCAL_LLM_URL` apunta a tu servidor real (con `/v1` si toca) y que el servidor está arrancado. No hace falta reiniciar HydraOps: se relee en cada tarea.
+Los tres `LOCAL_LLM_*` viven en el `.env` — ver [Claves de API y modelos](./04-api-keys.md). Comprobá que `LOCAL_LLM_URL` apunta a tu servidor real (con `/v1` si toca) y que el servidor está arrancado. No hace falta reiniciar HydraOps: se relee en cada tarea.
 
 ## El agente no "ve" las imágenes que adjunto
 
@@ -31,21 +31,21 @@ El binario `nats-server` tiene que estar en el `PATH`, en una carpeta `nats/` de
 
 ## No arranca: el puerto 3000 está ocupado
 
-Otra cosa escucha en el 3000 (¿otra instancia de HydraOps?). Cierra la otra aplicación o cambia `PORT` en el `.env`.
+Otra cosa escucha en el 3000 (¿otra instancia de HydraOps?). Cerrá la otra aplicación o cambiá `PORT` en el `.env`.
 
 ## Desde otro equipo no llego a la aplicación
 
 - ¿`HYDRA_HOST=0.0.0.0` **y** `HYDRA_AUTH_TOKEN` en el `.env`? Sin token, la API se queda en `127.0.0.1` a propósito.
 - ¿El cortafuegos de la máquina permite el puerto 3000?
-- Tras demasiados intentos fallidos de login hay un bloqueo temporal por IP: espera unos minutos.
+- Tras demasiados intentos fallidos de login hay un bloqueo temporal por IP: esperá unos minutos.
 
 ## He perdido el token
 
-Está en claro en el `.env` del servidor (`HYDRA_AUTH_TOKEN`). Cámbialo cuando quieras y reinicia la pila; las sesiones abiertas siguen valiendo hasta que caduquen o cierren sesión.
+Está en claro en el `.env` del servidor (`HYDRA_AUTH_TOKEN`). Cambialo cuando quieras y reiniciá la pila; las sesiones abiertas siguen valiendo hasta que caduquen o cierren sesión.
 
 ## El instalador de Windows falla al actualizar
 
-Cierra HydraOps antes de instalar: el instalador no puede sobrescribir archivos en uso.
+Cerrá HydraOps antes de instalar: el instalador no puede sobrescribir archivos en uso.
 
 ## El botón Actualizar dice que se cambiaron archivos de la aplicación
 
@@ -73,24 +73,24 @@ Antes de cada actualización iniciada desde la barra lateral, HydraOps hace una 
 
 ## Una conexión (servidor MCP) no conecta
 
-Abre **Herramientas → Conexiones** y mira su estado. *Ningún agente la usa todavía*: dásela a un agente en Agentes → Herramientas; un worker solo arranca los servidores que tienen sus agentes. *Sin respuesta · se reintenta sola*: la aplicación que maneja está cerrada (abre Blender, inicia el servidor del add-on) o falta el lanzador; **Ver** dice si `uvx`, `npx` o `docker` está instalado y cómo conseguirlo. No hace falta reiniciar nada: se reintenta en la próxima tarea. El primer arranque de un servidor puede tardar un minuto o más, mientras se descarga.
+Abrí **Herramientas → Conexiones** y mirá su estado. *Ningún agente la usa todavía*: dásela a un agente en Agentes → Herramientas; un worker solo arranca los servidores que tienen sus agentes. *Sin respuesta · se reintenta sola*: la aplicación que maneja está cerrada (abrí Blender, iniciá el servidor del add-on) o falta el lanzador; **Ver** dice si `uvx`, `npx` o `docker` está instalado y cómo conseguirlo. No hace falta reiniciar nada: se reintenta en la próxima tarea. El primer arranque de un servidor puede tardar un minuto o más, mientras se descarga.
 
 ## Un agente en "Automático" no genera imágenes
 
-Actualiza a la 0.1.46 o superior: el motor por defecto anterior era un modelo de Google que ya no existe. Si sigue fallando, elige un motor por nombre en la ficha del agente y revisa la clave de ese proveedor en Config.
+Actualizá a la 0.1.46 o superior: el motor por defecto anterior era un modelo de Google que ya no existe. Si sigue fallando, elegí un motor por nombre en la ficha del agente y revisá la clave de ese proveedor en Config.
 
 ## Borré un proyecto y su carpeta sigue en el disco
 
-Un programa tenía abiertos archivos de la copia del agente cuando borraste el proyecto: un editor, un motor de juegos, un servidor de desarrollo tuyo. HydraOps lo avisó con la ruta de la carpeta y la elimina la próxima vez que arranca. Para liberar el espacio ahora, cierra ese programa y borra la carpeta (está dentro de `projects/` en la carpeta de datos). Tu propia carpeta del proyecto no se toca.
+Un programa tenía abiertos archivos de la copia del agente cuando borraste el proyecto: un editor, un motor de juegos, un servidor de desarrollo tuyo. HydraOps lo avisó con la ruta de la carpeta y la elimina la próxima vez que arranca. Para liberar el espacio ahora, cerrá ese programa y borrá la carpeta (está dentro de `projects/` en la carpeta de datos). Tu propia carpeta del proyecto no se toca.
 
 ## El comando de un agente en un proyecto muestra solo parte de su salida
 
-Un comando conserva el principio y el final de lo que imprimió y deja afuera el medio cuando es largo, y dice cuánto dejó afuera. Pídele al agente que mande la salida a un archivo y lea la parte que necesita, o que la filtre en el mismo comando. Antes de la 0.1.105 un comando largo podía dejarle al agente casi nada de su salida: actualiza.
+Un comando conserva el principio y el final de lo que imprimió y deja afuera el medio cuando es largo, y dice cuánto dejó afuera. Pedile al agente que mande la salida a un archivo y lea la parte que necesita, o que la filtre en el mismo comando. Antes de la 0.1.105 un comando largo podía dejarle al agente casi nada de su salida: actualizá.
 
 ## ¿Reinstalar borra mis datos?
 
-No. Datos y claves viven fuera de la instalación (`%APPDATA%\HydraOps` y `%APPDATA%\hydraops\keys.json`). Desinstalar y reinstalar te devuelve tus agentes, tu historial y tus claves. Eso también significa que **borrar la aplicación no borra tus claves**: para eso, borra esas dos carpetas.
+No. Datos y claves viven fuera de la instalación (`%APPDATA%\HydraOps` y `%APPDATA%\hydraops\keys.json`). Desinstalar y reinstalar te devuelve tus agentes, tu historial y tus claves. Eso también significa que **borrar la aplicación no borra tus claves**: para eso, borrá esas dos carpetas.
 
 ## Dónde mirar cuando nada de esto encaja
 
-Los logs: vista Sistema, o los archivos de `storage/logs/` en la carpeta de datos (en el modo systemd, `journalctl -u hydraops -f`). Con el fragmento del error, abre un issue en el repositorio o escribe a **hi@hydraops.org**. También puedes seguir el proyecto y escribirnos en X: [@HydraOpsApp](https://x.com/HydraOpsApp).
+Los logs: vista Sistema, o los archivos de `storage/logs/` en la carpeta de datos (en el modo systemd, `journalctl -u hydraops -f`). Con el fragmento del error, abrí un issue en el repositorio o escribí a **hi@hydraops.org**. También podés seguir el proyecto y escribirnos en X: [@HydraOpsApp](https://x.com/HydraOpsApp).

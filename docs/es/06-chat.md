@@ -1,29 +1,29 @@
 # El chat
 
-El **Chat Principal** es donde hablas con tus agentes y donde aparecen los resultados de todo: mensajes directos, tareas programadas, imágenes y vídeos generados.
+El **Chat Principal** es donde hablás con tus agentes y donde aparecen los resultados de todo: mensajes directos, tareas programadas, imágenes y vídeos generados.
 
 ## Enviar una tarea
 
-Escribe y envía. El sistema asigna la tarea a un agente y su respuesta llega al canal firmada por él. No hace falta esperar: puedes enviar varias tareas seguidas y cada una llega cuando termina.
+Escribí y enviá. El sistema asigna la tarea a un agente y su respuesta llega al canal firmada por él. No hace falta esperar: podés enviar varias tareas seguidas y cada una llega cuando termina.
 
-En el **chat de un agente**, la tarea es para ese agente. En el **chat principal**, si no nombras a nadie (`@luna …`, o el nombre al principio), un modelo rápido lee el mensaje y elige al agente que mejor encaja según el **rol** que declara su `agent.md` y su tipo de worker: código a la programadora, imágenes a la ilustradora, video a la realizadora, y lo demás a quien tenga el rol más afín. Usa el modelo predeterminado salvo que elijas otro en **Config → Modelo de enrutado del Chat Principal** (conviene uno rápido: solo reparte el mensaje; con un modelo de API, ese mensaje sale a ese proveedor). Si el modelo no responde, se reparte por turnos.
+En el **chat de un agente**, la tarea es para ese agente. En el **chat principal**, si no nombrás a nadie (`@luna …`, o el nombre al principio), un modelo rápido lee el mensaje y elige al agente que mejor encaja según el **rol** que declara su `agent.md` y su tipo de worker: código a la programadora, imágenes a la ilustradora, video a la realizadora, y lo demás a quien tenga el rol más afín. Usa el modelo predeterminado salvo que elijas otro en **Config → Modelo de enrutado del Chat Principal** (conviene uno rápido: solo reparte el mensaje; con un modelo de API, ese mensaje sale a ese proveedor). Si el modelo no responde, se reparte por turnos.
 
-**Editar un mensaje.** Pasa el ratón por uno de tus mensajes, pulsa el lápiz, cambia el texto y guarda (Ctrl+Enter; Esc cancela). El mensaje sale de nuevo como si lo acabaras de escribir: el intercambio anterior, respuesta incluida, desaparece del chat y el agente responde al texto nuevo. Una tarea que todavía espera en la cola solo se reescribe. Lo que la ejecución anterior ya hizo (un archivo guardado, un mensaje enviado) no se deshace, y sigue contando en Estadísticas.
+**Editar un mensaje.** Pasá el ratón por uno de tus mensajes, pulsá el lápiz, cambiá el texto y guardá (Ctrl+Enter; Esc cancela). El mensaje sale de nuevo como si lo acabaras de escribir: el intercambio anterior, respuesta incluida, desaparece del chat y el agente responde al texto nuevo. Una tarea que todavía espera en la cola solo se reescribe. Lo que la ejecución anterior ya hizo (un archivo guardado, un mensaje enviado) no se deshace, y sigue contando en Estadísticas.
 
 ## Adjuntos
 
-El clip **📎** adjunta archivos al mensaje. También puedes **arrastrar archivos al chat** (un marco muestra dónde soltarlos) o **pegar una imagen copiada** con Ctrl+V en el cuadro del mensaje, por ejemplo una captura de pantalla. Cada archivo puede pesar hasta 20 MB:
+El clip **📎** adjunta archivos al mensaje. También podés **arrastrar archivos al chat** (un marco muestra dónde soltarlos) o **pegar una imagen copiada** con Ctrl+V en el cuadro del mensaje, por ejemplo una captura de pantalla. Cada archivo puede pesar hasta 20 MB:
 
-- **Imágenes** (PNG, JPG, WebP…) — si el modelo del agente tiene visión, las ve de verdad; útil para "¿qué pone en esta captura?" o "descríbeme esta foto".
+- **Imágenes** (PNG, JPG, WebP…) — si el modelo del agente tiene visión, las ve de verdad; útil para "¿qué pone en esta captura?" o "describime esta foto".
 - **Documentos** (texto, Markdown, código, JSON…) — su contenido se le pasa al agente junto al mensaje.
 
 ## Texto para copiar
 
-Cuando un agente escribe algo para que lo pegues en otro lado — un prompt, un comando, un mensaje para enviar — lo pone en un bloque con marco y un botón de **copiar** arriba a la derecha, separado de sus propios comentarios. El botón copia exactamente lo que hay en el marco. Si una respuesta llegó sin el marco, pídelo ("dámelo en un bloque de código"); el icono de copiar debajo de cada respuesta copia la respuesta entera.
+Cuando un agente escribe algo para que lo pegues en otro lado — un prompt, un comando, un mensaje para enviar — lo pone en un bloque con marco y un botón de **copiar** arriba a la derecha, separado de sus propios comentarios. El botón copia exactamente lo que hay en el marco. Si una respuesta llegó sin el marco, pedilo ("dámelo en un bloque de código"); el icono de copiar debajo de cada respuesta copia la respuesta entera.
 
 ## Diagramas en las respuestas
 
-El chat renderiza Markdown, y desde la v0.1.21 también **diagramas Mermaid**: si un agente responde con un bloque de código ` ```mermaid `, aparece como diagrama de verdad (flujos, secuencias, tortas, líneas de tiempo…), con los colores de HydraOps en el tema claro y en el oscuro. Un clic sobre el diagrama lo abre a pantalla completa (otro clic o Esc lo cierra). Los agentes ya saben que lo tienen disponible; también puedes pedirlo explícitamente ("hazme un diagrama de flujo de..."). Si el diagrama viene mal escrito, se muestra el código tal cual en lugar de romperse.
+El chat renderiza Markdown, y desde la v0.1.21 también **diagramas Mermaid**: si un agente responde con un bloque de código ` ```mermaid `, aparece como diagrama de verdad (flujos, secuencias, tortas, líneas de tiempo…), con los colores de HydraOps en el tema claro y en el oscuro. Un clic sobre el diagrama lo abre a pantalla completa (otro clic o Esc lo cierra). Los agentes ya saben que lo tienen disponible; también podés pedirlo explícitamente ("haceme un diagrama de flujo de..."). Si el diagrama viene mal escrito, se muestra el código tal cual en lugar de romperse.
 
 ## Imágenes y vídeo generados
 
@@ -37,10 +37,10 @@ Cuando una herramienta trae una imagen o un vídeo a una tarea (lo que guardó u
 
 Cuando una tarea entrega un modelo 3D (un archivo GLB, por ejemplo uno generado con [ComfyUI](./09-tools.md)), debajo de la respuesta aparece una tarjeta con su nombre, tamaño y cantidad de triángulos. No se descarga nada hasta que lo pidas:
 
-- **Ver en 3D** carga el modelo y abre el visor dentro del mensaje. Arrastra para girar, usa la rueda para acercar y el clic derecho para mover.
+- **Ver en 3D** carga el modelo y abre el visor dentro del mensaje. Arrastrá para girar, usá la rueda para acercar y el clic derecho para mover.
 - Los botones del visor vuelven a la **vista inicial**, dibujan la **malla** sobre el modelo y lo **agrandan** sobre la ventana (Esc lo achica). Agrandado, un cuadro muestra los triángulos, vértices, texturas y tamaño del modelo.
 - **Descargar** guarda el archivo; funciona sin abrir el visor.
-- **A Blender** abre el modelo en tu Blender: se importa en la escena que tienes abierta, dentro de una colección nueva con el nombre del archivo, y no se borra nada tuyo. Necesita la [conexión](./09-tools.md) BlenderLab dada a un agente, y Blender abierto en esta computadora con el add-on de la conexión iniciado. No interviene ningún modelo ni gasta tokens: la app le manda a Blender una importación fija, y la tarjeta te dice si llegó.
+- **A Blender** abre el modelo en tu Blender: se importa en la escena que tenés abierta, dentro de una colección nueva con el nombre del archivo, y no se borra nada tuyo. Necesita la [conexión](./09-tools.md) BlenderLab dada a un agente, y Blender abierto en esta computadora con el add-on de la conexión iniciado. No interviene ningún modelo ni gasta tokens: la app le manda a Blender una importación fija, y la tarjeta te dice si llegó.
 
 El modelo se dibuja en un marco aislado y con una librería 3D que viene con la app: funciona sin internet y un archivo no puede alcanzar nada más de la app. Los modelos muy grandes (más de 400 MB) solo se ofrecen para descargar.
 
@@ -51,9 +51,9 @@ El modelo se dibuja en un marco aislado y con una librería 3D que viene con la 
 
 ## Historial
 
-El historial del canal se conserva entre sesiones, con sus adjuntos y resultados. Los archivos generados y subidos viven en la carpeta de datos (`storage/`), así que también puedes llegar a ellos desde el explorador de archivos.
+El historial del canal se conserva entre sesiones, con sus adjuntos y resultados. Los archivos generados y subidos viven en la carpeta de datos (`storage/`), así que también podés llegar a ellos desde el explorador de archivos.
 
-El chat muestra los **últimos 30 días** de cada canal, y el agente recibe como contexto los **últimos 20 intercambios** de esos días: puedes volver el lunes sobre "las webs que me propusiste el viernes". Los mensajes de más de un día le llegan con su fecha, para que los tome como una conversación anterior. Con un modelo local la conversación pasada que recibe es más corta (un límite de tamaño, no de cantidad de mensajes), para que su contexto no se llene de respuestas viejas. Lo que deba conservar para siempre, pídele que lo recuerde (ver [agentes](./05-agents.md)).
+El chat muestra los **últimos 30 días** de cada canal, y el agente recibe como contexto los **últimos 20 intercambios** de esos días: podés volver el lunes sobre "las webs que me propusiste el viernes". Los mensajes de más de un día le llegan con su fecha, para que los tome como una conversación anterior. Con un modelo local la conversación pasada que recibe es más corta (un límite de tamaño, no de cantidad de mensajes), para que su contexto no se llene de respuestas viejas. Lo que deba conservar para siempre, pedile que lo recuerde (ver [agentes](./05-agents.md)).
 
 ## Qué está haciendo el agente
 
@@ -96,7 +96,7 @@ Los enlaces que aparecen en una respuesta se abren siempre **fuera de HydraOps**
 
 Antes de que un enlace salga de la app, un globo al lado pregunta: muestra la dirección completa, con el sitio en negrita, y **Cancelar** / **Aceptar**. Escape, un clic en otro lado o desplazar la página lo cancelan; Enter acepta. Vale para todo enlace a otro sitio (respuestas, sus fuentes, el manual), no para las páginas y archivos de la propia app.
 
-Un enlace con subrayado punteado y un triángulo amarillo de advertencia es uno que el agente **no abrió ni vio** en esta conversación: puede existir, pero salió de la memoria del modelo. Compruébalo antes de fiarte.
+Un enlace con subrayado punteado y un triángulo amarillo de advertencia es uno que el agente **no abrió ni vio** en esta conversación: puede existir, pero salió de la memoria del modelo. Comprobalo antes de fiarte.
 
 ## Contenido seguro
 
@@ -104,9 +104,9 @@ Lo que escribe un agente se muestra como Markdown, pero nunca como HTML activo: 
 
 ## El panel del navegador
 
-En la aplicación de escritorio, el botón del globo arriba a la derecha del chat abre un navegador al lado: pestañas de Chromium de verdad (el que trae la aplicación), con barra de dirección, atrás y adelante, y un botón para abrir la página en el navegador del sistema. Las sesiones se conservan: inicias sesión una vez y el sitio sigue abierto. Arrastra el borde izquierdo del panel para cambiar su ancho. Los enlaces que una página quiere abrir en una ventana nueva se abren aquí como pestaña nueva; el panel nunca concede a una página la cámara, el micrófono, tu ubicación ni las notificaciones.
+En la aplicación de escritorio, el botón del globo arriba a la derecha del chat abre un navegador al lado: pestañas de Chromium de verdad (el que trae la aplicación), con barra de dirección, atrás y adelante, y un botón para abrir la página en el navegador del sistema. Las sesiones se conservan: iniciás sesión una vez y el sitio sigue abierto. Arrastrá el borde izquierdo del panel para cambiar su ancho. Los enlaces que una página quiere abrir en una ventana nueva se abren aquí como pestaña nueva; el panel nunca concede a una página la cámara, el micrófono, tu ubicación ni las notificaciones.
 
-Cada pestaña tiene un ojo. Dice si un agente puede leer esa pestaña: la que estás mirando es legible mientras el panel está abierto; las demás quedan ocultas salvo que las enciendas, así una página que dejas abierta en segundo plano no la lee una tarea que no va de eso. Las contraseñas, el contenido de los campos y las cookies nunca llegan a un agente.
+Cada pestaña tiene un ojo. Dice si un agente puede leer esa pestaña: la que estás mirando es legible mientras el panel está abierto; las demás quedan ocultas salvo que las enciendas, así una página que dejás abierta en segundo plano no la lee una tarea que no va de eso. Las contraseñas, el contenido de los campos y las cookies nunca llegan a un agente.
 
 Los agentes leen el panel con `browser_read` (lo que ves: título, dirección, el texto visible, los enlaces, una captura si la piden): decí «leé esta página» y el agente recibe lo que muestra el panel, incluidas páginas que `fetch_url` no alcanza, como un sitio donde tenés sesión o una aplicación armada con JavaScript. Lo leído cuenta como contenido externo, igual que una página descargada, así que una acción sensible justo después espera tu aprobación; y la respuesta lista la página en **Fuentes** con la marca *navegador*. Para navegar el panel un agente usa `browser_open`, que siempre espera tu aprobación: la tarjeta muestra la dirección exacta y si va a la pestaña actual o a una nueva, porque el panel navega con tus sesiones. Con `browser_act` un agente también puede hacer clic, escribir en un campo, elegir una opción, enviar un formulario o desplazarse, nombrando el elemento por lo que ves (el texto del botón, la etiqueta del campo), nunca por código. Cada acción espera tu aprobación: la tarjeta dice qué va a hacer, sobre qué elemento y el texto exacto que va a escribir; al aprobar, el panel se abre, el elemento se resalta un instante y la acción corre con eventos de entrada reales. Los campos de contraseña, tarjeta y archivo nunca se tocan, y solo se actúa en la pestaña legible. Como cualquier herramienta, un agente las usa solo si su lista de herramientas incluye `browser_read`, `browser_open` y `browser_act` (Agentes → herramientas).
 

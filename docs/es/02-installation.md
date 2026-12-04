@@ -2,13 +2,13 @@
 
 ## Opción A — instalador de Windows
 
-1. Descarga el `HydraOps-x.y.z-setup.exe` de la página de *Releases* del repositorio.
-2. Ejecútalo y elige la carpeta de instalación. No necesita Node, ni pnpm, ni nada más: todo va dentro.
-3. Abre HydraOps desde el menú de inicio. Arranca sin agentes: el primero lo creas desde la vista Agentes (ver [Primeros pasos](./03-first-steps.md)).
+1. Descargá el `HydraOps-x.y.z-setup.exe` de la página de *Releases* del repositorio.
+2. Ejecutalo y elegí la carpeta de instalación. No necesita Node, ni pnpm, ni nada más: todo va dentro.
+3. Abrí HydraOps desde el menú de inicio. Arranca sin agentes: el primero lo creás desde la vista Agentes (ver [Primeros pasos](./03-first-steps.md)).
 
 Tus datos van a `%APPDATA%\HydraOps` y tus claves de API a `%APPDATA%\hydraops\keys.json`, fuera de la carpeta de instalación: actualizar la aplicación no borra nada tuyo.
 
-La aplicación instalada comprueba sola si hay versión nueva (al arrancar y cada seis horas) y la descarga en segundo plano: la barra lateral muestra la descarga bajo la línea de versión y después ofrece **Reiniciar e instalar**. No se aplica nada hasta que lo pulses; si simplemente cierras la aplicación, la versión descargada se instala al salir. Un clic en la línea de versión vuelve a comprobar al momento.
+La aplicación instalada comprueba sola si hay versión nueva (al arrancar y cada seis horas) y la descarga en segundo plano: la barra lateral muestra la descarga bajo la línea de versión y después ofrece **Reiniciar e instalar**. No se aplica nada hasta que lo pulses; si simplemente cerrás la aplicación, la versión descargada se instala al salir. Un clic en la línea de versión vuelve a comprobar al momento.
 
 ### La bandeja del sistema y el arranque con Windows
 
@@ -23,22 +23,22 @@ Cada cierre queda anotado con su motivo en `%APPDATA%\HydraOps\shell\logs\shell.
 Requisitos:
 
 - **Node 20 o superior**
-- **pnpm 9** (`corepack enable` lo activa si tienes Node)
-- El binario de **nats-server** — **imprescindible**: es el bus de mensajes que conecta la API con los agentes; sin él los *workers* no arrancan y las tareas se quedan sin responder. Instálalo según tu sistema (elige la última versión en las [releases de nats-server](https://github.com/nats-io/nats-server/releases)):
-  - **Debian / Ubuntu (y derivados):** descarga el paquete **`.deb`** de tu arquitectura — `nats-server-vX.Y.Z-amd64.deb` para un PC de 64 bits, `-arm64.deb` para ARM (Raspberry Pi, etc.). Instálalo con **doble clic** (se abre el gestor de software del sistema) o desde la terminal:
+- **pnpm 9** (`corepack enable` lo activa si tenés Node)
+- El binario de **nats-server** — **imprescindible**: es el bus de mensajes que conecta la API con los agentes; sin él los *workers* no arrancan y las tareas se quedan sin responder. Instalalo según tu sistema (elegí la última versión en las [releases de nats-server](https://github.com/nats-io/nats-server/releases)):
+  - **Debian / Ubuntu (y derivados):** descargá el paquete **`.deb`** de tu arquitectura — `nats-server-vX.Y.Z-amd64.deb` para un PC de 64 bits, `-arm64.deb` para ARM (Raspberry Pi, etc.). Instalalo con **doble clic** (se abre el gestor de software del sistema) o desde la terminal:
 
     ```bash
     sudo dpkg -i nats-server-*-amd64.deb
-    # o, si prefieres apt (resuelve dependencias) — ojo al ./ :
+    # o, si preferís apt (resuelve dependencias) — ojo al ./ :
     sudo apt install ./nats-server-*-amd64.deb
     ```
 
     (`apt install nats` a secas NO funciona: `nats-server` no está en los repos de apt.)
 
-  - **Fedora / RHEL / openSUSE:** descarga el **`.rpm`** equivalente (`nats-server-vX.Y.Z-amd64.rpm`) y haz **doble clic**, o `sudo rpm -i nats-server-*-amd64.rpm`.
+  - **Fedora / RHEL / openSUSE:** descargá el **`.rpm`** equivalente (`nats-server-vX.Y.Z-amd64.rpm`) y hacé **doble clic**, o `sudo rpm -i nats-server-*-amd64.rpm`.
   - **macOS:** `brew install nats-server`.
-  - **Windows:** `choco install nats-server` (o usa directamente el instalador `.exe` de la Opción A, que ya lo trae dentro).
-  - **Alternativa universal (cualquier sistema):** descarga el binario comprimido (`.tar.gz` / `.zip`), y déjalo en el `PATH`, en una carpeta `nats/` dentro del repositorio, o apúntalo con `NATS_SERVER_BIN` en el `.env`.
+  - **Windows:** `choco install nats-server` (o usá directamente el instalador `.exe` de la Opción A, que ya lo trae dentro).
+  - **Alternativa universal (cualquier sistema):** descargá el binario comprimido (`.tar.gz` / `.zip`), y dejalo en el `PATH`, en una carpeta `nats/` dentro del repositorio, o apuntalo con `NATS_SERVER_BIN` en el `.env`.
 
   Para comprobar que quedó bien instalado: `nats-server --version`.
 
@@ -49,17 +49,17 @@ pnpm install
 cp .env.example .env
 ```
 
-Y para arrancar (compila paquetes + interfaz por ti, así que tras un `git pull` no hay que recordar ningún build aparte):
+Y para arrancar (compila paquetes + interfaz por vos, así que tras un `git pull` no hay que recordar ningún build aparte):
 
 ```bash
 pnpm serve
 ```
 
-Eso levanta la pila entera y deja la aplicación en `http://127.0.0.1:3000`. La salida del comando te dirá las URLs exactas. Para dejarla corriendo 24/7 o abrirla a tu red local, sigue en [Modo servidor](./12-server-mode.md).
+Eso levanta la pila entera y deja la aplicación en `http://127.0.0.1:3000`. La salida del comando te dirá las URLs exactas. Para dejarla corriendo 24/7 o abrirla a tu red local, seguí en [Modo servidor](./12-server-mode.md).
 
-En Windows también puedes usar la ventana de escritorio desde el código con `pnpm desktop`.
+En Windows también podés usar la ventana de escritorio desde el código con `pnpm desktop`.
 
-**Tus datos viven en el clon.** Al correr desde el código, los agentes, los chats (la base de datos), las skills, las subidas y la configuración se guardan en la propia carpeta del repositorio (`agents/`, `db.sqlite3`, `skills/`, `storage/`, `.env`; git los ignora a todos). Actualizar es siempre `git pull`, como se explica más abajo; nunca borres la carpeta para volver a clonar y "reinstalar", porque se lleva los datos. Si necesitas tocar la carpeta, haz antes una copia desde **Sistema → Copias de seguridad**: las copias se guardan fuera de ella (ver [Estadísticas y Sistema](./11-stats-system.md#copias-de-seguridad)).
+**Tus datos viven en el clon.** Al correr desde el código, los agentes, los chats (la base de datos), las skills, las subidas y la configuración se guardan en la propia carpeta del repositorio (`agents/`, `db.sqlite3`, `skills/`, `storage/`, `.env`; git los ignora a todos). Actualizar es siempre `git pull`, como se explica más abajo; nunca borres la carpeta para volver a clonar y "reinstalar", porque se lleva los datos. Si necesitás tocar la carpeta, hacé antes una copia desde **Sistema → Copias de seguridad**: las copias se guardan fuera de ella (ver [Estadísticas y Sistema](./11-stats-system.md#copias-de-seguridad)).
 
 ### Actualizar (Linux, macOS y Windows desde el código)
 
@@ -75,9 +75,9 @@ pnpm install      # solo hace falta si cambiaron las dependencias; no cuesta nad
 pnpm serve        # compila paquetes e interfaz y arranca; aplica las migraciones de la base de datos antes de levantar nada
 ```
 
-Si la pila estaba corriendo, párala antes (Ctrl+C, o `systemctl stop hydraops` si la dejaste como servicio; ver [Modo servidor](./12-server-mode.md)). Para saber qué versión tienes: aparece abajo del menú lateral, y `git describe --tags` en la terminal.
+Si la pila estaba corriendo, parala antes (Ctrl+C, o `systemctl stop hydraops` si la dejaste como servicio; ver [Modo servidor](./12-server-mode.md)). Para saber qué versión tenés: aparece abajo del menú lateral, y `git describe --tags` en la terminal.
 
-**Si `git pull` dice que las ramas han divergido** ("Necesita especificar cómo reconciliar las ramas divergentes"): la historia del repositorio se reescribió en septiembre de 2026, y un clon anterior ya no comparte esos commits con GitHub. No es un conflicto de código. Alinea tu copia con la de GitHub:
+**Si `git pull` dice que las ramas han divergido** ("Necesita especificar cómo reconciliar las ramas divergentes"): la historia del repositorio se reescribió en septiembre de 2026, y un clon anterior ya no comparte esos commits con GitHub. No es un conflicto de código. Alineá tu copia con la de GitHub:
 
 ```bash
 git status                      # si muestra archivos modificados que quieras conservar, guárdalos aparte
@@ -85,8 +85,8 @@ git fetch origin
 git reset --hard origin/main
 ```
 
-Esto solo reescribe el código versionado: tu base de datos, `storage/`, `.env`, tus agentes y tu perfil están fuera de git y no se tocan. Luego sigue con `pnpm install` y `pnpm serve`.
+Esto solo reescribe el código versionado: tu base de datos, `storage/`, `.env`, tus agentes y tu perfil están fuera de git y no se tocan. Luego seguí con `pnpm install` y `pnpm serve`.
 
 ## Después de instalar
 
-Sigue con [Primeros pasos](./03-first-steps.md): configurar una clave de API (o un modelo local) y crear tu primer agente.
+Seguí con [Primeros pasos](./03-first-steps.md): configurar una clave de API (o un modelo local) y crear tu primer agente.

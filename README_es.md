@@ -12,7 +12,7 @@
 
 [English](README.md) | **Español**
 
-🌐 **[hydraops.org](https://hydraops.org)** · [Descarga la última versión](https://github.com/TraX22/HydraOps/releases/latest) · [X @HydraOpsApp](https://x.com/HydraOpsApp)
+🌐 **[hydraops.org](https://hydraops.org)** · [Descargá la última versión](https://github.com/TraX22/HydraOps/releases/latest) · [X @HydraOpsApp](https://x.com/HydraOpsApp)
 
 # HydraOps: IA multi-agente autoalojada, en tu propia computadora
 
@@ -49,8 +49,8 @@ ComfyUI.
 - **Rondas más baratas.** Las herramientas se cargan bajo demanda (primero la descripción,
   la herramienta completa cuando se la nombra), y elegís por agente cuánta conversación
   anterior lleva.
-- **Tu plan de ChatGPT en vez de una clave**, si lo tenés: iniciás sesión una vez y los
-  agentes lo usan.
+- **Tu plan de ChatGPT en vez de una clave**, si lo tenés: iniciás sesión una vez, también
+  desde otra computadora de tu red, y los agentes lo usan.
 
 ### Programar con agentes: Proyectos y Git
 
@@ -74,13 +74,24 @@ ComfyUI.
 ### Herramientas, conexiones y skills
 
 - **Herramientas.** Add-ons nativos (búsqueda web, Brave, Perplexity, `fetch_url` con
-  respaldo RSS, transcripciones de YouTube, GitHub, Telegram), add-ons propios en
-  `my_addons/` (se cargan en caliente) y servidores MCP, locales o remotos. Cada agente
-  recibe solo las herramientas que le concedés.
+  respaldo RSS, transcripciones de YouTube, GitHub, Telegram), add-ons propios y
+  servidores MCP, locales o remotos. Cada agente recibe solo las herramientas que le
+  concedés.
+- **Add-ons.** Herramientas tuyas, en TypeScript, en `my_addons/`. Se instalan desde el
+  [catálogo](https://github.com/TraX22/HydraOps-Skills) o desde un repositorio de GitHub
+  después de leer todos sus archivos, o dejás que un agente escriba uno para que lo
+  apruebes (`create_addon`); entran apagados y se cargan sin reiniciar. Un add-on puede
+  llamar a un servicio con una clave que su código nunca tiene, pedirte ajustes en su
+  tarjeta, poner botones ahí, mostrar una tabla, una lista o un gráfico debajo de la
+  respuesta del agente, abrir una página propia en un marco aislado, y traer una conexión
+  y las skills que la explican. Ver
+  [Desarrollar add-ons](docs/es/17-developing-addons.md).
 - **Conexiones.** Un catálogo de servidores MCP para instalar desde la app: Blender,
-  Unity (su CLI oficial), ComfyUI, un navegador real, un conversor de documentos. La
-  versión del programa queda fijada y cada herramienta está clasificada por lo que hace,
-  así las que solo leen corren libres y el resto pide permiso cuando importa.
+  Unity (su CLI oficial), ComfyUI, un navegador real, un conversor de documentos,
+  documentación de librerías (Context7) y búsqueda web (Exa). La versión del programa
+  queda fijada y cada herramienta está clasificada por lo que hace, así las que solo leen
+  corren libres y el resto pide permiso cuando importa. La clave de una conexión se
+  escribe en su tarjeta y se guarda en el almacén de claves cifrado.
 - **Skills.** Procedimientos probados en el formato abierto Agent Skills, que un agente
   abre cuando una tarea lo necesita. Se instalan desde el
   [catálogo](https://github.com/TraX22/HydraOps-Skills) o desde cualquier repositorio de
@@ -138,8 +149,9 @@ ComfyUI.
   esperan tu aprobación en el chat o en Telegram, y el agente sigue donde quedó cuando
   decidís.
 - **Cortafuegos de credenciales.** Las claves de API nunca están en el repositorio, ni en
-  la base de datos, ni en el `.env`. Viven fuera del proyecto y un proxy local las inyecta
-  en la frontera de red; los workers solo ven el marcador `proxy`.
+  la base de datos, ni en el `.env`. Viven fuera del proyecto, cifradas, y un proxy local
+  las pone en la frontera de red, solo camino al servicio al que pertenecen; los workers
+  solo ven un marcador.
 - **Guard de herramientas.** Toda herramienta pasa por un filtro que bloquea rutas de
   credenciales, comandos catastróficos y peticiones a redes internas, y redacta secretos
   de los resultados.
@@ -183,7 +195,7 @@ usan `processed_events` para ser idempotentes.
 | `apps/desktop/` | shell de Electron y empaquetado |
 | `packages/` | config, db, llm, addons, commands, events, nats |
 | `ui/` | interfaz de Angular |
-| `agents/` | el agente de ejemplo; aquí aparecen también los que crees tú |
+| `agents/` | el agente de ejemplo; acá aparecen también los que creás vos |
 
 ## Documentación
 
@@ -193,7 +205,7 @@ El manual de uso vive en [`docs/`](docs/README.md) (español e inglés) y tambi�
 
 ### Opción A — instalador de Windows
 
-Descarga el `.exe` de la página de *Releases*. No necesita Node, ni pnpm, ni este
+Descargá el `.exe` de la página de *Releases*. No necesita Node, ni pnpm, ni este
 repositorio: los servicios corren sobre el Node que trae Electron.
 
 Tus datos van a `%APPDATA%\HydraOps\data` y las claves a
@@ -202,10 +214,10 @@ la aplicación no toca nada tuyo.
 
 ### Opción B — desde el código
 
-Requisitos: **Node 20+**, **pnpm 9** y el binario de **nats-server**.
+Requisitos: **Node 22+**, **pnpm 9** y el binario de **nats-server**.
 
 > **nats-server es imprescindible**: es el bus de mensajes entre la API y los agentes; sin
-> él los *workers* no arrancan. Descárgalo de sus
+> él los *workers* no arrancan. Descargalo de sus
 > [releases](https://github.com/nats-io/nats-server/releases) según tu sistema:
 > - **Debian/Ubuntu:** el paquete `.deb` de tu arquitectura (`…-amd64.deb` para PC de 64 bits,
 >   `…-arm64.deb` para ARM) → **doble clic** para instalar, o `sudo dpkg -i nats-server-*-amd64.deb`
@@ -216,15 +228,15 @@ Requisitos: **Node 20+**, **pnpm 9** y el binario de **nats-server**.
 >   `.exe` ya lo trae).
 >
 > También vale con tener el binario en el `PATH`, en una carpeta `nats/` del repositorio, o
-> apuntado con `NATS_SERVER_BIN` en el `.env`. Comprueba con `nats-server --version`.
+> apuntado con `NATS_SERVER_BIN` en el `.env`. Comprobalo con `nats-server --version`.
 
 ```bash
 pnpm install
 cp .env.example .env
 ```
 
-Luego arráncalo con uno de los modos de abajo. Tanto `pnpm serve` como `pnpm desktop`
-**compilan los paquetes y la interfaz por ti**, así que un clon recién hecho (o un `git pull`)
+Después arrancalo con uno de los modos de abajo. Tanto `pnpm serve` como `pnpm desktop`
+**compilan los paquetes y la interfaz por vos**, así que un clon recién hecho (o un `git pull`)
 queda listo al momento — sin un paso de compilación aparte que recordar.
 
 #### Modo servidor (headless)
@@ -241,9 +253,9 @@ clon limpio funciona sin pasos previos), espera la salud de cada fase, reinicia 
 caiga y con Ctrl+C (o el `SIGTERM` de systemd) para la pila entera. Los logs salen por
 consola con prefijo por servicio y quedan también en `storage/logs/`.
 
-Para abrirlo a tu red local, define en el `.env` `HYDRA_HOST=0.0.0.0` y un
+Para abrirlo a tu red local, definí en el `.env` `HYDRA_HOST=0.0.0.0` y un
 `HYDRA_AUTH_TOKEN` (ver [Seguridad](#seguridad)); la propia salida de `pnpm serve` te
-dirá las URLs. Sin token, la API se queda en loopback.
+va a decir las URLs. Sin token, la API se queda en loopback.
 
 Para que arranque solo al encender la máquina hay una unidad de systemd lista en
 [`deploy/hydraops.service`](deploy/hydraops.service), con las instrucciones de
@@ -275,7 +287,7 @@ pnpm build           # los paquetes primero: el resto consume su dist/, no el fu
 pnpm desktop:dist    # interfaz + backend autocontenido + instalador NSIS
 ```
 
-El resultado queda en `apps/desktop/release/`. Cierra la aplicación antes: el instalador
+El resultado queda en `apps/desktop/release/`. Cerrá la aplicación antes: el instalador
 no puede sobrescribir archivos en uso.
 
 ### Publicar una versión
@@ -285,7 +297,7 @@ un runner de Windows compila el instalador y lo sube —con el `latest.yml` del 
 la autoactualización— a una Release de GitHub. Para sacar una:
 
 ```bash
-# sube la versión en apps/desktop/package.json (p. ej. 0.1.1), y luego:
+# subí la versión en apps/desktop/package.json (p. ej. 0.1.1), y después:
 git commit -am "Versión 0.1.1"
 git tag v0.1.1
 git push origin main --tags
@@ -301,11 +313,11 @@ El modo servidor (headless) no usa esto — se actualiza con `git pull` (ver
 ## Configuración
 
 Las claves de API se ponen **desde la vista Configuración de la aplicación**, no en
-archivos. El `.env` solo guarda infraestructura y el modelo local; mira `.env.example`,
+archivos. El `.env` solo guarda infraestructura y el modelo local; mirá `.env.example`,
 que explica cada variable.
 
 Los tres ajustes del modelo local (`LOCAL_LLM_URL`, `LOCAL_LLM_KEY`, `LOCAL_LLM_MODEL`)
-viven únicamente en el `.env` a propósito, y los workers lo releen en cada tarea: puedes
+viven únicamente en el `.env` a propósito, y los workers lo releen en cada tarea: podés
 cambiar de servidor local sin reiniciar nada.
 
 Por agente, desde la vista Agentes: el modelo, el tipo de worker, los pasos que puede dar
@@ -313,12 +325,16 @@ una tarea, cuánta conversación anterior lleva. La zona horaria del calendario 
 Configuración; las integraciones (GitHub, Hugging Face, Civitai, X, Telegram) tienen sus
 tarjetas en Herramientas.
 
+En un servidor sin escritorio, definí `HYDRA_KEYSTORE_PASSPHRASE` en el `.env`: la clave
+maestra del almacén de claves sale de esa frase en vez de guardarse en un archivo al lado
+de las claves. Ver [Modo servidor](docs/es/12-server-mode.md).
+
 ## Seguridad
 
 Cuatro cosas que ya están resueltas:
 
-- **Las claves de API nunca salen del cortafuegos.** Viven fuera del proyecto y las inyecta
-  el key-proxy en la frontera de red: ni los workers, ni la base de datos, ni el `.env`
+- **Las claves de API nunca salen del cortafuegos.** Viven fuera del proyecto, cifradas, y
+  las pone el key-proxy en la frontera de red: ni los workers, ni la base de datos, ni el `.env`
   llegan a ver una clave real.
 - **Todas las herramientas pasan por un guard** que bloquea rutas de credenciales y
   comandos destructivos, redacta secretos de los resultados e impide que `fetch_url`
@@ -330,24 +346,24 @@ Cuatro cosas que ya están resueltas:
   no lo necesitan.
 
 Un límite que conviene conocer: el token viaja **en claro por HTTP**, así que sirve para tu
-red local, no para exponer el puerto a internet. Si algún día quieres accederlo desde fuera
-de casa, ponlo detrás de HTTPS (un proxy inverso con certificado o una VPN tipo WireGuard
-o Tailscale) — y con proxy inverso delante, activa `HYDRA_AUTH_STRICT=1` para que el token
+red local, no para exponer el puerto a internet. Si algún día querés entrar desde fuera
+de casa, ponelo detrás de HTTPS (un proxy inverso con certificado o una VPN tipo WireGuard
+o Tailscale) — y con proxy inverso adelante, activá `HYDRA_AUTH_STRICT=1` para que el token
 se exija también a esas conexiones.
 
-Para reportar un fallo, mira [SECURITY_es.md](SECURITY_es.md) o escribe a
+Para reportar un fallo, mirá [SECURITY_es.md](SECURITY_es.md) o escribí a
 **security@hydraops.org**.
 
 ## Privacidad
 
-HydraOps corre por completo en tu máquina y no recopila ningún dato propio — mira
+HydraOps corre por completo en tu máquina y no recopila ningún dato propio — mirá
 la [Política de Privacidad](PRIVACY_es.md).
 
 ## Contacto
 
-Preguntas, ideas, lo que sea: **hi@hydraops.org** — o abre un issue.
+Preguntas, ideas, lo que sea: **hi@hydraops.org** — o abrí un issue.
 
-Síguenos en X: [@HydraOpsApp](https://x.com/HydraOpsApp).
+Seguinos en X: [@HydraOpsApp](https://x.com/HydraOpsApp).
 
 HydraOps se integra con GitHub a través de su API (el add-on `github`: repositorios, issues y pull requests) y es miembro del [GitHub Developer Program](https://docs.github.com/es/get-started/exploring-integrations/github-developer-program). Soporte de la integración: **hi@hydraops.org**.
 
