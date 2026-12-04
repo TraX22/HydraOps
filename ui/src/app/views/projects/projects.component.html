@@ -62,7 +62,16 @@
       </form>
     </div>
   } @else if (active(); as p) {
-    <div class="project-body">
+    <!-- A narrow window: which column shows (see pane in the component). Hidden when all three fit. -->
+    <div class="pane-switch" role="tablist">
+      <button type="button" class="pane-btn only-narrow" role="tab" [class.active]="pane() === 'chat'" [attr.aria-selected]="pane() === 'chat'" (click)="pane.set('chat')">{{ 'projects.pane.chat' | translate }}</button>
+      <button type="button" class="pane-btn" role="tab" [class.active]="pane() === 'files'" [attr.aria-selected]="pane() === 'files'" (click)="pane.set('files')">{{ 'projects.files' | translate }}</button>
+      <button type="button" class="pane-btn pane-panel" role="tab" [class.active]="pane() === 'panel'" [attr.aria-selected]="pane() === 'panel'" (click)="pane.set('panel')">
+        {{ 'projects.changes.title' | translate }}
+        @if (detail()?.changes?.length) { <span class="rtab-count">{{ detail()!.changes.length }}</span> }
+      </button>
+    </div>
+    <div class="project-body" [attr.data-pane]="pane()">
       <!-- Left: the agent, the project's two files, the tree -->
       <aside class="col-left">
         <div class="agent-card">

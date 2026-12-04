@@ -83,6 +83,12 @@ export class ProjectsComponent implements OnInit, OnDestroy {
 
   // ── Settings, and the project's two files ──
   settingsOpen = signal(false);
+  /**
+   * In a window too narrow for the three columns, which one shows. Half a screen: the chat
+   * stays, and beside it either the files or the panel (the changes, an open file). A quarter
+   * or less: one of the three at a time. Wider, all three show and this is not used.
+   */
+  pane = signal<'chat' | 'files' | 'panel'>('chat');
   settings = { name: '', agentId: '', agentMemory: false, telegram: true, secrets: [] as string[] };
   settingsError = signal('');
   confirmDelete = signal(false);
@@ -281,6 +287,7 @@ export class ProjectsComponent implements OnInit, OnDestroy {
       this.openDirs.set(next);
     } else if (row.state === 'deleted') {
       // Nothing to open: what is left of it is its diff.
+      this.pane.set('panel');
       this.rightTab.set('changes');
       this.showDiff(row.path);
     } else {
@@ -458,6 +465,7 @@ export class ProjectsComponent implements OnInit, OnDestroy {
   openSettings(): void {
     const p = this.active();
     if (!p) return;
+    this.pane.set('panel');
     this.settings = { name: p.name, agentId: p.agentId, agentMemory: p.agentMemory, telegram: p.telegramApprovals !== false, secrets: [...(this.detail()?.secrets?.chosen ?? [])] };
     this.settingsError.set('');
     this.confirmDelete.set(false);
@@ -505,6 +513,7 @@ export class ProjectsComponent implements OnInit, OnDestroy {
   openFile(which: 'instructions' | 'memory'): void {
     const p = this.active();
     if (!p) return;
+    this.pane.set('panel');
     this.settingsOpen.set(false);
     this.fileSaved.set(false);
     this.fileText.set('');
@@ -579,6 +588,7 @@ export class ProjectsComponent implements OnInit, OnDestroy {
   openInEditor(path: string): void {
     const id = this.activeId();
     if (!id) return;
+    this.pane.set('panel');
     this.settingsOpen.set(false);
     this.fileOpen.set('');
     this.rightTab.set(path);

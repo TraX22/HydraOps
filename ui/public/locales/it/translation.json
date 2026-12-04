@@ -469,6 +469,7 @@
     "agentMissing": "questo agente non esiste più: scegline un altro",
     "detached": "nessun ramo",
     "files": "File",
+    "pane": { "chat": "Chat" },
     "noFiles": "Ancora nessun file.",
     "treeCut": "Mostrati {{n}} file su {{total}}.",
     "new": {

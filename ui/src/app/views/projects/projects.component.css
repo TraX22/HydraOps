@@ -203,15 +203,30 @@ button:disabled { opacity: 0.55; cursor: default; }
 .foot-note { font-size: 11.5px; line-height: 1.45; color: var(--text-muted); }
 .foot-note.warn { color: var(--text-primary); }
 
-/* A narrow window: the columns stack, each with room of its own. */
+/* A window too narrow for the three columns (Windows' half or quarter of the screen). Nothing
+   is stacked under anything else and the page never scrolls: each column keeps the window's
+   height and scrolls inside, and a switch above says which shows. */
+.pane-switch { display: none; }
 @media (max-width: 1150px) {
-  .projects-view { height: auto; min-height: 100vh; }
-  .project-body { flex-direction: column; }
-  .col-left, .col-right, .col-right.wide { width: auto; border: none; border-bottom: 1px solid var(--border-color); }
-  .col-right.wide { min-height: 70vh; }
-  .col-left { max-height: 320px; }
-  .col-chat { height: 70vh; flex: none; }
-  .col-right { min-height: 360px; max-height: 80vh; }
+  .pane-switch { display: flex; gap: 4px; padding: 6px 12px; background: var(--bg-surface); border-bottom: 1px solid var(--border-color); flex: none; }
+  .pane-btn { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: var(--radius-sm); border: 1px solid transparent; background: none; font: inherit; font-size: 13px; color: var(--text-secondary); cursor: pointer; }
+  .pane-btn:hover { color: var(--text-primary); background: var(--bg-hover, rgba(0, 0, 0, .04)); }
+  .pane-btn.active { color: var(--text-primary); border-color: var(--border-color); background: var(--bg-app); font-weight: 600; }
+  .pane-btn.only-narrow { display: none; }
+  /* Half a screen: the chat, and beside it the files or the panel. */
+  .col-left, .col-right, .col-right.wide { width: min(48%, 400px); order: 2; border-right: none; border-left: 1px solid var(--border-color); }
+  .project-body[data-pane="files"] .col-right { display: none; }
+  .project-body:not([data-pane="files"]) .col-left { display: none; }
+  /* The chat counts as the panel here: it is always in view. */
+  .pane-switch:not(:has(.pane-btn.active:not(.only-narrow))) .pane-panel { color: var(--text-primary); border-color: var(--border-color); background: var(--bg-app); font-weight: 600; }
+}
+@media (max-width: 760px) {
+  .pane-btn.only-narrow { display: inline-flex; }
+  .pane-switch:not(:has(.pane-btn.active:not(.only-narrow))) .pane-panel { color: var(--text-secondary); border-color: transparent; background: none; font-weight: normal; }
+  /* A quarter of the screen or less: one column at a time, with all of the room. */
+  .col-left, .col-right, .col-right.wide { width: auto; flex: 1; border-left: none; }
+  .project-body[data-pane="chat"] .col-left, .project-body[data-pane="chat"] .col-right { display: none; }
+  .project-body:not([data-pane="chat"]) .col-chat { display: none; }
 }
 
 /* How the agent's commands run. */
