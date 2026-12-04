@@ -773,6 +773,9 @@
       "finishing": "Connessione… OpenAI ha autorizzato; si salvano il permesso e i modelli.",
       "noBrowser": "Non si è aperto nulla? Copia questo link in un browser della stessa macchina su cui gira HydraOps (in modalità server, ad esempio via desktop remoto):",
       "otherMachine": "Stai accedendo da un altro computer? Dopo aver accettato, il browser mostra una pagina che non si carica. Copia l'indirizzo completo di quella pagina (inizia con http://127.0.0.1) e incollalo qui:",
+      "remoteBefore": "Stai usando HydraOps da un altro computer. Dopo che accetti in ChatGPT, la pagina a cui ti rimanda dirà che non riesce a connettersi (un indirizzo che inizia con http://127.0.0.1). È normale, non un errore: copia l'indirizzo completo di quella pagina e incollalo qui, nel campo che compare sotto.",
+      "remoteWaiting": "Quando accetti, la pagina non si carica: è normale. Copia il suo indirizzo completo dalla barra (inizia con http://127.0.0.1) e incollalo qui:",
+      "remoteNoTab": "Non si è aperta nessuna scheda? Copia questo link nel tuo browser:",
       "addressPlaceholder": "http://127.0.0.1:…/auth/callback?code=…",
       "finishFromAddress": "Completa l'accesso",
       "addressErrors": {

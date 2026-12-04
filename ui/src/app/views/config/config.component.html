@@ -40,19 +40,29 @@
               <span>{{ 'config.chatgpt.waiting' | translate }}</span>
               <span class="cg-right"><button class="level-btn" (click)="cancelChatGPT()">{{ 'common.cancel' | translate }}</button></span>
             </div>
-            <p class="hint">{{ 'config.chatgpt.noBrowser' | translate }}</p>
-            <div class="cg-link">
-              <code class="net-token cg-url">{{ p.url }}</code>
-              <button class="level-btn" (click)="copyChatGPTLink()">{{ (chatgptCopied() ? 'config.chatgpt.copied' : 'config.chatgpt.copy') | translate }}</button>
-            </div>
+            <!-- From another computer the paste comes first: it is the step that user has to take. -->
+            @if (!fromAnotherComputer) {
+              <p class="hint">{{ 'config.chatgpt.noBrowser' | translate }}</p>
+              <div class="cg-link">
+                <code class="net-token cg-url">{{ p.url }}</code>
+                <button class="level-btn" (click)="copyChatGPTLink()">{{ (chatgptCopied() ? 'config.chatgpt.copied' : 'config.chatgpt.copy') | translate }}</button>
+              </div>
+            }
             <!-- A browser on another computer cannot reach this machine's callback: the user pastes where it was sent. -->
-            <p class="hint">{{ 'config.chatgpt.otherMachine' | translate }}</p>
+            <p [class]="fromAnotherComputer ? 'cg-remote' : 'hint'">{{ (fromAnotherComputer ? 'config.chatgpt.remoteWaiting' : 'config.chatgpt.otherMachine') | translate }}</p>
             <div class="cg-link">
               <input class="cg-address" type="text" autocomplete="off" spellcheck="false" [placeholder]="'config.chatgpt.addressPlaceholder' | translate"
                      [value]="chatgptAddress()" (input)="chatgptAddress.set($any($event.target).value)" (keydown.enter)="finishChatGPTFromAddress()" />
               <button class="level-btn" [disabled]="chatgptBusy() || !chatgptAddress().trim()" (click)="finishChatGPTFromAddress()">{{ 'config.chatgpt.finishFromAddress' | translate }}</button>
             </div>
             @if (chatgptAddressError()) { <p class="cg-error">{{ chatgptAddressError() }}</p> }
+            @if (fromAnotherComputer) {
+              <p class="hint cg-after">{{ 'config.chatgpt.remoteNoTab' | translate }}</p>
+              <div class="cg-link">
+                <code class="net-token cg-url">{{ p.url }}</code>
+                <button class="level-btn" (click)="copyChatGPTLink()">{{ (chatgptCopied() ? 'config.chatgpt.copied' : 'config.chatgpt.copy') | translate }}</button>
+              </div>
+            }
           }
         } @else if (cg.connected) {
           <div class="cg-status">
@@ -82,8 +92,9 @@
           </div>
           <div class="cg-row">
             <button class="save-btn cg-connect" [disabled]="chatgptBusy()" (click)="connectChatGPT()"><app-icon name="external-link" /> {{ 'config.chatgpt.connect' | translate }}</button>
-            <span class="hint cg-inline">{{ 'config.chatgpt.opensBrowser' | translate }}</span>
+            @if (!fromAnotherComputer) { <span class="hint cg-inline">{{ 'config.chatgpt.opensBrowser' | translate }}</span> }
           </div>
+          @if (fromAnotherComputer) { <p class="cg-remote" role="note">{{ 'config.chatgpt.remoteBefore' | translate }}</p> }
           <ul class="cg-list">
             <li>{{ 'config.chatgpt.worksFor' | translate }}</li>
             <li>{{ 'config.chatgpt.notFor' | translate }}</li>

@@ -97,6 +97,13 @@ export class ConfigComponent implements OnInit, OnDestroy {
   chatgptCopied = signal(false);
   // The address the browser was sent to, pasted when that browser is on another computer.
   chatgptAddress = signal('');
+  /**
+   * This page is open in a browser on another computer than the one HydraOps runs on (server
+   * mode, a mini PC reached over the network). ChatGPT sends the browser back to 127.0.0.1,
+   * which is then that other computer: the page does not load, and the user has to bring its
+   * address back here. Said before the sign-in starts, so the error is expected, not a failure.
+   */
+  readonly fromAnotherComputer = !['localhost', '127.0.0.1', '::1', '[::1]'].includes(location.hostname);
   chatgptAddressError = signal('');
   private chatgptPoll?: ReturnType<typeof setInterval>;
 
