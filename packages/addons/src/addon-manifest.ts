@@ -22,6 +22,7 @@ import { parseAddonServices, type AddonService } from '@hydraops/config';
 import { isMcpToolClass, riskOfClass, type McpToolClass, type ToolRisk } from './provenance.js';
 import { parseAddonConnection, parseAddonSkills, type AddonConnection } from './addon-bundle.js';
 import { parseAddonSettings, type AddonSetting } from './addon-settings.js';
+import { parseAddonActions, type AddonAction } from './addon-actions.js';
 
 export const ADDON_MANIFEST_FILE = 'addon.json';
 /** The only `schema` this version reads. A newer one is refused, with the reason, not guessed at. */
@@ -46,6 +47,8 @@ export interface AddonManifest {
   skills?: string[];
   /** What it asks its user for on its card (see addon-settings.ts). Absent when it asks nothing. */
   settings?: Record<string, AddonSetting>;
+  /** Buttons on its card, each running one of its tools (see addon-actions.ts). Absent when it has none. */
+  actions?: Record<string, AddonAction>;
   /** The services its code calls through `hydra.fetch`, by name. Absent when it has none. */
   services?: Record<string, AddonService>;
 }
@@ -105,6 +108,8 @@ export function parseAddonManifest(raw: unknown, folder: string): { manifest: Ad
   if (homepage && !homepage.startsWith('https://')) return { error: '"homepage" must be an https address' };
   const parsed = parseAddonServices(m.services);
   if ('error' in parsed) return { error: parsed.error };
+  const buttons = parseAddonActions(m.actions, tools);
+  if ('error' in buttons) return { error: buttons.error };
   return {
     manifest: {
       schema: ADDON_SCHEMA,
@@ -120,6 +125,7 @@ export function parseAddonManifest(raw: unknown, folder: string): { manifest: Ad
       ...(connection ? { connection } : {}),
       ...(s.skills.length ? { skills: s.skills } : {}),
       ...(Object.keys(asks.settings).length ? { settings: asks.settings } : {}),
+      ...(Object.keys(buttons.actions).length ? { actions: buttons.actions } : {}),
     },
   };
 }

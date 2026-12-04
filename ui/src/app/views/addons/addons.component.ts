@@ -10,7 +10,7 @@ import {
   McpStatusResponse,
   NativeAddon,
   AddonProblem,
-  AddonPackage, AddonSettingStatus,
+  AddonPackage, AddonSettingStatus, AddonActionButton, AddonActionResult,
 } from '../../services/api.service';
 
 const STATUS_POLL_MS = 15_000;
@@ -261,6 +261,45 @@ export class AddonsComponent implements OnInit {
       error: e => this.settingsErrors.update(m => ({ ...m, [p.folder]: e?.error?.problems ?? { '': 'addons.settingsFailed' } })),
     });
   }
+
+  // ── An add-on's buttons: each runs one of its tools, here, with the arguments its addon.json gives ──
+  /** The button waiting for "are you sure?", as folder:action. */
+  confirmingAction = signal<string | null>(null);
+  /** The button running now, as folder:action. */
+  runningAction = signal<string | null>(null);
+  /** What the last button of each add-on returned, or why it did not run. */
+  actionResults = signal<Record<string, (AddonActionResult & { label: string }) | { label: string; error: string; detail?: string }>>({});
+
+  /** A tool that acts, or one the add-on says to confirm, asks first. */
+  private asksFirst(a: AddonActionButton): boolean { return !!a.confirm || a.class === 'acts' || a.class === 'both' || a.class === 'approve'; }
+
+  pressAction(p: AddonPackage, a: AddonActionButton): void {
+    if (this.runningAction()) return;
+    if (this.asksFirst(a) && this.confirmingAction() !== `${p.folder}:${a.name}`) { this.confirmingAction.set(`${p.folder}:${a.name}`); return; }
+    this.runAction(p, a);
+  }
+
+  runAction(p: AddonPackage, a: AddonActionButton): void {
+    this.confirmingAction.set(null);
+    this.runningAction.set(`${p.folder}:${a.name}`);
+    this.api.runAddonAction(p.folder, a.name).subscribe({
+      next: r => { this.runningAction.set(null); this.actionResults.update(m => ({ ...m, [p.folder]: { ...r, label: a.label } })); },
+      error: e => {
+        this.runningAction.set(null);
+        const code = e?.error?.error;
+        const key = code === 'switched_off' ? 'addons.actionOff' : code === 'tool_off' ? 'addons.actionToolOff' : code === 'busy' ? 'addons.actionBusy' : code === 'bad_args' ? 'addons.actionBadArgs' : 'addons.actionFailed';
+        this.actionResults.update(m => ({ ...m, [p.folder]: { label: a.label, error: key, ...(e?.error?.detail ? { detail: String(e.error.detail) } : {}) } }));
+      },
+    });
+  }
+
+  confirmingFor(p: AddonPackage): AddonActionButton | null {
+    const c = this.confirmingAction();
+    return c?.startsWith(p.folder + ':') ? p.actions?.find(a => `${p.folder}:${a.name}` === c) ?? null : null;
+  }
+  actionResultOf(p: AddonPackage): any { return this.actionResults()[p.folder] ?? null; }
+  closeActionResult(folder: string): void { this.actionResults.update(m => { const n = { ...m }; delete n[folder]; return n; }); }
+  fileUrl(path: string): string { return this.api.storageUrl(path); }
 
   // ── A connection's key: saved in the key store, never in the connection's entry ──
   secretField(server: string, secret: string): string { return `mcp:${server}:${secret}`; }

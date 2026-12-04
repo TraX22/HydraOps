@@ -131,3 +131,9 @@
 .pkg-key-state { font-size: 11px; font-weight: 600; color: var(--text-secondary); min-width: 84px; }
 .pkg-key-state.set { color: var(--success, #2e9e5b); }
 .pkg-brings-kind { font-size: 11px; font-weight: 600; color: var(--text-secondary); min-width: 70px; }
+.pkg-buttons .addon-keyrow { flex-wrap: wrap; gap: 6px; }
+.pkg-action-result { margin-top: 8px; border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.pkg-action-result.failed { border-color: var(--danger, #d9534f); }
+.pkg-action-head { display: flex; gap: 8px; align-items: baseline; font-size: 13px; }
+.pkg-action-head .btn-link { margin-left: auto; background: none; border: 0; cursor: pointer; color: var(--text-secondary); }
+.pkg-action-out { margin: 0; max-height: 260px; overflow: auto; white-space: pre-wrap; font-size: 12px; background: var(--bg-secondary, transparent); padding: 6px 8px; border-radius: 6px; }

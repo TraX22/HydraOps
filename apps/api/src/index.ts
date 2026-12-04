@@ -56,6 +56,7 @@ import {
   proposedAddon,
   settingValue, effectiveSettings, missingSettings, type AddonSetting,
   ADDON_SKILLS_DIR, addonConnectionEntry, addonMarkerOf, addonSkillFiles, addonContentsProblem, skillFilesDigest,
+  createResultFiles, redactSecrets,
   ADDON_INSTALL_FILE, ADDON_LIMITS, isAllowedAddonPath, addonFilesProblem, scanAddonImports, blockingImports, addonChanges,
   parseInstallRecord, isNewerVersion, type AddonInstallRecord, previewGitHubAddons, readGitHubAddon,
   syncOwnAddons, clearAddonCopies, type AddonReload,
@@ -3868,6 +3869,78 @@ api.get("/addons/:folder/settings", async (req, res) => {
   }
 });
 
+/** An add-on's buttons as its card shows them: each with the class of the tool it runs, so the card asks first for one that acts. */
+function actionsOf(manifest: AddonManifest | null) {
+  const declared = manifest?.actions;
+  if (!declared || !Object.keys(declared).length) return {};
+  return {
+    actions: Object.entries(declared).map(([name, a]) => ({
+      name, label: a.label, tool: a.tool, class: manifest!.tools[a.tool],
+      ...(a.help ? { help: a.help } : {}), ...(a.confirm ? { confirm: a.confirm } : {}),
+    })),
+  };
+}
+
+const ADDON_ACTION_MINUTES = 3;
+const ADDON_ACTION_MAX_TEXT = 20_000;
+/** The add-ons with a button running now: one at a time per add-on. */
+const addonActionsRunning = new Set<string>();
+
+// Add-ons → an add-on's card → one of its buttons. The user pressed it, so the call is not
+// held for approval (the card asked first for a tool that acts). HydraOps runs the tool here,
+// with the arguments its addon.json gives, through the same guard as an agent's call, and
+// answers with what it returned and the files it left. Only an add-on that is loaded and
+// switched on, and only a tool of its own that is not switched off.
+api.post("/system/addons/:folder/actions/:action", addonsLimiter, async (req, res) => {
+  // Loopback pays no token: a page of another site must not press a button for the user.
+  if (!sameSiteOnly(req, res)) return;
+  const folder = String(req.params.folder);
+  const actionName = String(req.params.action);
+  try {
+    const loaded = addonsRegistry.loadedAddons.find((a) => a.folder === folder);
+    const action = loaded?.manifest?.actions && Object.prototype.hasOwnProperty.call(loaded.manifest.actions, actionName) ? loaded.manifest.actions[actionName] : null;
+    if (!loaded || !action) return res.status(404).json({ error: "not_found" });
+    if ((await addonsOff()).has(folder)) return res.status(409).json({ error: "switched_off" });
+    const state: Record<string, boolean> = await readConfigJson("native_addons_state", {});
+    if (state[action.tool] === false || !loaded.tools.includes(action.tool)) return res.status(409).json({ error: "tool_off" });
+    if (addonActionsRunning.has(folder)) return res.status(409).json({ error: "busy" });
+    addonActionsRunning.add(folder);
+    const t0 = Date.now();
+    try {
+      // A folder of its own under results/, as a task's: the files it leaves are served to the card the same way.
+      const runId = `action-${randomUUID()}`;
+      const filesDir = path.join(storageDir, "results", runId);
+      const files = createResultFiles(storageDir);
+      const tool = addonsRegistry.getRawTools([action.tool], state, undefined, { filesDir, uploadsDir: path.join(storageDir, "uploads"), addResultFile: files.add }).find((t) => t.name === action.tool);
+      if (!tool) return res.status(409).json({ error: "tool_off" });
+      const args = action.args ?? {};
+      // The arguments are the add-on author's: when they do not fit the tool, the card says so in the tool's words.
+      const checked: any = tool.schema?.safeParse ? tool.schema.safeParse(args) : { success: true, data: args };
+      if (!checked.success) {
+        const why = (checked.error?.issues ?? []).map((i: any) => `${(i.path ?? []).join(".") || "args"}: ${i.message}`).join("; ").slice(0, 400);
+        return res.status(400).json({ error: "bad_args", detail: why || "the arguments do not fit the tool" });
+      }
+      let timer: NodeJS.Timeout | undefined;
+      const outcome = await Promise.race([
+        Promise.resolve().then(() => tool.execute(checked.data)).then((r) => ({ ok: true as const, r }), (e: any) => ({ ok: false as const, r: String(e?.message ?? e) })),
+        new Promise<{ ok: false; r: string }>((resolve) => { timer = setTimeout(() => resolve({ ok: false, r: `It did not end within ${ADDON_ACTION_MINUTES} minutes.` }), ADDON_ACTION_MINUTES * 60_000); }),
+      ]);
+      clearTimeout(timer);
+      // What the tool returned or threw goes to the card the way it would go to an agent: without secrets.
+      let text = redactSecrets(typeof outcome.r === "string" ? outcome.r : JSON.stringify(outcome.r) ?? "");
+      const blocked = text.startsWith("⛔ Blocked by HydraOps security guard");
+      if (text.length > ADDON_ACTION_MAX_TEXT) text = text.slice(0, ADDON_ACTION_MAX_TEXT) + "\n[… cut here]";
+      console.log(`[api] add-on '${folder}': button '${actionName}' ran ${action.tool} (${outcome.ok && !blocked ? "ok" : "failed"}, ${Date.now() - t0} ms)`);
+      res.json({ ok: outcome.ok && !blocked, text, files: files.list(), seconds: Math.round((Date.now() - t0) / 100) / 10 });
+    } finally {
+      addonActionsRunning.delete(folder);
+    }
+  } catch (err: any) {
+    console.error("[api] POST /system/addons/:folder/actions/:action failed", err?.message ?? err);
+    if (!res.headersSent) res.status(500).json({ error: "internal_error" });
+  }
+});
+
 // UI-friendly Spanish descriptions for the built-in tools; custom addons show their own
 const ADDON_DESCRIPTION_OVERRIDES: Record<string, string> = {
   web_search: "Busca información actualizada en internet (DuckDuckGo).",
@@ -3924,6 +3997,7 @@ async function ownAddonPackages(state: Record<string, unknown>) {
       agents: [...new Set([...agentsOf(a.tools), ...(a.manifest?.connection ? (await agentsByServer([a.manifest.connection.title])).get(a.manifest.connection.title) ?? [] : [])])],
       ...servicesOf(a.folder, a.manifest),
       ...settingsOf(a.folder, disk?.manifest ?? a.manifest),
+      ...actionsOf(a.manifest),
       ...bundleOf(a.folder, a.manifest, tools),
       ...(disk?.record ? { install: { source: disk.record.source, version: disk.record.version, ...(disk.record.agentId ? { agentId: disk.record.agentId } : {}), ...(disk.record.origin ? { origin: disk.record.origin, url: originUrl(disk.record.origin) } : {}) } } : {}),
       // Updated on disk since it was loaded: what runs is still the version before, until a restart.

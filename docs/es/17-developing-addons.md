@@ -169,6 +169,25 @@ HydraOps las dibuja con sus propios componentes: una vista son datos, nunca HTML
 
 El agente sigue leyendo solo lo que devolvés: devolvé también el texto, corto, y decile que el usuario ya ve la tabla, así no la copia en su respuesta. Las vistas se ven en el chat de la app, no en Telegram, y no en una llamada que esperó aprobación (ahí `addResultView` no está, por eso los ejemplos la llaman con `?.`).
 
+### Poner botones en la tarjeta
+
+Hay cosas que el usuario quiere hacer sin pedírselas a un agente: sincronizar ahora, exportar, vaciar una caché. Las declarás en `addon.json` como `actions`, y la tarjeta del add-on en **Add-ons** muestra un botón para cada una:
+
+```json
+"actions": {
+  "sync": { "label": "Sincronizar ahora", "tool": "notes_sync", "help": "Trae las notas que cambiaron desde la última vez." },
+  "export": { "label": "Exportar", "tool": "notes_export", "args": { "format": "md" },
+              "confirm": "Esto escribe todo el cuaderno en un archivo." }
+}
+```
+
+Un botón corre una de las herramientas del propio add-on (una de las que nombra su `tools`), con los argumentos escritos en `args`, y nada más: sin agente, sin modelo, sin tokens. La tarjeta muestra lo que devolvió la herramienta, y los archivos que dejó con `addResultFile` como enlaces para abrir. Hasta 6 botones.
+
+- **El usuario lo apretó, así que la llamada no espera aprobación.** Cuando la clase de la herramienta es `acts`, `both` o `approve`, o el botón tiene `confirm`, la tarjeta pregunta antes "¿seguro?", con tus palabras si las escribiste.
+- **Los argumentos son tuyos.** Nada de lo que se escribe en la tarjeta llega a la herramienta. Se comprueban contra el esquema de la herramienta al correr el botón; si no encajan, la tarjeta muestra el motivo.
+- **Corre un botón del add-on a la vez,** durante 3 minutos como mucho. Un add-on apagado, o una herramienta apagada en **Herramientas**, no corre.
+- La herramienta es la misma que llama un agente: `hydra.fetch`, `hydra.settings()` y `hydra.dataDir` funcionan igual. `context.addResultView` no está (la tarjeta muestra texto y archivos), así que llamala con `?.`.
+
 ### Mirar lo que el agente hizo antes
 
 ```ts

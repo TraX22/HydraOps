@@ -348,6 +348,8 @@ export interface AddonPackage {
   settings?: AddonSettingStatus[];
   /** Required settings that have no value yet. */
   settingsMissing?: string[];
+  /** Buttons on its card, each running one of its tools. Absent when it has none. */
+  actions?: AddonActionButton[];
   /** On as a whole: its tools, its connection and its skills. */
   on?: boolean;
   /** The connection (an MCP server) it brings, by the name it has among the connections. */
@@ -378,6 +380,10 @@ export interface AddonSettingStatus {
   /** The user gave this value (it is not the default). */
   given: boolean;
 }
+/** A button on an add-on's card: the tool it runs and that tool's class (one that acts asks first). */
+export interface AddonActionButton { name: string; label: string; tool: string; class?: McpToolClass; help?: string; confirm?: string }
+/** What a button's tool returned. */
+export interface AddonActionResult { ok: boolean; text: string; files: ResultFile[]; seconds: number }
 
 /** Where an add-on from GitHub came from: the repository, the ref it follows, the commit installed and its folder. */
 export interface GitHubAddonOrigin { repo: string; ref: string; commit: string; path: string }
@@ -1433,6 +1439,10 @@ export class ApiService {
   }
 
   /** Removes one of the user's add-ons: its folder in my_addons. Its tools are switched off at once. */
+  runAddonAction(folder: string, action: string): Observable<AddonActionResult> {
+    return this.http.post<AddonActionResult>(`${this.base}/system/addons/${encodeURIComponent(folder)}/actions/${encodeURIComponent(action)}`, {});
+  }
+
   removeAddon(folder: string): Observable<{ success: boolean; tools: string[] }> {
     return this.http.delete<{ success: boolean; tools: string[] }>(`${this.base}/system/addons/${encodeURIComponent(folder)}`);
   }
