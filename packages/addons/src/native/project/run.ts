@@ -151,6 +151,8 @@ export interface RunResult {
   seconds?: number;
   output?: string;
   cwd?: string;
+  /** Where it ran, in HydraOps' copy: where what it made is. (The user's folder is not named: the agent has no use for it.) */
+  copyDir?: string;
   shell?: string;
   /** Folders where the command started a repository of its own; its Git data was removed, the files stay. */
   nestedRepos?: string[];
@@ -245,7 +247,7 @@ export function runInProject(space: ProjectSpace, req: RunRequest): Promise<RunR
     const seconds = Math.round((Date.now() - t0) / 100) / 10;
     if (run.failed) return { ok: false, error: `The command could not be started (${shell.described}): ${run.failed}` };
     const nestedRepos = await removeNestedRepositories(space).catch(() => [] as string[]);
-    return { ok: true, exitCode: run.code, timedOut: run.timedOut, seconds, output: run.out, cwd: where.shown, shell: shell.described, nestedRepos };
+    return { ok: true, exitCode: run.code, timedOut: run.timedOut, seconds, output: run.out, cwd: where.shown, copyDir: where.dir, shell: shell.described, nestedRepos };
   });
 }
 
@@ -255,9 +257,22 @@ const SHOWN_COMMAND = 300;
 const shownCommand = (command: string): string =>
   command.length <= SHOWN_COMMAND ? command : `${command.slice(0, SHOWN_COMMAND)}… (the command you wrote, ${command.length} characters; only its start is repeated here)`;
 
+/**
+ * Where a command ran, said with every result. It runs in HydraOps' copy of the project, and
+ * what it makes (a build, an executable, generated files) stays there: the user's folder has
+ * none of it. An agent that forgot this told the user "you can try it now" after a build, and
+ * the user ran the old program from their own folder.
+ */
+function whereItRan(r: RunResult): string {
+  if (!r.copyDir) return "";
+  return `\nIt ran in HydraOps' copy of the project, at ${r.copyDir}. The user's own folder is not touched: ` +
+    "what this command built or wrote is in the copy only. When you tell the user something is ready to try, say where it is: in the copy, at that path, " +
+    "or in their folder once they accept your changes and build it there themselves.";
+}
+
 export function describeRun(command: string, r: RunResult, minutes: number): string {
   if (!r.ok) return `project_run: ${r.error}`;
-  const head = `$ ${shownCommand(command)}\n(in ${r.cwd}, on the user's computer: ${r.shell})`;
+  const head = `$ ${shownCommand(command)}\n(in ${r.cwd}, on the user's computer: ${r.shell})` + whereItRan(r);
   const body = (r.output ?? "").replace(/\r\n/g, "\n").trimEnd() || "(no output)";
   const notes = r.nestedRepos?.length
     ? `\n\nNote: the command started a Git repository of its own in ${r.nestedRepos.map((n) => `"${n}"`).join(", ")}. Its Git data was removed and its files are kept as files of this project (which is one repository already). Pass the generator's flag that skips Git next time (--skip-git, --no-git).`
