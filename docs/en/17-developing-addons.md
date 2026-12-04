@@ -238,6 +238,31 @@ It searches the finished tasks of the agent that is running the tool, and only t
 
 Name the service in `addon.json` and call `context.hydra.fetch("name", "/path")`. The user types the key on the add-on's card; your code never holds it. See [A service with a key](./08-addons.md#a-service-with-a-key-services).
 
+### Use a third-party library
+
+An add-on cannot install npm packages: it imports `zod`, what Node.js brings and its own files. A small library can still come with it, copied into the add-on's folder. It is then one of the add-on's own files, and whoever installs the add-on sees it whole in the preview, like the rest of the code.
+
+```
+my_addons/
+  my-addon/
+    index.ts
+    lib/
+      slugify.mjs          the library's file, as its author published it
+      slugify.LICENSE.md   its license
+```
+
+```ts
+import slugify from "./lib/slugify.mjs";
+```
+
+- **JavaScript or TypeScript only.** A library with compiled parts (a database driver, an image codec) does not work this way.
+- **Its imports come too.** If the library imports another package, copy that one as well and point the import to its file; otherwise the add-on is not installed and the preview says which import is missing.
+- **Any of the usual forms loads:** an ES module (`.mjs`, or `.js` with `export`), or a CommonJS file (`module.exports`). Rename a `.cjs` file to `.js`: an add-on brings `.ts`, `.js`, `.mjs`, `.json` and `.md` files (and its page's HTML, CSS and SVG, only under `ui/`).
+- **Not minified.** A library squeezed into one long line still loads, but nobody can read it in the preview. Copy the readable build when there is one.
+- **Its license.** Keep its notice beside it, and check that the license lets you redistribute it.
+- **It is yours to keep.** Nothing warns you when the library gets a fix: updating it is a new version of your add-on. Prefer small libraries you can read, and copy only what you use.
+- **It counts toward the add-on's size:** 40 files, 256 KB a file, 1 MB in all.
+
 ### Bring a connection and the skill that explains it
 
 Declare `connection` and `skills` in `addon.json`; no code is needed. See [A connection and skills in an add-on](./08-addons.md#a-connection-and-skills-in-an-add-on). A skill is how you tell an agent *when and how* to use your tools: [Skills](./09-tools.md#skills-know-how-for-the-agents) has the format.
@@ -276,8 +301,7 @@ Better to know before starting:
 - **Add a chat command** (like `/plan`). An add-on adds tools the agent decides to call; the commands are the application's.
 - **Add a model provider.** The providers are the application's.
 - **Run by itself before or after a task**, to add context or store something without the agent calling a tool. Today a skill is the way to tell the agent to call your tool at the right moment.
-- **Use npm packages** other than `zod`.
-- **Draw its own interface.** An add-on has its card, the approval card and the files it leaves in the chat.
+- **Install npm packages** other than `zod`. A small library can come copied into the add-on instead: see [Use a third-party library](#use-a-third-party-library).
 
 ## Sharing an add-on
 

@@ -238,6 +238,31 @@ Busca en las tareas terminadas del agente que está corriendo la herramienta, y 
 
 Nombrás el servicio en `addon.json` y llamás `context.hydra.fetch("nombre", "/ruta")`. El usuario escribe la clave en la tarjeta del add-on; tu código nunca la tiene. Ver [Un servicio con clave](./08-addons.md#un-servicio-con-clave-services).
 
+### Usar una librería de terceros
+
+Un add-on no puede instalar paquetes de npm: importa `zod`, lo que trae Node.js y sus propios archivos. Igual puede traer una librería chica, copiada dentro de su carpeta. Así pasa a ser uno más de los archivos del add-on, y quien lo instala la ve entera en la vista previa, como el resto del código.
+
+```
+my_addons/
+  mi-addon/
+    index.ts
+    lib/
+      slugify.mjs          el archivo de la librería, tal como lo publicó su autor
+      slugify.LICENSE.md   su licencia
+```
+
+```ts
+import slugify from "./lib/slugify.mjs";
+```
+
+- **Solo JavaScript o TypeScript.** Una librería con partes compiladas (un driver de base de datos, un códec de imágenes) no funciona así.
+- **Sus importaciones vienen también.** Si la librería importa otro paquete, copiá ese también y apuntá la importación a su archivo; si no, el add-on no se instala y la vista previa dice qué importación falta.
+- **Carga en cualquiera de las formas habituales:** un módulo ES (`.mjs`, o `.js` con `export`) o un archivo CommonJS (`module.exports`). Un archivo `.cjs` renombralo a `.js`: un add-on trae archivos `.ts`, `.js`, `.mjs`, `.json` y `.md` (y el HTML, el CSS y el SVG de su página, solo en `ui/`).
+- **Sin minificar.** Una librería comprimida en una sola línea larga igual carga, pero nadie la puede leer en la vista previa. Copiá la versión legible cuando exista.
+- **Su licencia.** Dejá su aviso al lado, y fijate que la licencia permita redistribuirla.
+- **La mantenés vos.** Nada te avisa cuando la librería recibe un arreglo: actualizarla es una versión nueva de tu add-on. Preferí librerías chicas que puedas leer, y copiá solo lo que usás.
+- **Cuenta para el tamaño del add-on:** 40 archivos, 256 KB por archivo, 1 MB en total.
+
 ### Traer una conexión y la skill que la explica
 
 Declarás `connection` y `skills` en `addon.json`; no hace falta código. Ver [Una conexión y skills dentro de un add-on](./08-addons.md#una-conexión-y-skills-dentro-de-un-add-on). Una skill es la forma de decirle a un agente *cuándo y cómo* usar tus herramientas: [Skills](./09-tools.md#skills-habilidades-para-los-agentes) tiene el formato.
@@ -276,8 +301,7 @@ Mejor saberlo antes de empezar:
 - **Sumar un comando del chat** (como `/plan`). Un add-on suma herramientas que el agente decide llamar; los comandos son de la aplicación.
 - **Sumar un proveedor de modelos.** Los proveedores son de la aplicación.
 - **Correr solo antes o después de una tarea**, para agregar contexto o guardar algo sin que el agente llame a una herramienta. Hoy la forma de decirle al agente que llame a tu herramienta en el momento justo es una skill.
-- **Usar paquetes de npm** que no sean `zod`.
-- **Dibujar una interfaz propia.** Un add-on tiene su tarjeta, la tarjeta de aprobación y los archivos que deja en el chat.
+- **Instalar paquetes de npm** que no sean `zod`. Una librería chica puede venir copiada dentro del add-on: ver [Usar una librería de terceros](#usar-una-librería-de-terceros).
 
 ## Compartir un add-on
 
