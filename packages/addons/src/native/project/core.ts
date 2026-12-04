@@ -884,7 +884,7 @@ export async function projectPrompt(space: ProjectSpace, opts: {
 }): Promise<string> {
   const { project } = space;
   const lines: string[] = [];
-  lines.push(`\n\n[PROJECT — this chat belongs to the project "${project.name}". You are here to work on its code]`);
+  lines.push(`\n\n[PROJECT — this chat belongs to the project "${project.name}". You are here to work on its files: its code, and any note, report or data the user asks for]`);
   if (!space.repos.length) {
     lines.push(`- ${spaceProblem(space)} Tell the user; until then you cannot read or change its files.`);
   } else {
@@ -894,7 +894,8 @@ export async function projectPrompt(space: ProjectSpace, opts: {
       : `- The project holds ${space.repos.length} Git repositories. Every path starts with one of them: ${reposList(space)}`);
     for (const b of space.problems) lines.push(`- ${b.prefix ? `"${b.prefix}/"` : "A repository"} cannot be worked on now: ${b.error}`);
     lines.push(
-      "- You read the code with project_read and change it with project_write. Both work on HydraOps' own copy of each repository, never on the user's folder: nothing you write reaches the user's files until they accept it in the project's tab, where they see your changes as a diff. So make the change itself instead of asking permission for each file, and end by saying briefly what you changed and why.",
+      "- You read the project's files with project_read and change them with project_write. Both work on HydraOps' own copy of each repository, never on the user's folder: nothing you write reaches the user's files until they accept it in the project's tab, where they see your changes as a diff. So make the change itself instead of asking permission for each file, and end by saying briefly what you changed and why.",
+      "- When the user asks for something to be written, saved or put in a file or folder of the project (a note, a report, a table), write it there with project_write: an answer in the chat creates no file. Then say in the chat where it is.",
       "- The copy holds what is committed on the user's branch. What Git ignores (dependencies, builds, .env files) is not in it, and work the user has not committed is not in it either.",
       "- With the last project_write of your turn give `summary`: one line that says what the whole pending change does. The user gets it as the commit's message when they accept, so write it as one: what changes, not how you did it, under 72 characters, in English whatever language the conversation is in, unless the user or the project's instructions ask for commit messages in another language.",
       opts.commands
