@@ -1,0 +1,502 @@
+/**
+ * docker-services.ts — Docker (or Podman) on this computer, and the services HydraOps runs on it.
+ *
+ * HydraOps drives the engine itself, through its command line with arguments written here; no
+ * agent ever reaches it (whoever drives Docker drives the computer: any folder can be mounted,
+ * any privilege asked for). An agent can only propose a service of the catalog, and the user
+ * approves it on a card.
+ *
+ * A service is a recipe of the catalog (services/<id>/service.json): an image pinned by its
+ * digest, the port it answers on, the files it needs, whether it goes out to the web. The
+ * recipe has no field for a privilege, a folder of this computer, the engine's socket or the
+ * host's network: a service cannot ask for them.
+ *
+ * Where a service lives:
+ *   - on `hydraops-internal`, a Docker network made with --internal: nothing on it reaches
+ *     the internet, this computer (not even host.docker.internal, through which a container
+ *     would reach HydraOps' own API on 127.0.0.1) or the LAN;
+ *   - a service that searches the web goes out through `hydraops-egress`, a small proxy of
+ *     ours on that network and on Docker's bridge, which lets through only public addresses
+ *     on ports 80 and 443;
+ *   - HydraOps reaches it through a relay of ours, `hydraops-svc-<id>-relay`, which publishes
+ *     one port on 127.0.0.1 of this computer only and passes it on to the service (Docker
+ *     publishes no port of a container that is only on an internal network).
+ * Every container HydraOps makes carries the label org.hydraops.managed=1; nothing without it
+ * is ever started, stopped, read or removed here.
+ */
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import net from "node:net";
+import path from "node:path";
+import { keyStoreDir, readStore, writeStore } from "@hydraops/config";
+
+// ── The engine ──
+
+/** The image of HydraOps' own small containers (the proxy, the relays, the file writer). */
+export const HELPER_IMAGE = "node@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54"; // node:24-alpine
+export const NETWORK = "hydraops-internal";
+export const EGRESS = "hydraops-egress";
+const LABEL = "org.hydraops.managed=1";
+const PROXY_PORT = 3128;
+const RELAY_PORT = 8080;
+const STATE_FILE = path.join(keyStoreDir, "docker-services.json");
+
+interface Exec { code: number | null; out: string; err: string; timedOut: boolean; missing: boolean }
+
+let engineBin: string | null = null;
+
+/** Runs the engine's command with these arguments; never through a shell. */
+function engine(args: string[], opts: { timeoutMs?: number; input?: string; bin?: string } = {}): Promise<Exec> {
+  return new Promise((resolve) => {
+    let out = "", err = "", timedOut = false, done = false;
+    let child: ReturnType<typeof spawn>;
+    try { child = spawn(opts.bin ?? engineBin ?? "docker", args, { windowsHide: true, stdio: [opts.input === undefined ? "ignore" : "pipe", "pipe", "pipe"] }); }
+    catch { resolve({ code: null, out: "", err: "", timedOut: false, missing: true }); return; }
+    const timer = setTimeout(() => { timedOut = true; try { child.kill(); } catch { /* gone */ } }, opts.timeoutMs ?? 30_000);
+    const finish = (code: number | null, missing = false) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve({ code, out: out.trim(), err: err.trim(), timedOut, missing });
+    };
+    child.stdout!.on("data", (c: Buffer) => { if (out.length < 2_000_000) out += c.toString("utf8"); });
+    child.stderr!.on("data", (c: Buffer) => { if (err.length < 200_000) err += c.toString("utf8"); });
+    child.on("error", (e: any) => finish(null, e?.code === "ENOENT"));
+    child.on("close", (code) => finish(code));
+    if (opts.input !== undefined) { child.stdin!.on("error", () => {}); child.stdin!.end(opts.input); }
+  });
+}
+
+/** What failed, in one line: the engine's own message, without its noise. */
+function why(r: Exec): string {
+  if (r.missing) return "the engine's command is not installed";
+  if (r.timedOut) return "the engine did not answer in time";
+  return (r.err || r.out || `exit code ${r.code}`).split("\n").filter(Boolean).slice(-2).join(" ").slice(0, 300);
+}
+
+async function must(args: string[], opts: { timeoutMs?: number; input?: string } = {}): Promise<string> {
+  const r = await engine(args, opts);
+  if (r.code !== 0) throw new Error(`${args[0]} ${args[1] ?? ""}: ${why(r)}`.trim());
+  return r.out;
+}
+
+export interface EngineStatus {
+  available: boolean;
+  /** "docker" or "podman": the command HydraOps uses. */
+  engine?: string;
+  version?: string;
+  /** Docker Desktop (Windows, macOS) rather than an engine of this computer's own. */
+  desktop?: boolean;
+  reason?: "not_installed" | "not_running";
+  detail: string;
+}
+
+/** Which engine there is, and whether it answers. HYDRA_DOCKER_BIN names the command; otherwise docker, then podman. */
+export async function engineStatus(): Promise<EngineStatus> {
+  const candidates = process.env.HYDRA_DOCKER_BIN ? [process.env.HYDRA_DOCKER_BIN] : ["docker", "podman"];
+  let installed: string | null = null;
+  for (const bin of candidates) {
+    const v = await engine(["version", "--format", "{{.Server.Version}}"], { bin, timeoutMs: 15_000 });
+    if (v.missing) continue;
+    installed ??= bin;
+    if (v.code === 0 && v.out) {
+      engineBin = bin;
+      const name = path.basename(bin).replace(/\.exe$/i, "").toLowerCase();
+      const os = await engine(["info", "--format", "{{.OperatingSystem}}"], { bin, timeoutMs: 15_000 });
+      const desktop = /docker desktop/i.test(os.out);
+      return { available: true, engine: name.includes("podman") ? "podman" : "docker", version: v.out.split("\n")[0].slice(0, 40), desktop, detail: `${desktop ? "Docker Desktop" : name.includes("podman") ? "Podman" : "Docker Engine"} ${v.out.split("\n")[0]}` };
+    }
+  }
+  if (!installed) return { available: false, reason: "not_installed", detail: "Neither docker nor podman is installed on this computer." };
+  engineBin = installed;
+  return { available: false, engine: path.basename(installed).replace(/\.exe$/i, ""), reason: "not_running", detail: `${installed} is installed but its engine does not answer: start Docker Desktop, or the docker service.` };
+}
+
+async function needEngine(): Promise<void> {
+  const st = await engineStatus();
+  if (!st.available) throw new ServiceError("no_engine", st.detail);
+}
+
+export class ServiceError extends Error {
+  constructor(public code: string, message: string) { super(message); }
+}
+
+// ── The network, the egress proxy and the relays ──
+
+// The hardening every container of ours gets; a service adds its own limits.
+const HARDENED = ["--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--label", LABEL];
+
+/** The proxy: CONNECT and plain HTTP, only to public IPv4 addresses on ports 80 and 443. */
+export const EGRESS_SRC = `
+const http=require('http'),net=require('net'),dns=require('dns').promises;
+process.on('uncaughtException',()=>{});
+const priv=ip=>{if(net.isIPv6(ip))return true;const p=ip.split('.').map(Number);return p[0]===10||p[0]===127||p[0]===0||(p[0]===172&&p[1]>=16&&p[1]<=31)||(p[0]===192&&p[1]===168)||(p[0]===169&&p[1]===254)||(p[0]===100&&p[1]>=64&&p[1]<=127)||(p[0]===192&&p[1]===0&&p[2]===0)||(p[0]===198&&(p[1]===18||p[1]===19))||p[0]>=224;};
+const pick=async(host,port)=>{if(![80,443].includes(Number(port)))throw new Error('port');const a=net.isIP(host)?[{address:host}]:await dns.lookup(host,{all:true,family:4});if(!a.length||a.some(x=>priv(x.address)))throw new Error('private address');return a[0].address;};
+const s=http.createServer(async(req,res)=>{try{const u=new URL(req.url);const ip=await pick(u.hostname,u.port||80);const up=http.request({host:ip,port:u.port||80,method:req.method,path:u.pathname+u.search,headers:{...req.headers,host:u.host}},r=>{res.writeHead(r.statusCode,r.headers);r.pipe(res);});up.on('error',()=>{if(!res.headersSent)res.writeHead(502);res.end();});req.pipe(up);}catch(e){res.writeHead(403);res.end('blocked by HydraOps: '+e.message);}});
+s.on('connect',async(req,sock)=>{sock.on('error',()=>{});try{const i=req.url.lastIndexOf(':');const ip=await pick(req.url.slice(0,i),req.url.slice(i+1));const up=net.connect(Number(req.url.slice(i+1)),ip,()=>{sock.write('HTTP/1.1 200 OK\\r\\n\\r\\n');up.pipe(sock);sock.pipe(up);});up.on('error',()=>sock.destroy());sock.on('error',()=>up.destroy());}catch(e){sock.end('HTTP/1.1 403 Forbidden\\r\\n\\r\\nblocked by HydraOps: '+e.message);}});
+s.listen(${PROXY_PORT},'0.0.0.0');`;
+
+/** A relay: TCP from its own port to the service's. The target comes in its environment, so the code is fixed. */
+const RELAY_SRC = `const net=require('net');process.on('uncaughtException',()=>{});const h=process.env.RELAY_TARGET,p=Number(process.env.RELAY_TARGET_PORT);net.createServer(c=>{const u=net.connect(p,h);c.pipe(u);u.pipe(c);u.on('error',()=>c.destroy());c.on('error',()=>u.destroy());}).listen(${RELAY_PORT},'0.0.0.0');`;
+
+async function inspect(name: string, kind: "container" | "network" | "volume" | "image"): Promise<any | null> {
+  const r = await engine([kind, "inspect", name], { timeoutMs: 20_000 });
+  if (r.code !== 0) return null;
+  try { const a = JSON.parse(r.out); return Array.isArray(a) ? a[0] ?? null : a; } catch { return null; }
+}
+const isOurs = (obj: any) => obj?.Config?.Labels?.["org.hydraops.managed"] === "1" || obj?.Labels?.["org.hydraops.managed"] === "1";
+
+async function ensureNetwork(): Promise<void> {
+  const n = await inspect(NETWORK, "network");
+  if (n) {
+    if (n.Internal !== true || !isOurs(n)) throw new ServiceError("network_taken", `A network named ${NETWORK} exists and is not HydraOps' internal one; HydraOps does not use it.`);
+    return;
+  }
+  await must(["network", "create", "--internal", "--label", LABEL, NETWORK]);
+}
+
+async function ensureImage(image: string, timeoutMs = 20 * 60_000): Promise<void> {
+  if (await inspect(image, "image")) return;
+  await must(["pull", "-q", image], { timeoutMs });
+}
+
+async function ensureEgress(): Promise<void> {
+  const c = await inspect(EGRESS, "container");
+  if (c && !isOurs(c)) throw new ServiceError("name_taken", `A container named ${EGRESS} exists and is not HydraOps'.`);
+  if (c) {
+    if (!c.State?.Running) await must(["start", EGRESS]);
+    return;
+  }
+  await ensureImage(HELPER_IMAGE);
+  await must(["run", "-d", "--name", EGRESS, "--restart", "unless-stopped", ...HARDENED, "--label", "org.hydraops.role=egress",
+    "--read-only", "--user", "1000:1000", "--memory", "128m", "--pids-limit", "128", HELPER_IMAGE, "node", "-e", EGRESS_SRC]);
+  await must(["network", "connect", NETWORK, EGRESS]);
+}
+
+// ── The catalog's recipes ──
+
+export const SERVICE_ID_RE = /^[a-z0-9][a-z0-9-]{1,39}$/;
+const IMAGE_RE = /^[a-z0-9][a-z0-9._\/-]{0,200}(:[\w.-]{1,128})?@sha256:[0-9a-f]{64}$/;
+const ENV_NAME_RE = /^[A-Z_][A-Z0-9_]{0,63}$/;
+/** An absolute path inside the container: "/", then names of letters, digits, "_", "." and "-", none of them "." or "..". */
+const isAbsPath = (p: string) => p.length <= 200 && p.startsWith("/") && p.slice(1).replace(/\/$/, "").split("/").every((x) => /^[\w.-]+$/.test(x) && x !== "." && x !== "..");
+// Capabilities a service may ask back, after every one is dropped: the ones images commonly
+// need to step down to their own user. None of them reaches past the container.
+const CAP_ALLOWED = new Set(["CHOWN", "SETUID", "SETGID", "DAC_OVERRIDE", "FOWNER", "NET_BIND_SERVICE", "KILL"]);
+/** What a service may set up in HydraOps when installed; each key names one setting. None yet. */
+export const PROVIDES_KEYS = new Set<string>();
+
+export interface ServiceManifest {
+  id: string;
+  name: string;
+  description: string;
+  version: string;
+  license: string;
+  source: string;
+  image: string;
+  sizeMB: number;
+  port?: number;
+  health?: string;
+  internet: "web" | "none";
+  user?: string;
+  args: string[];
+  env: Record<string, string>;
+  volumes: Record<string, string>;
+  tmpfs: string[];
+  writableRoot: boolean;
+  capAdd: string[];
+  files: Record<string, string>;
+  secrets: string[];
+  limits: { memoryMB: number; cpus: number };
+  provides: Record<string, string>;
+}
+
+/** The recipe in service.json, checked; or why it cannot be one. Unknown fields are refused: the format grows on purpose only. */
+export function parseServiceManifest(raw: unknown, folder?: string): { manifest: ServiceManifest } | { error: string } {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { error: "service.json is not an object" };
+  const m = raw as Record<string, any>;
+  const known = new Set(["id", "name", "description", "version", "license", "source", "image", "sizeMB", "port", "health", "internet", "user", "args", "env", "volumes", "tmpfs", "writableRoot", "capAdd", "files", "secrets", "limits", "provides"]);
+  const extra = Object.keys(m).filter((k) => !known.has(k));
+  if (extra.length) return { error: `unknown field${extra.length > 1 ? "s" : ""}: ${extra.join(", ")}` };
+  const str = (k: string, max: number) => (typeof m[k] === "string" && m[k].trim() && m[k].length <= max ? m[k].trim() : null);
+  const id = str("id", 40);
+  if (!id || !SERVICE_ID_RE.test(id)) return { error: "id must be lower case letters, digits and -" };
+  if (folder !== undefined && id !== folder) return { error: `id "${id}" does not match its folder` };
+  for (const [k, max] of [["name", 60], ["description", 400], ["version", 30], ["license", 60], ["source", 300], ["image", 300]] as const) if (!str(k, max)) return { error: `${k} is missing or too long` };
+  if (!/^\d+\.\d+\.\d+$/.test(m.version)) return { error: "version must be like 1.0.0" };
+  if (!/^https:\/\/[^\s]+$/.test(m.source)) return { error: "source must be an https address" };
+  if (!IMAGE_RE.test(m.image)) return { error: "image must be pinned by its digest: name@sha256:<64 hex>" };
+  if (!Number.isInteger(m.sizeMB) || m.sizeMB < 1 || m.sizeMB > 50_000) return { error: "sizeMB must be the image's size in MB" };
+  if (m.port !== undefined && (!Number.isInteger(m.port) || m.port < 1 || m.port > 65535)) return { error: "port must be a port number" };
+  if (m.health !== undefined && (typeof m.health !== "string" || !/^\/[\w\/.?=&-]{0,200}$/.test(m.health) || m.port === undefined)) return { error: "health must be a path like /healthz, on a service with a port" };
+  if (m.internet !== "web" && m.internet !== "none") return { error: 'internet must be "web" or "none"' };
+  if (m.user !== undefined && (typeof m.user !== "string" || !/^[1-9]\d{0,9}(:\d{1,10})?$/.test(m.user))) return { error: "user must be a numeric uid (not 0), optionally :gid" };
+  const args = m.args ?? [];
+  if (!Array.isArray(args) || args.length > 40 || args.some((a: unknown) => typeof a !== "string" || a.length > 500)) return { error: "args must be a list of strings" };
+  const env = m.env ?? {};
+  if (typeof env !== "object" || Array.isArray(env) || Object.entries(env).some(([k, v]) => !ENV_NAME_RE.test(k) || typeof v !== "string" || v.length > 2000) || Object.keys(env).length > 60) return { error: "env must map NAMES to strings" };
+  if (Object.keys(env).some((k) => /^(HTTPS?_PROXY|NO_PROXY)$/i.test(k))) return { error: "env cannot set the proxy: HydraOps sets it" };
+  const volumes = m.volumes ?? {};
+  if (typeof volumes !== "object" || Array.isArray(volumes) || Object.keys(volumes).length > 8) return { error: "volumes must map names to paths" };
+  for (const [k, v] of Object.entries(volumes)) if (!/^[a-z0-9][a-z0-9-]{0,30}$/.test(k) || typeof v !== "string" || !isAbsPath(v) || v === "/" || v.includes("..")) return { error: `volume ${k}: a name, and an absolute path inside the container` };
+  const tmpfs = m.tmpfs ?? [];
+  if (!Array.isArray(tmpfs) || tmpfs.length > 8 || tmpfs.some((p: unknown) => typeof p !== "string" || !isAbsPath(p) || p === "/" || p.includes(".."))) return { error: "tmpfs must be absolute paths" };
+  if (m.writableRoot !== undefined && typeof m.writableRoot !== "boolean") return { error: "writableRoot must be true or false" };
+  const capAdd = m.capAdd ?? [];
+  if (!Array.isArray(capAdd) || capAdd.some((c: unknown) => typeof c !== "string" || !CAP_ALLOWED.has(c))) return { error: `capAdd may only name ${[...CAP_ALLOWED].join(", ")}` };
+  const files = m.files ?? {};
+  if (typeof files !== "object" || Array.isArray(files) || Object.keys(files).length > 20) return { error: "files must map volume/path to a file of the recipe" };
+  for (const [dest, src] of Object.entries(files)) {
+    const [vol, ...rest] = dest.split("/");
+    if (!(vol in volumes) || !rest.length || rest.some((p) => !p || p === "." || p === "..") || !/^[\w.\/-]{1,200}$/.test(dest)) return { error: `files: "${dest}" must be <volume>/<path> of a declared volume` };
+    if (typeof src !== "string" || !/^[\w.-]{1,100}$/.test(src) || src === "service.json") return { error: `files: "${dest}" must name a file of the recipe's folder` };
+  }
+  const secrets = m.secrets ?? [];
+  if (!Array.isArray(secrets) || secrets.length > 10 || secrets.some((s: unknown) => typeof s !== "string" || !ENV_NAME_RE.test(s))) return { error: "secrets must be NAMES" };
+  const limits = m.limits ?? {};
+  const memoryMB = limits.memoryMB ?? 512, cpus = limits.cpus ?? 1;
+  if (!Number.isInteger(memoryMB) || memoryMB < 32 || memoryMB > 32_768 || typeof cpus !== "number" || cpus <= 0 || cpus > 16) return { error: "limits: memoryMB 32 to 32768, cpus up to 16" };
+  const provides = m.provides ?? {};
+  if (typeof provides !== "object" || Array.isArray(provides)) return { error: "provides must map settings to values" };
+  for (const [k, v] of Object.entries(provides)) if (!PROVIDES_KEYS.has(k) || typeof v !== "string" || v.length > 300) return { error: `provides: ${k} is not a setting a service can give (${[...PROVIDES_KEYS].join(", ") || "none yet"})` };
+  return {
+    manifest: {
+      id, name: m.name.trim(), description: m.description.trim(), version: m.version, license: m.license.trim(), source: m.source, image: m.image,
+      sizeMB: m.sizeMB, port: m.port, health: m.health, internet: m.internet, user: m.user, args, env, volumes, tmpfs,
+      writableRoot: m.writableRoot === true, capAdd, files, secrets, limits: { memoryMB, cpus }, provides,
+    },
+  };
+}
+
+// ── What is installed ──
+
+export interface InstalledService {
+  id: string;
+  version: string;
+  image: string;
+  name: string;
+  hostPort?: number;
+  internet: "web" | "none";
+  volumes: string[];
+  provides: Record<string, string>;
+  installedAt: string;
+  /** "user", or "agent:<id>" when an agent proposed it and the user approved. */
+  by: string;
+}
+interface ServicesState { services: Record<string, InstalledService & { secrets: Record<string, string> }> }
+
+async function loadState(): Promise<ServicesState> {
+  const s = await readStore<ServicesState>(STATE_FILE).catch(() => null);
+  return s && typeof s.services === "object" ? s : { services: {} };
+}
+const saveState = (s: ServicesState) => writeStore(STATE_FILE, s);
+
+// One change at a time: two installs, or an install and a removal, never interleave.
+let turn: Promise<unknown> = Promise.resolve();
+function inTurn<T>(fn: () => Promise<T>): Promise<T> {
+  const run = turn.then(fn, fn);
+  turn = run.catch(() => undefined);
+  return run;
+}
+
+const containerOf = (id: string) => `hydraops-svc-${id}`;
+const relayOf = (id: string) => `hydraops-svc-${id}-relay`;
+const volumeOf = (id: string, vol: string) => `hydraops-svc-${id}-${vol}`;
+
+/** A free port on 127.0.0.1, asked of the system. */
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.unref();
+    s.on("error", reject);
+    s.listen(0, "127.0.0.1", () => { const p = (s.address() as net.AddressInfo).port; s.close(() => resolve(p)); });
+  });
+}
+
+const fill = (text: string, values: Record<string, string>) => text.replace(/\{\{(secret:[A-Z_][A-Z0-9_]*|port)\}\}/g, (all, k) => values[k] ?? all);
+
+/** Writes the recipe's files into their volumes, through a throwaway container with no network. */
+async function writeFiles(m: ServiceManifest, contents: Map<string, Buffer>, values: Record<string, string>): Promise<void> {
+  const byVolume = new Map<string, { path: string; b64: string }[]>();
+  for (const [dest, src] of Object.entries(m.files)) {
+    const [vol, ...rest] = dest.split("/");
+    const body = contents.get(src);
+    if (!body) throw new ServiceError("incomplete", `the recipe's file ${src} is missing`);
+    const list = byVolume.get(vol) ?? [];
+    list.push({ path: rest.join("/"), b64: Buffer.from(fill(body.toString("utf8"), values), "utf8").toString("base64") });
+    byVolume.set(vol, list);
+  }
+  const owner = m.user ? (m.user.includes(":") ? m.user : `${m.user}:${m.user}`) : "";
+  const writer = `let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{const fs=require('fs'),p=require('path');const j=JSON.parse(d);const [u,g]=(j.owner||'').split(':').map(Number);
+for(const f of j.files){const t=p.resolve('/dst',f.path);if(!t.startsWith('/dst/'))process.exit(3);fs.mkdirSync(p.dirname(t),{recursive:true});fs.writeFileSync(t,Buffer.from(f.b64,'base64'),{mode:0o640});
+if(j.owner){let x=t;while(x!=='/dst'){fs.chownSync(x,u,g);x=p.dirname(x);}fs.chownSync('/dst',u,g);}}});`;
+  for (const [vol, files] of byVolume) {
+    await must(["run", "--rm", "-i", "--network", "none", "--cap-drop", "ALL", "--cap-add", "CHOWN", "--cap-add", "DAC_OVERRIDE", "--cap-add", "FOWNER",
+      "--security-opt", "no-new-privileges", "--read-only", "-v", `${volumeOf(m.id, vol)}:/dst`, HELPER_IMAGE, "node", "-e", writer],
+    { input: JSON.stringify({ files, owner }), timeoutMs: 60_000 });
+  }
+}
+
+async function waitHealthy(m: ServiceManifest, hostPort: number | undefined, timeoutMs = 120_000): Promise<void> {
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    const c = await inspect(containerOf(m.id), "container");
+    // With its restart policy a service that dies is started again: one restart already says it did.
+    if (!c?.State?.Running || c.State.Restarting || Number(c.RestartCount) > 0) {
+      const logs = await engine(["logs", "--tail", "15", containerOf(m.id)], { timeoutMs: 15_000 });
+      throw new ServiceError("not_started", `the service stopped right after starting: ${(logs.out + "\n" + logs.err).trim().split("\n").slice(-4).join(" | ").slice(0, 400)}`);
+    }
+    if (hostPort === undefined) {
+      // Nothing to ask: still up a few seconds after starting is all there is to know.
+      if (Date.now() > until - timeoutMs + 5000) return;
+      await new Promise((r) => setTimeout(r, 1000));
+      continue;
+    }
+    const ok = await fetch(`http://127.0.0.1:${hostPort}${m.health ?? "/"}`, { signal: AbortSignal.timeout(5000), redirect: "manual" }).then((r) => r.status < 500).catch(() => false);
+    if (ok) return;
+    if (Date.now() > until) throw new ServiceError("not_healthy", `the service did not answer on its port within ${Math.round(timeoutMs / 1000)} s`);
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+}
+
+async function removeContainers(id: string): Promise<void> {
+  for (const name of [relayOf(id), containerOf(id)]) {
+    const c = await inspect(name, "container");
+    if (c && isOurs(c)) await engine(["rm", "-f", name], { timeoutMs: 60_000 });
+  }
+}
+
+async function startContainers(m: { id: string; internet: string; hostPort?: number }): Promise<void> {
+  if (m.internet === "web") await ensureEgress();
+  await must(["start", containerOf(m.id)], { timeoutMs: 60_000 });
+  if (m.hostPort !== undefined) await must(["start", relayOf(m.id)], { timeoutMs: 60_000 });
+}
+
+/**
+ * Installs a recipe: its image, its volumes and files, its container on the internal network,
+ * its relay. `contents` holds the recipe's files, already checked against the catalog.
+ * On a failure nothing of it is left behind.
+ */
+export function installService(m: ServiceManifest, contents: Map<string, Buffer>, by: string): Promise<InstalledService> {
+  return inTurn(async () => {
+    await needEngine();
+    const state = await loadState();
+    if (state.services[m.id]) throw new ServiceError("installed", `${m.name} is already installed.`);
+    for (const name of [containerOf(m.id), relayOf(m.id)]) if (await inspect(name, "container")) throw new ServiceError("name_taken", `A container named ${name} already exists.`);
+    await ensureNetwork();
+    if (m.internet === "web") await ensureEgress();
+    await ensureImage(m.image);
+    if (m.port !== undefined) await ensureImage(HELPER_IMAGE);
+    const secrets: Record<string, string> = {};
+    for (const s of m.secrets) secrets[s] = randomBytes(32).toString("hex");
+    const hostPort = m.port !== undefined ? await freePort() : undefined;
+    const values: Record<string, string> = { ...(hostPort !== undefined ? { port: String(hostPort) } : {}) };
+    for (const [k, v] of Object.entries(secrets)) values[`secret:${k}`] = v;
+    const volumes = Object.keys(m.volumes).map((v) => volumeOf(m.id, v));
+    try {
+      for (const v of volumes) await must(["volume", "create", "--label", LABEL, "--label", `org.hydraops.service=${m.id}`, v]);
+      if (Object.keys(m.files).length) await writeFiles(m, contents, values);
+      const proxy = m.internet === "web" ? [`http://${EGRESS}:${PROXY_PORT}`] : [];
+      const env = [
+        ...Object.entries(m.env).map(([k, v]) => `${k}=${fill(v, values)}`),
+        ...proxy.flatMap((p) => [`HTTP_PROXY=${p}`, `HTTPS_PROXY=${p}`, `http_proxy=${p}`, `https_proxy=${p}`, "NO_PROXY=localhost,127.0.0.1", "no_proxy=localhost,127.0.0.1"]),
+      ];
+      await must(["create", "--name", containerOf(m.id), "--network", NETWORK, "--restart", "unless-stopped", ...HARDENED,
+        "--label", "org.hydraops.role=service", "--label", `org.hydraops.service=${m.id}`,
+        ...m.capAdd.flatMap((c) => ["--cap-add", c]),
+        ...(m.writableRoot ? [] : ["--read-only"]), ...(m.user ? ["--user", m.user] : []),
+        "--memory", `${m.limits.memoryMB}m`, "--cpus", String(m.limits.cpus), "--pids-limit", "512",
+        ...m.tmpfs.flatMap((p) => ["--tmpfs", `${p}:rw,nosuid,nodev,size=256m`]),
+        ...Object.entries(m.volumes).flatMap(([v, p]) => ["-v", `${volumeOf(m.id, v)}:${p}`]),
+        ...env.flatMap((e) => ["-e", e]),
+        m.image, ...m.args.map((a) => fill(a, values))], { timeoutMs: 60_000 });
+      if (hostPort !== undefined) {
+        await must(["create", "--name", relayOf(m.id), "--restart", "unless-stopped", ...HARDENED, "--label", "org.hydraops.role=relay", "--label", `org.hydraops.service=${m.id}`,
+          "--read-only", "--user", "1000:1000", "--memory", "64m", "--pids-limit", "64", "-p", `127.0.0.1:${hostPort}:${RELAY_PORT}`,
+          "-e", `RELAY_TARGET=${containerOf(m.id)}`, "-e", `RELAY_TARGET_PORT=${m.port}`,
+          HELPER_IMAGE, "node", "-e", RELAY_SRC], { timeoutMs: 60_000 });
+        await must(["network", "connect", NETWORK, relayOf(m.id)]);
+      }
+      await startContainers({ id: m.id, internet: m.internet, hostPort });
+      await waitHealthy(m, hostPort);
+    } catch (e) {
+      await removeContainers(m.id);
+      for (const v of volumes) await engine(["volume", "rm", "-f", v], { timeoutMs: 60_000 });
+      throw e;
+    }
+    const provides = Object.fromEntries(Object.entries(m.provides).map(([k, v]) => [k, fill(v, values)]));
+    const rec: InstalledService = { id: m.id, version: m.version, image: m.image, name: m.name, hostPort, internet: m.internet, volumes, provides, installedAt: new Date().toISOString(), by };
+    state.services[m.id] = { ...rec, secrets };
+    await saveState(state);
+    return rec;
+  });
+}
+
+export function serviceStartStop(id: string, action: "start" | "stop"): Promise<void> {
+  return inTurn(async () => {
+    await needEngine();
+    const s = (await loadState()).services[id];
+    if (!s) throw new ServiceError("not_installed", "That service is not installed.");
+    if (action === "start") await startContainers(s);
+    else for (const name of [relayOf(id), containerOf(id)]) { const c = await inspect(name, "container"); if (c && isOurs(c)) await must(["stop", name], { timeoutMs: 60_000 }); }
+  });
+}
+
+export async function serviceLogs(id: string, lines = 200): Promise<string> {
+  await needEngine();
+  if (!(await loadState()).services[id]) throw new ServiceError("not_installed", "That service is not installed.");
+  const c = await inspect(containerOf(id), "container");
+  if (!c || !isOurs(c)) throw new ServiceError("not_found", "Its container is gone.");
+  const r = await engine(["logs", "--tail", String(Math.min(Math.max(lines, 1), 2000)), "--timestamps", containerOf(id)], { timeoutMs: 30_000 });
+  return `${r.out}\n${r.err}`.trim().split("\n").sort().join("\n");
+}
+
+/** Removes a service: its containers, and its volumes when `dropData`. The egress proxy goes when no service needs it. */
+export function uninstallService(id: string, dropData: boolean): Promise<void> {
+  return inTurn(async () => {
+    await needEngine();
+    const state = await loadState();
+    const s = state.services[id];
+    if (!s) throw new ServiceError("not_installed", "That service is not installed.");
+    await removeContainers(id);
+    if (dropData) for (const v of s.volumes) { const vol = await inspect(v, "volume"); if (vol && isOurs(vol)) await engine(["volume", "rm", "-f", v], { timeoutMs: 60_000 }); }
+    delete state.services[id];
+    await saveState(state);
+    if (!Object.values(state.services).some((x) => x.internet === "web")) {
+      const e = await inspect(EGRESS, "container");
+      if (e && isOurs(e)) await engine(["rm", "-f", EGRESS], { timeoutMs: 60_000 });
+    }
+  });
+}
+
+export interface ServiceStatus extends InstalledService { state: string; relayState?: string; url?: string }
+
+/** The installed services as their containers stand now. */
+export async function installedServices(): Promise<ServiceStatus[]> {
+  const state = await loadState();
+  const list = Object.values(state.services);
+  if (!list.length) return [];
+  const ps = await engine(["ps", "-a", "--filter", `label=${LABEL}`, "--format", "{{.Names}}\t{{.State}}"], { timeoutMs: 20_000 });
+  const states = new Map(ps.code === 0 ? ps.out.split("\n").filter(Boolean).map((l) => l.split("\t") as [string, string]) : []);
+  return list.map(({ secrets: _s, ...s }) => ({
+    ...s, state: ps.code === 0 ? (states.get(containerOf(s.id)) ?? "missing") : "unknown",
+    ...(s.hostPort !== undefined ? { relayState: states.get(relayOf(s.id)) ?? "missing", url: `http://127.0.0.1:${s.hostPort}` } : {}),
+  }));
+}
+
+/** Every container of HydraOps' (by label), as the engine lists them. */
+export async function managedContainers(): Promise<{ name: string; state: string; status: string; role: string; image: string }[]> {
+  const r = await engine(["ps", "-a", "--filter", `label=${LABEL}`, "--format", "{{json .}}"], { timeoutMs: 20_000 });
+  if (r.code !== 0) return [];
+  return r.out.split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean).map((c: any) => ({
+    name: String(c.Names ?? ""), state: String(c.State ?? ""), status: String(c.Status ?? ""),
+    role: String(c.Labels ?? "").match(/org\.hydraops\.role=([a-z]+)/)?.[1] ?? "", image: String(c.Image ?? "").replace(/@sha256:[0-9a-f]{64}$/, "@sha256:…"),
+  }));
+}
+
+/** What an installed service gives the rest of HydraOps (provides), by setting. */
+export async function providedSettings(): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  for (const s of Object.values((await loadState()).services)) Object.assign(out, s.provides);
+  return out;
+}

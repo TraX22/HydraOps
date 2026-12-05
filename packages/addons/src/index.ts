@@ -29,6 +29,7 @@ import { recallTool } from './native/recall/index.js';
 import { hydraopsDocsTool } from './native/hydraops_docs/index.js';
 import { skillsTools } from './native/skills/index.js';
 import { createAddonTool } from './native/create_addon/index.js';
+import { servicesTools } from './native/services/index.js';
 export * from './types.js';
 export type { HydraApi } from './hydra.js';
 export { rememberTool };
@@ -88,6 +89,7 @@ export async function createRegistry(): Promise<ToolRegistry> {
   for (const t of browserTools) registry.registerNative({ ...t, source: 'native' });
   for (const t of skillsTools) registry.registerNative({ ...t, source: 'native' });
   registry.registerNative({ ...createAddonTool, source: 'native' });
+  for (const t of servicesTools) registry.registerNative({ ...t, source: 'native' });
 
   // The folder is the user's and no release ships it: it is made here, so it is there to
   // drop an add-on into.

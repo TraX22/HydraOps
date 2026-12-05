@@ -4,6 +4,7 @@ import { TranslatePipe } from '@ngx-translate/core';
 import { IconComponent } from '../../components/icon/icon.component';
 import { SkillsCardComponent } from './skills-card/skills-card.component';
 import { ConnectionsCardComponent } from './connections-card/connections-card.component';
+import { DockerCardComponent } from './docker-card/docker-card.component';
 import { XCardComponent } from './x-card/x-card.component';
 import { GmailCardComponent } from './gmail-card/gmail-card.component';
 import { ApiService, Agent, AppConfig, TelegramIntegration, GitHubIntegration, GitIntegration, HuggingFaceIntegration, CivitaiIntegration } from '../../services/api.service';
@@ -12,7 +13,7 @@ import { FoldCardDirective } from '../../shared/fold-card.directive';
 @Component({
   selector: 'app-herramientas',
   standalone: true,
-  imports: [FormsModule, TranslatePipe, IconComponent, SkillsCardComponent, ConnectionsCardComponent, XCardComponent, GmailCardComponent, FoldCardDirective],
+  imports: [FormsModule, TranslatePipe, IconComponent, SkillsCardComponent, ConnectionsCardComponent, DockerCardComponent, XCardComponent, GmailCardComponent, FoldCardDirective],
   templateUrl: './herramientas.component.html',
   styleUrl: './herramientas.component.css',
 })

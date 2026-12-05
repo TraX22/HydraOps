@@ -541,8 +541,15 @@ export interface GitPushPreview {
   commits: { hash: string; subject: string; author: string; date: string }[];
 }
 /** What a held call would touch, as the server read it from the stored call: the messages (or threads) of a gmail_tidy, the commits of a push. */
+export interface DockerEngine { available: boolean; engine?: string; version?: string; desktop?: boolean; reason?: 'not_installed' | 'not_running'; detail: string }
+export interface ServiceCatalogEntry { id: string; name: string; description: string; version: string; license: string; sizeMB: number; internet: 'web' | 'none'; port?: number }
+export interface InstalledService { id: string; name: string; version: string; image: string; hostPort?: number; internet: 'web' | 'none'; installedAt: string; by: string; state: string; relayState?: string; url?: string }
+export interface ServicesOverview { engine: DockerEngine; source: string; catalog: ServiceCatalogEntry[]; catalogError: string | null; installed: InstalledService[] }
+export interface DockerContainer { name: string; state: string; status: string; role: string; image: string }
+/** services_install: the recipe an agent proposes, as the catalog has it. */
+export interface ServiceProposal { id: string; name: string; description: string; version: string; license: string; source: string; image: string; sizeMB: number; port: number | null; internet: 'web' | 'none'; volumes: string[]; memoryMB: number; provides: string[] }
 export interface HeldPreview {
-  kind: 'gmail_messages' | 'git_push' | 'calendar' | 'addon' | null;
+  kind: 'gmail_messages' | 'git_push' | 'calendar' | 'addon' | 'service' | null;
   push?: GitPushPreview;
   /** git_push: why the repository could not be read. calendar: not_found | ambiguous | invalid_id | removed. addon: why the proposal cannot be an add-on. */
   problem?: string;
@@ -560,6 +567,11 @@ export interface HeldPreview {
   account?: string;
   threads?: boolean;
   items?: { id: string; from: string; subject: string; at: number | null; count?: number; missing?: boolean }[];
+  /** service: the recipe proposed, the engine, and whether it is installed already. */
+  already?: boolean;
+  service?: ServiceProposal;
+  engine?: DockerEngine;
+  detail?: string;
 }
 export interface GmailIntegration {
   enabled: boolean;
@@ -1230,6 +1242,24 @@ export class ApiService {
   }
 
   /** What a held call would touch, for the calls whose arguments are ids (the messages of a gmail_tidy). */
+  getDocker(): Observable<{ engine: DockerEngine; containers: DockerContainer[] }> {
+    return this.http.get<{ engine: DockerEngine; containers: DockerContainer[] }>(`${this.base}/docker`);
+  }
+  getServices(refresh = false): Observable<ServicesOverview> {
+    return this.http.get<ServicesOverview>(`${this.base}/services${refresh ? '?refresh=1' : ''}`);
+  }
+  installService(id: string): Observable<{ success: boolean; service: InstalledService }> {
+    return this.http.post<{ success: boolean; service: InstalledService }>(`${this.base}/services/${encodeURIComponent(id)}/install`, {});
+  }
+  serviceAction(id: string, action: 'start' | 'stop'): Observable<{ success: boolean }> {
+    return this.http.post<{ success: boolean }>(`${this.base}/services/${encodeURIComponent(id)}/${action}`, {});
+  }
+  getServiceLogs(id: string): Observable<{ logs: string }> {
+    return this.http.get<{ logs: string }>(`${this.base}/services/${encodeURIComponent(id)}/logs`);
+  }
+  uninstallService(id: string, dropData: boolean): Observable<{ success: boolean }> {
+    return this.http.delete<{ success: boolean }>(`${this.base}/services/${encodeURIComponent(id)}${dropData ? '?data=1' : ''}`);
+  }
   getHeldPreview(id: string): Observable<HeldPreview> {
     return this.http.get<HeldPreview>(`${this.base}/security/actions/${id}/preview`);
   }

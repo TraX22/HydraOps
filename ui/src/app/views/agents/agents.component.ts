@@ -318,6 +318,8 @@ export class AgentsComponent implements OnInit {
       opts.push({ name: 'create_skill', description: 'Create skills (needs your approval)', group: 'integrations' });
       // Writing an add-on is code: its own grant, and every proposal waits for the user.
       opts.push({ name: 'create_addon', description: 'Create add-ons (needs your approval)', group: 'integrations' });
+      // `services` grants services_list and services_install (every install waits for the user).
+      opts.push({ name: 'services', description: 'Docker services (services_*; installing needs your approval)', group: 'integrations' });
       this.addonOptions.set(opts);
     });
     this.api.getMcpStatus().subscribe(r => {

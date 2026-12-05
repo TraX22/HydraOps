@@ -326,6 +326,38 @@ Las dos toman hasta 50 mensajes por llamada, por los ids que devolvió una búsq
 
 **Sobre el permiso de Google.** Para ponerle una etiqueta a un mensaje Google ofrece un solo permiso, `gmail.modify`, y en su pantalla de consentimiento lo describe como "leer, redactar y enviar". No hay uno más acotado. HydraOps lo pide solo cuando marcás Organizar y lo usa solo para lo que describe esta sección: los borradores y el envío siguen necesitando sus propias marcas, y una cuenta con Organizar solo no puede redactar ni enviar.
 
+## Docker: servicios en contenedores
+
+Algunas de las cosas que usan los agentes son programas que corren todo el tiempo: un buscador propio, una base de datos. HydraOps los instala desde su catálogo y los corre en Docker, cada uno en su propio contenedor. Los ves en **Herramientas → Docker**.
+
+### 1. Instalá Docker
+
+HydraOps usa el Docker de tu computadora, o Podman.
+
+- **Windows y macOS**: instalá [Docker Desktop](https://www.docker.com/products/docker-desktop/) y arrancalo.
+- **Linux**: `sudo apt install docker.io` (o el Docker Engine de tu distribución). El usuario con el que corre HydraOps tiene que estar en el grupo `docker`, y ese grupo puede hacer cualquier cosa en la computadora, como root. **Podman** sin root lo evita: instalalo y HydraOps lo encuentra cuando no hay un comando `docker` (o poné `HYDRA_DOCKER_BIN=podman`).
+
+La tarjeta **Herramientas → Docker** te dice si encontró el motor y qué versión tiene.
+
+### 2. Instalar un servicio
+
+La tarjeta muestra los servicios del catálogo con su tamaño, su licencia y si salen a internet. **Instalar** te pide que confirmes; después baja la imagen, escribe su configuración, lo arranca y espera a que responda. Cuando está andando, la tarjeta muestra su dirección en esta computadora (`http://127.0.0.1:<puerto>`), su estado y botones para pararlo, arrancarlo, leer sus registros y quitarlo. Al quitarlo te pregunta si borrar también sus datos.
+
+Un agente también puede proponer un servicio, si entre sus herramientas está `services` (**Agentes → Herramientas**): `services_list` lee el catálogo y lo que está instalado, y `services_install` propone uno por su id. **Toda propuesta espera tu aprobación**, en una tarjeta con la imagen, su tamaño, su puerto y si sale a la web. Un agente solo puede proponer servicios del catálogo: no puede correr ningún otro contenedor, y nunca llega a Docker en sí.
+
+### 3. A qué llega un servicio y a qué no
+
+Cada servicio corre:
+
+- en `hydraops-internal`, una red de Docker sin salida: no llega ni a tu computadora (ni siquiera a HydraOps) ni a tu red local;
+- saliendo a la web, cuando lo necesita, solo a través de `hydraops-egress`, un filtro que lo deja llegar a sitios públicos por los puertos 80 y 443 y a nada más;
+- con su puerto abierto solo en esta computadora (`127.0.0.1`), a través de un pequeño relé de HydraOps, nunca en tu red;
+- sin privilegios especiales, con el sistema de solo lectura, memoria limitada y ninguna carpeta de tu computadora: sus datos viven en volúmenes de Docker propios.
+
+Las recetas del catálogo no tienen ningún campo para pedir más: ni un privilegio, ni una carpeta tuya, ni el socket de control de Docker. Cada imagen va fijada por su huella (digest), así que lo que corre es exactamente lo que se revisó. Todo contenedor que crea HydraOps lleva la etiqueta `org.hydraops.managed=1`, y la lista **Contenedores de HydraOps** de la tarjeta los muestra todos; HydraOps nunca toca un contenedor que no la tenga.
+
+Los servicios vuelven a arrancar con Docker (después de reiniciar la computadora, una vez que Docker Desktop está andando), salvo que los hayas parado.
+
 ## Git: commits, ramas y envíos a GitHub
 
 Con las herramientas **git** un agente usa el Git instalado en tu equipo, dentro de las carpetas que elijas: ve qué cambió, hace commits, crea ramas y envía el trabajo a GitHub. Son aparte de las herramientas **github** (el lado de GitHub: issues, pull requests, leer archivos allí): un agente puede tener unas sin las otras. Dale las tres a un agente con una línea, `git`, en sus herramientas (**Agentes → Herramientas**).
