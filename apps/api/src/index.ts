@@ -30,7 +30,7 @@ import {
 import { createRequire } from "node:module";
 import { resolveLatestRelease, type LatestFailure } from "./latest-release.js";
 import { changedAppFiles, STATUS_ARGS } from "./update-check.js";
-import { engineStatus, managedContainers, installedServices, installService, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus } from "./docker-services.js";
+import { engineStatus, managedContainers, installedServices, providedSettings, installService, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus } from "./docker-services.js";
 // Copies of the installation and their restore requests: one module shared with both
 // supervisors (tools/serve.mjs and the desktop's main.js), plain CommonJS so the packaged
 // build ships it next to the services (see tools/build-backend.mjs). The .cjs extension is
@@ -4604,6 +4604,43 @@ const sendServiceError = (res: any, e: any, what: string) => {
   if (!(e instanceof ServiceError)) console.error("[api] %s failed:", what, e?.message ?? e);
   res.status(serviceErrorStatus(e)).json({ error: e instanceof ServiceError ? e.code : "failed", detail: String(e?.message ?? e).slice(0, 500) });
 };
+
+// Web search (the web_search tool): where it looks. With an address of a SearXNG it looks
+// there; with none, or when that one does not answer, in DuckDuckGo. The address is the one
+// the user typed, or else the one an installed service gives (provides web_search.searxng_url).
+// The tool asks here on every call.
+const SEARXNG_URL_KEY = "web_search_searxng_url";
+/** An address of a SearXNG: http or https, a host, an optional path; no user, query or "#". */
+function checkSearxngUrl(raw: unknown): string | null {
+  if (typeof raw !== "string" || raw.length > 300) return null;
+  let u: URL;
+  try { u = new URL(raw.trim()); } catch { return null; }
+  if ((u.protocol !== "http:" && u.protocol !== "https:") || u.username || u.password || u.search || u.hash) return null;
+  return `${u.origin}${u.pathname.replace(/\/+$/, "")}`;
+}
+async function webSearchSettings(): Promise<{ searxngUrl: string | null; source: "manual" | "service" | null; manualUrl: string; serviceUrl: string | null }> {
+  const rows = await (db as any).select().from(systemConfigs).where(eq(systemConfigs.key, SEARXNG_URL_KEY)).limit(1);
+  const manualUrl = checkSearxngUrl(rows[0]?.value ?? "") ?? "";
+  let serviceUrl: string | null = null;
+  try { serviceUrl = checkSearxngUrl((await providedSettings())["web_search.searxng_url"]); } catch { /* the services' state could not be read: none */ }
+  return { searxngUrl: manualUrl || serviceUrl, source: manualUrl ? "manual" : serviceUrl ? "service" : null, manualUrl, serviceUrl };
+}
+api.get("/system/web-search", servicesLimiter, async (_req, res) => {
+  try { res.json(await webSearchSettings()); }
+  catch (err: any) { console.error("[api] GET /system/web-search failed", err?.message ?? err); res.status(500).json({ error: "internal_error" }); }
+});
+api.post("/system/web-search", servicesLimiter, async (req, res) => {
+  try {
+    const raw = typeof req.body?.searxngUrl === "string" ? req.body.searxngUrl.trim() : "";
+    const value = raw ? checkSearxngUrl(raw) : "";
+    if (value === null) return res.status(400).json({ error: "invalid_url" });
+    await (db as any).insert(systemConfigs)
+      .values({ key: SEARXNG_URL_KEY, value, updatedAt: new Date() })
+      .onConflictDoUpdate({ target: systemConfigs.key, set: { value, updatedAt: new Date() } })
+      .run();
+    res.json({ success: true, ...(await webSearchSettings()) });
+  } catch (err: any) { console.error("[api] POST /system/web-search failed", err?.message ?? err); res.status(500).json({ error: "internal_error" }); }
+});
 
 api.get("/docker", servicesLimiter, async (_req, res) => {
   try {

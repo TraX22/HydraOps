@@ -958,6 +958,18 @@
     "loadError": "Não foi possível carregar esta página do manual"
   },
   "herramientas": {
+    "webSearch": {
+      "title": "Busca na web",
+      "description": "Onde a ferramenta web_search procura",
+      "how": "Com o endereço de um SearXNG, seus agentes buscam lá: um buscador seu, sem limite de buscas. Sem endereço, ou quando ele não responde, buscam no DuckDuckGo, que bloqueia por um ou dois minutos depois de muitas buscas seguidas.",
+      "fromService": "Em uso: o serviço SearXNG instalado pelo cartão do Docker ({{url}}).",
+      "fromManual": "Em uso: {{url}}",
+      "none": "Sem SearXNG: as buscas vão para o DuckDuckGo. Você pode instalar o SearXNG pelo cartão do Docker, acima.",
+      "address": "Endereço do seu próprio SearXNG",
+      "addressHint": "Só se você roda um SearXNG por conta própria: ele precisa do formato JSON ativado (search.formats no settings.yml dele). Um endereço digitado aqui é usado no lugar do serviço instalado. Senão, deixe vazio.",
+      "invalid": "Isso não é um endereço como http://127.0.0.1:8888",
+      "saveFailed": "Não foi possível salvar."
+    },
     "docker": {
       "state": {"running": "rodando", "exited": "parado", "created": "criado", "restarting": "reiniciando", "paused": "pausado"},
       "description": "Serviços que o HydraOps executa para você em contêineres",

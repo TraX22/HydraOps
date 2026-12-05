@@ -89,8 +89,74 @@ export function searchRequest(query: string): { url: string; headers: Record<str
   };
 }
 
+const apiUrl = () => (process.env.HYDRA_API_URL || `http://127.0.0.1:${process.env.PORT || 3000}`).replace(/\/$/, "");
+
+/** The user's own SearXNG, when there is one: typed in Tools, or given by the service HydraOps installed. Asked on every call. */
+async function searxngUrl(): Promise<string | null> {
+  try {
+    const r = await fetch(`${apiUrl()}/api/system/web-search`, { signal: AbortSignal.timeout(5000) });
+    if (!r.ok) return null;
+    const d: any = await r.json();
+    return typeof d?.searxngUrl === "string" && /^https?:\/\//.test(d.searxngUrl) ? d.searxngUrl.replace(/\/+$/, "") : null;
+  } catch { return null; }
+}
+
+export type SearxngAnswer =
+  | { kind: "results"; results: { title: string; link: string; snippet: string }[] }
+  | { kind: "none" }
+  | { kind: "failed"; why: string };
+
+/**
+ * Reads what a SearXNG instance answered to /search?format=json. An instance that has not
+ * switched JSON on answers 403; one whose engines were all refused answers no results and
+ * names them in `unresponsive_engines`, which is a search that did not happen, not "nothing found".
+ */
+export function readSearxngAnswer(status: number, body: string): SearxngAnswer {
+  if (status === 403) return { kind: "failed", why: "it answered HTTP 403: its JSON format is not switched on (search.formats in its settings.yml)" };
+  if (status === 429) return { kind: "failed", why: "it answered HTTP 429: it is limiting requests" };
+  if (status < 200 || status >= 300) return { kind: "failed", why: `it answered HTTP ${status}` };
+  let data: any;
+  try { data = JSON.parse(body); } catch { return { kind: "failed", why: "its answer was not JSON" }; }
+  if (!Array.isArray(data?.results)) return { kind: "failed", why: "its answer had no list of results" };
+  const results: { title: string; link: string; snippet: string }[] = [];
+  for (const r of data.results) {
+    if (results.length >= MAX_RESULTS) break;
+    const title = typeof r?.title === "string" ? r.title.trim() : "";
+    const link = typeof r?.url === "string" ? r.url : "";
+    if (title && /^https?:\/\//.test(link)) results.push({ title, link, snippet: typeof r?.content === "string" ? r.content.trim().slice(0, 500) : "" });
+  }
+  if (results.length) return { kind: "results", results };
+  if (Array.isArray(data.unresponsive_engines) && data.unresponsive_engines.length) return { kind: "failed", why: "none of its search engines answered" };
+  return { kind: "none" };
+}
+
+async function searchSearxng(base: string, query: string): Promise<SearxngAnswer> {
+  try {
+    const r = await fetch(`${base}/search?q=${encodeURIComponent(query)}&format=json`, {
+      headers: { "Accept": "application/json", "Accept-Language": acceptLanguage(), "User-Agent": "HydraOps (+https://hydraops.org)" },
+      signal: AbortSignal.timeout(20_000),
+    });
+    return readSearxngAnswer(r.status, await r.text());
+  } catch (e: any) {
+    return { kind: "failed", why: e?.name === "TimeoutError" ? "it did not answer in 20 seconds" : `it could not be reached (${e?.cause?.code ?? e?.message ?? "network error"})` };
+  }
+}
+
 async function searchWeb(query: string) {
   console.log(`[Tool: WebSearch] Searching for: ${query}`);
+  // The user's SearXNG first. When it fails the search still happens, on DuckDuckGo, and the
+  // answer says so: the user set SearXNG up and should hear that it is not the one answering.
+  let note = "";
+  const base = await searxngUrl();
+  if (base) {
+    const answer = await searchSearxng(base, query);
+    if (answer.kind === "results") return JSON.stringify(answer.results, null, 2);
+    if (answer.kind === "none") return `No results found for "${query}". Try other words.`;
+    console.warn(`[Tool: WebSearch] SearXNG at ${base} failed (${answer.why}); using ${ENGINE}`);
+    note = `Note: the user's SearXNG (${base}) was not used: ${answer.why}. This search went to ${ENGINE} instead; tell the user if they ask about the search engine.
+
+`;
+  }
   let status: number, html: string;
   try {
     const request = searchRequest(query);
@@ -99,11 +165,11 @@ async function searchWeb(query: string) {
     html = await response.text();
   } catch (e: any) {
     console.warn(`[Tool: WebSearch] could not reach ${ENGINE}: ${e?.message ?? e}`);
-    return `SEARCH FAILED: could not reach ${ENGINE} (${e?.message ?? "network error"}). ${NOT_SEARCHED} ${WHAT_NOW}`;
+    return `${note}SEARCH FAILED: could not reach ${ENGINE} (${e?.message ?? "network error"}). ${NOT_SEARCHED} ${WHAT_NOW}`;
   }
   const page = await readSearchPage(status, html);
   if (page.kind !== "results" && page.kind !== "none") console.warn(`[Tool: WebSearch] ${page.kind} (HTTP ${status}) for: ${query}`);
-  return searchPageMessage(page, query);
+  return note + searchPageMessage(page, query);
 }
 
 export const webSearchTool: HydraTool = {
