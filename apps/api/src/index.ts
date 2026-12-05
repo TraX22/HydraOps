@@ -30,6 +30,7 @@ import {
 import { createRequire } from "node:module";
 import { resolveLatestRelease, type LatestFailure } from "./latest-release.js";
 import { changedAppFiles, STATUS_ARGS } from "./update-check.js";
+import { engineStatus, managedContainers, installedServices, installService, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus } from "./docker-services.js";
 // Copies of the installation and their restore requests: one module shared with both
 // supervisors (tools/serve.mjs and the desktop's main.js), plain CommonJS so the packaged
 // build ships it next to the services (see tools/build-backend.mjs). The .cjs extension is
@@ -4547,6 +4548,147 @@ api.post("/addons/proposed/install", addonsLimiter, async (req, res) => {
   }
 });
 
+// --- Docker and services (see docker-services.ts) ---
+// The catalog's services/ folder: index.json lists each recipe with its files' sha256, and a
+// download is checked against it before anything runs. The user installs one from the Tools
+// view, or an agent proposes one (services_install) and the user approves it on a card.
+const servicesLimiter = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: "draft-7", legacyHeaders: false });
+interface CatalogService { id: string; name: string; description: string; version: string; license: string; sizeMB: number; internet: "web" | "none"; port?: number; files: CatalogFile[] }
+let servicesCatalogCache: { at: number; services: CatalogService[] } | null = null;
+const usedServiceApprovals = new Set<string>();
+
+async function loadServicesCatalog(refresh = false): Promise<CatalogService[]> {
+  if (!refresh && servicesCatalogCache && Date.now() - servicesCatalogCache.at < SKILLS_CATALOG_TTL_MS) return servicesCatalogCache.services;
+  const index = JSON.parse((await fetchCatalogText("index.json", 1024 * 1024)).toString("utf-8"));
+  const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+  const services: CatalogService[] = [];
+  for (const s of Array.isArray(index?.services) ? index.services.slice(0, 200) : []) {
+    if (typeof s?.id !== "string" || !SERVICE_ID_RE.test(s.id) || !Array.isArray(s?.files)) continue;
+    const files: CatalogFile[] = s.files
+      .filter((f: any) => typeof f?.path === "string" && /^[\w.-]{1,100}$/.test(f.path) && /^[0-9a-f]{64}$/i.test(String(f?.sha256)))
+      .map((f: any) => ({ path: f.path, sha256: String(f.sha256).toLowerCase(), size: Number(f.size) || 0 }));
+    if (!files.some((f) => f.path === "service.json") || files.length > 20) continue;
+    services.push({
+      id: s.id, name: str(s.name, 60) || s.id, description: str(s.description, 400), version: str(s.version, 30), license: str(s.license, 60),
+      sizeMB: Number.isInteger(s.sizeMB) ? s.sizeMB : 0, internet: s.internet === "web" ? "web" : "none", ...(Number.isInteger(s.port) ? { port: s.port } : {}), files,
+    });
+  }
+  services.sort((a, b) => a.name.localeCompare(b.name));
+  servicesCatalogCache = { at: Date.now(), services };
+  return services;
+}
+
+/** A recipe of the catalog, every file checked against the index; or why it cannot be installed. */
+async function fetchServiceRecipe(id: string): Promise<{ manifest: ServiceManifest; contents: Map<string, Buffer> } | { error: string; status: number }> {
+  const entry = (await loadServicesCatalog()).find((s) => s.id === id);
+  if (!entry) return { error: "not_in_catalog", status: 404 };
+  const contents = new Map<string, Buffer>();
+  for (const f of entry.files) {
+    const buf = await fetchCatalogText(`services/${id}/${f.path}`, 256 * 1024);
+    if (createHash("sha256").update(buf).digest("hex") !== f.sha256) return { error: `services/${id}/${f.path} does not match the catalog's index`, status: 502 };
+    contents.set(f.path, buf);
+  }
+  let raw: unknown;
+  try { raw = JSON.parse(contents.get("service.json")!.toString("utf-8")); } catch { return { error: "service.json is not valid JSON", status: 502 }; }
+  const parsed = parseServiceManifest(raw, id);
+  if ("error" in parsed) return { error: parsed.error, status: 502 };
+  for (const src of Object.values(parsed.manifest.files)) if (!contents.has(src)) return { error: `the recipe names ${src}, which the catalog does not list`, status: 502 };
+  return { manifest: parsed.manifest, contents };
+}
+
+function serviceErrorStatus(e: any): number {
+  if (!(e instanceof ServiceError)) return 500;
+  return ({ no_engine: 503, installed: 409, name_taken: 409, network_taken: 409, not_installed: 404, not_found: 404 } as Record<string, number>)[e.code] ?? 500;
+}
+const sendServiceError = (res: any, e: any, what: string) => {
+  if (!(e instanceof ServiceError)) console.error(`[api] ${what} failed:`, e?.message ?? e);
+  res.status(serviceErrorStatus(e)).json({ error: e instanceof ServiceError ? e.code : "failed", detail: String(e?.message ?? e).slice(0, 500) });
+};
+
+api.get("/docker", servicesLimiter, async (_req, res) => {
+  try {
+    const engine = await engineStatus();
+    res.json({ engine, containers: engine.available ? await managedContainers() : [] });
+  } catch (e: any) { sendServiceError(res, e, "reading Docker"); }
+});
+
+api.get("/services", servicesLimiter, async (req, res) => {
+  try {
+    const engine = await engineStatus();
+    let catalog: CatalogService[] = [], catalogError: string | null = null;
+    try { catalog = await loadServicesCatalog(req.query.refresh === "1"); } catch (e: any) { catalogError = String(e?.message ?? e).slice(0, 200); }
+    const installed = engine.available ? await installedServices() : [];
+    res.json({ engine, source: SKILLS_CATALOG_URL, catalog: catalog.map(({ files: _f, ...c }) => c), catalogError, installed });
+  } catch (e: any) { sendServiceError(res, e, "listing services"); }
+});
+
+async function installFromCatalog(id: string, by: string): Promise<{ status: number; body: any }> {
+  const recipe = await fetchServiceRecipe(id);
+  if ("error" in recipe) return { status: recipe.status, body: { error: recipe.status === 404 ? "not_in_catalog" : "invalid_recipe", detail: recipe.error } };
+  const done = await installService(recipe.manifest, recipe.contents, by);
+  return { status: 200, body: { success: true, service: done } };
+}
+
+// An agent's services_install, once the user approved its card: what is installed is what
+// that held call names, and each approval serves once.
+api.post("/services/proposed/install", servicesLimiter, async (req, res) => {
+  try {
+    const actionId = String(req.body?.actionId ?? "");
+    if (!/^[0-9a-f-]{36}$/i.test(actionId)) return res.status(400).json({ error: "invalid_id" });
+    const [row] = await (db as any).select().from(pendingActions).where(eq(pendingActions.id, actionId)).limit(1);
+    if (!row || row.toolName !== "services_install" || row.status !== "approved" || usedServiceApprovals.has(actionId)) return res.status(403).json({ error: "not_approved" });
+    usedServiceApprovals.add(actionId);
+    const id = String(row.args?.id ?? "");
+    if (!SERVICE_ID_RE.test(id)) return res.status(400).json({ error: "invalid_id" });
+    const agentId = String(row.agentId ?? "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 80);
+    const r = await installFromCatalog(id, `agent:${agentId}`);
+    res.status(r.status).json(r.body);
+  } catch (e: any) { sendServiceError(res, e, "installing an agent's service"); }
+});
+
+api.post("/services/:id/install", servicesLimiter, async (req, res) => {
+  const id = String(req.params.id ?? "");
+  if (!SERVICE_ID_RE.test(id)) return res.status(400).json({ error: "invalid_id" });
+  try { const r = await installFromCatalog(id, "user"); res.status(r.status).json(r.body); }
+  catch (e: any) { sendServiceError(res, e, `installing service ${id}`); }
+});
+
+api.post("/services/:id/:action(start|stop)", servicesLimiter, async (req, res) => {
+  const id = String(req.params.id ?? "");
+  if (!SERVICE_ID_RE.test(id)) return res.status(400).json({ error: "invalid_id" });
+  try { await serviceStartStop(id, req.params.action as "start" | "stop"); res.json({ success: true }); }
+  catch (e: any) { sendServiceError(res, e, `${req.params.action} service ${id}`); }
+});
+
+api.get("/services/:id/logs", servicesLimiter, async (req, res) => {
+  const id = String(req.params.id ?? "");
+  if (!SERVICE_ID_RE.test(id)) return res.status(400).json({ error: "invalid_id" });
+  try { res.json({ logs: await serviceLogs(id, Number(req.query.lines) || 200) }); }
+  catch (e: any) { sendServiceError(res, e, `reading the logs of ${id}`); }
+});
+
+api.delete("/services/:id", servicesLimiter, async (req, res) => {
+  const id = String(req.params.id ?? "");
+  if (!SERVICE_ID_RE.test(id)) return res.status(400).json({ error: "invalid_id" });
+  try { await uninstallService(id, req.query.data === "1"); res.json({ success: true }); }
+  catch (e: any) { sendServiceError(res, e, `removing service ${id}`); }
+});
+
+/** What a held services_install would install, for its card: the recipe as the catalog has it, or why it cannot be. */
+async function proposedServicePreview(args: any): Promise<any> {
+  const id = String(args?.id ?? "");
+  const engine = await engineStatus().catch(() => ({ available: false, detail: "" }) as EngineStatus);
+  if (!SERVICE_ID_RE.test(id)) return { kind: "service", problem: "invalid_id", engine };
+  const recipe = await fetchServiceRecipe(id).catch((e: any) => ({ error: String(e?.message ?? e), status: 502 }));
+  if ("error" in recipe) return { kind: "service", problem: recipe.status === 404 ? "not_in_catalog" : "invalid_recipe", detail: recipe.error, engine };
+  const m = recipe.manifest;
+  const installed = engine.available ? (await installedServices()).some((s) => s.id === id) : false;
+  return {
+    kind: "service", engine, already: installed,
+    service: { id: m.id, name: m.name, description: m.description, version: m.version, license: m.license, source: m.source, image: m.image, sizeMB: m.sizeMB, port: m.port ?? null, internet: m.internet, volumes: Object.keys(m.volumes), memoryMB: m.limits.memoryMB, provides: Object.keys(m.provides) },
+  };
+}
+
 // --- Add-ons from GitHub ---
 // Any public repository with an addon.json: its root, or folders inside it. Read at one
 // commit, shown whole, installed switched off, exactly as one from the catalog; the difference
@@ -8401,6 +8543,7 @@ api.get("/security/actions/:id/preview", securityLimiter, async (req, res) => {
     }
     // A held add-on: what it is and every file, read from the call's own arguments.
     if (row.toolName === "create_addon") return res.json(await proposedAddonPreview(row.args, String(row.agentId ?? "").toLowerCase()));
+    if (row.toolName === "services_install") return res.json(await proposedServicePreview(row.args));
     if (row.toolName !== "gmail_tidy") return res.json({ kind: null });
     const cached = gmailHeldPreviews.get(id);
     if (cached && Date.now() - cached.at < 10 * 60_000) return res.json(cached.body);

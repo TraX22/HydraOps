@@ -326,6 +326,38 @@ Both take up to 50 messages per call, by the ids a search returned, or whole con
 
 **About Google's permission.** To put a label on a message Google offers one scope only, `gmail.modify`, and its consent screen words it as "read, compose and send". There is no narrower one. HydraOps asks for it only when you tick Organize and uses it only for what this section describes: drafts and sending still need their own ticks, and an account with Organize alone can neither draft nor send.
 
+## Docker: services in containers
+
+Some things the agents use are programs that run all the time: a search engine of your own, a database. HydraOps installs them from its catalog and runs them in Docker, each in a container of its own. You see them in **Tools → Docker**.
+
+### 1. Install Docker
+
+HydraOps uses the Docker of your computer, or Podman.
+
+- **Windows and macOS**: install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and start it.
+- **Linux**: `sudo apt install docker.io` (or your distribution's Docker Engine). The user HydraOps runs as must be in the `docker` group, and that group can do anything on the computer, as root can. **Podman** without root avoids that: install it and HydraOps finds it when there is no `docker` command (or set `HYDRA_DOCKER_BIN=podman`).
+
+The **Tools → Docker** card says whether it found the engine and which version.
+
+### 2. Installing a service
+
+The card lists the catalog's services with their size, their license and whether they go out to the internet. **Install** asks you to confirm, then downloads the image, writes its settings, starts it and waits until it answers. When it is up, the card shows its address on this computer (`http://127.0.0.1:<port>`), its state, and buttons to stop it, start it, read its logs and remove it. Removing it asks whether to delete its data too.
+
+An agent can propose a service as well, if its tools include `services` (**Agents → Tools**): `services_list` reads the catalog and what is installed, and `services_install` proposes one by its id. **Every proposal waits for your approval**, on a card with the image, its size, its port and whether it goes out to the web. An agent can only propose catalog services: it cannot run any other container, and it never reaches Docker itself.
+
+### 3. What a service can and cannot reach
+
+Each service runs:
+
+- on `hydraops-internal`, a Docker network with no way out: it reaches neither your computer (not even HydraOps itself) nor your local network;
+- going out to the web, when it needs to, only through `hydraops-egress`, a filter that lets it reach public sites on ports 80 and 443 and nothing else;
+- with its port open on this computer only (`127.0.0.1`), through a small relay of HydraOps', never on your network;
+- with no special privileges, a read-only system, limited memory, and no folder of your computer: its data lives in Docker volumes of its own.
+
+The catalog's recipes have no field to ask for more: not a privilege, not a folder of yours, not Docker's control socket. Each image is pinned by its digest, so what runs is exactly what was reviewed. Every container HydraOps makes carries the label `org.hydraops.managed=1`, and the card's **HydraOps containers** list shows them all; HydraOps never touches a container without it.
+
+Services start again with Docker (after a restart of the computer, once Docker Desktop is up) unless you stopped them.
+
 ## Git: commits, branches and pushes to GitHub
 
 With the **git** tools an agent uses the Git that is installed on your computer, inside the folders you choose: it sees what changed, commits, makes branches and sends the work to GitHub. They are apart from the **github** tools (GitHub's side: issues, pull requests, reading files there): an agent can have either without the other. Give an agent the three of them with one line, `git`, in its tools (**Agents → Tools**).

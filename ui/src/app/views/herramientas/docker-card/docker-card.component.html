@@ -1,0 +1,114 @@
+<div class="tool-card" appFoldCard="tool:docker">
+  <div class="tool-head">
+    <div class="tool-title">
+      <svg class="tool-icon docker-logo" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M13.98 11.08h2.12a.19.19 0 0 0 .19-.19V9.01a.19.19 0 0 0-.19-.19h-2.12a.18.18 0 0 0-.18.18v1.89c0 .1.08.19.18.19m-2.95-5.43h2.12a.19.19 0 0 0 .18-.19V3.57a.19.19 0 0 0-.18-.18h-2.12a.18.18 0 0 0-.19.18v1.89c0 .1.09.19.19.19m0 2.71h2.12a.19.19 0 0 0 .18-.18V6.29a.19.19 0 0 0-.18-.18h-2.12a.18.18 0 0 0-.19.18v1.89c0 .1.09.18.19.18m-2.93 0h2.12a.19.19 0 0 0 .18-.18V6.29a.18.18 0 0 0-.18-.18H8.1a.18.18 0 0 0-.18.18v1.89c0 .1.08.18.18.18m-2.96 0h2.11a.19.19 0 0 0 .19-.18V6.29a.18.18 0 0 0-.19-.18H5.14a.19.19 0 0 0-.19.18v1.89c0 .1.08.18.19.18m5.89 2.72h2.12a.19.19 0 0 0 .18-.19V9.01a.19.19 0 0 0-.18-.19h-2.12a.18.18 0 0 0-.19.18v1.89c0 .1.09.19.19.19m-2.93 0h2.12a.18.18 0 0 0 .18-.19V9.01a.18.18 0 0 0-.18-.19H8.1a.18.18 0 0 0-.18.19v1.88c0 .1.08.19.18.19m-2.96 0h2.11a.18.18 0 0 0 .19-.19V9.01a.18.18 0 0 0-.19-.19H5.14a.19.19 0 0 0-.19.19v1.88c0 .1.09.19.19.19m-2.92 0h2.12a.18.18 0 0 0 .18-.19V9.01a.18.18 0 0 0-.18-.19H2.22a.18.18 0 0 0-.18.19v1.88c0 .1.08.19.18.19m21.54-1.19c-.06-.05-.67-.51-1.95-.51-.34 0-.68.03-1.01.09-.25-1.7-1.65-2.53-1.72-2.57l-.34-.2-.23.33c-.28.44-.49.92-.61 1.43-.23.97-.09 1.88.4 2.66-.59.33-1.55.41-1.74.42H.75a.75.75 0 0 0-.75.75 11.35 11.35 0 0 0 .69 4.06c.55 1.43 1.35 2.48 2.4 3.12 1.18.72 3.1 1.13 5.27 1.13.98 0 1.96-.09 2.93-.26a12.25 12.25 0 0 0 3.82-1.39 10.5 10.5 0 0 0 2.61-2.13c1.25-1.42 2-3 2.55-4.4h.22c1.37 0 2.21-.55 2.68-1.01.31-.29.55-.65.71-1.05l.1-.29z"/></svg>
+      <div class="tool-title-text">
+        <span class="addon-name">Docker</span>
+        <span class="addon-type">{{ 'herramientas.docker.description' | translate }}</span>
+      </div>
+    </div>
+    @if (overview(); as o) {
+      <span class="addon-badge" [class.key-ok]="o.engine.available">{{ o.engine.available ? o.engine.detail : ('herramientas.docker.' + (o.engine.reason ?? 'not_running') | translate) }}</span>
+    }
+  </div>
+
+  @if (error()) { <p class="tool-error">{{ error() }}</p> }
+
+  @if (overview(); as o) {
+    @if (!o.engine.available) {
+      <p class="tool-hint">{{ o.engine.detail }}</p>
+      <p class="tool-hint">{{ 'herramientas.docker.installHint' | translate }} <a routerLink="/docs" [queryParams]="{ page: 'tools' }">{{ 'herramientas.docker.howTo' | translate }}</a></p>
+    }
+
+    <p class="tool-hint">{{ 'herramientas.docker.safety' | translate }}</p>
+
+    <!-- Installed -->
+    <div class="sec">
+      <h3>{{ 'herramientas.docker.installed' | translate }} <span class="count">{{ o.installed.length }}</span></h3>
+    </div>
+    @if (!o.installed.length) { <p class="tool-hint">{{ 'herramientas.docker.noneInstalled' | translate }}</p> }
+    @for (s of o.installed; track s.id) {
+      <div class="svc-row">
+        <div class="svc-main">
+          <span class="svc-name">{{ s.name }}</span>
+          <span class="svc-state" [class.running]="s.state === 'running'">{{ s.state }}</span>
+          @if (s.url) { <code class="svc-url">{{ s.url }}</code> }
+          <span class="svc-meta">{{ s.version }} · {{ (s.internet === 'web' ? 'herramientas.docker.web' : 'herramientas.docker.offline') | translate }} · {{ installedBy(s) }}</span>
+        </div>
+        <div class="svc-actions">
+          @if (s.state === 'running') {
+            <button class="btn-secondary" [disabled]="working() === s.id" (click)="act(s, 'stop')">{{ 'herramientas.docker.stop' | translate }}</button>
+          } @else {
+            <button class="btn-secondary" [disabled]="working() === s.id || !o.engine.available" (click)="act(s, 'start')">{{ 'herramientas.docker.start' | translate }}</button>
+          }
+          <button class="btn-secondary" (click)="toggleLogs(s)">{{ 'herramientas.docker.logs' | translate }}</button>
+          <button class="btn-secondary danger" [disabled]="working() === s.id" (click)="askRemove(s)">{{ 'herramientas.docker.remove' | translate }}</button>
+        </div>
+        @if (logs()?.id === s.id) { <pre class="svc-logs">{{ logs()!.text }}</pre> }
+        @if (removing()?.id === s.id) {
+          <div class="confirm-box">
+            <p>{{ 'herramientas.docker.removeConfirm' | translate:{ name: s.name } }}</p>
+            <label class="grant"><input type="checkbox" [checked]="dropData()" (change)="dropData.set(!dropData())" /> {{ 'herramientas.docker.removeData' | translate }}</label>
+            <div class="confirm-actions">
+              <button class="btn-secondary danger" (click)="remove()">{{ 'herramientas.docker.remove' | translate }}</button>
+              <button class="btn-secondary" (click)="removing.set(null)">{{ 'common.cancel' | translate }}</button>
+            </div>
+          </div>
+        }
+      </div>
+    }
+
+    <!-- The catalog -->
+    <div class="sec">
+      <h3>{{ 'herramientas.docker.catalog' | translate }} <span class="count">{{ offer().length }}</span></h3>
+      <button class="btn-secondary" (click)="load(true)">{{ 'herramientas.docker.refresh' | translate }}</button>
+    </div>
+    @if (o.catalogError) { <p class="tool-error">{{ 'herramientas.docker.catalogError' | translate }} ({{ o.catalogError }})</p> }
+    @else if (!offer().length) { <p class="tool-hint">{{ 'herramientas.docker.catalogEmpty' | translate }}</p> }
+    @for (s of offer(); track s.id) {
+      <div class="svc-row">
+        <div class="svc-main">
+          <span class="svc-name">{{ s.name }}</span>
+          <span class="svc-meta">{{ s.description }}</span>
+          <span class="svc-meta">≈ {{ s.sizeMB }} MB · {{ (s.internet === 'web' ? 'herramientas.docker.web' : 'herramientas.docker.offline') | translate }} · {{ s.license }}</span>
+        </div>
+        <div class="svc-actions">
+          <button class="btn-primary" [disabled]="!o.engine.available || !!working()" (click)="confirming.set(s)">
+            {{ (working() === s.id ? 'herramientas.docker.installing' : 'herramientas.docker.install') | translate }}
+          </button>
+        </div>
+        @if (confirming()?.id === s.id) {
+          <div class="confirm-box">
+            <p>{{ 'herramientas.docker.installConfirm' | translate:{ name: s.name, size: s.sizeMB } }}</p>
+            <ul class="confirm-list">
+              <li>{{ (s.internet === 'web' ? 'herramientas.docker.webLong' : 'herramientas.docker.offlineLong') | translate }}</li>
+              @if (s.port) { <li>{{ 'herramientas.docker.portLong' | translate }}</li> }
+              <li>{{ 'herramientas.docker.license' | translate:{ license: s.license } }}</li>
+            </ul>
+            <div class="confirm-actions">
+              <button class="btn-primary" (click)="install(s)">{{ 'herramientas.docker.install' | translate }}</button>
+              <button class="btn-secondary" (click)="confirming.set(null)">{{ 'common.cancel' | translate }}</button>
+            </div>
+          </div>
+        }
+      </div>
+    }
+
+    <!-- Every container of HydraOps' -->
+    @if (containers().length) {
+      <div class="sec">
+        <h3>{{ 'herramientas.docker.containers' | translate }} <span class="count">{{ containers().length }}</span></h3>
+        <button class="btn-secondary" (click)="showContainers.set(!showContainers())">{{ (showContainers() ? 'herramientas.docker.hide' : 'herramientas.docker.show') | translate }}</button>
+      </div>
+      @if (showContainers()) {
+        <ul class="ctr-list">
+          @for (c of containers(); track c.name) {
+            <li><code>{{ c.name }}</code> · {{ 'herramientas.docker.role.' + (c.role || 'other') | translate }} · {{ c.status }}</li>
+          }
+        </ul>
+      }
+    }
+  } @else if (!error()) {
+    <p class="tool-hint">{{ 'herramientas.docker.loading' | translate }}</p>
+  }
+</div>

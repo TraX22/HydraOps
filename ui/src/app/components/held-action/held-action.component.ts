@@ -270,6 +270,33 @@ import { IconComponent } from '../icon/icon.component';
           }
           <p class="post-cost">{{ 'chat.held.addon.note' | translate }}</p>
         </div>
+      } @else if (serviceCall; as sc) {
+        <div class="post">
+          @if (servicePreview(); as p) {
+            @if (p.problem) {
+              <p class="post-warn">{{ 'chat.held.service.problem.' + p.problem | translate:{ id: sc.id, detail: p.detail ?? '' } }}</p>
+            } @else if (p.service; as m) {
+              <p class="post-act">{{ 'chat.held.service.new' | translate:{ name: m.name, version: m.version } }}</p>
+              <p class="post-extra">{{ m.description }}</p>
+              @if (sc.reason) { <p class="post-extra">{{ 'chat.held.service.reason' | translate:{ reason: sc.reason } }}</p> }
+              <div class="cal-row"><span class="cal-label">{{ 'chat.held.service.image' | translate }}</span><code class="browser-url">{{ m.image }}</code></div>
+              <div class="cal-row"><span class="cal-label">{{ 'chat.held.service.size' | translate }}</span><span>≈ {{ m.sizeMB }} MB · {{ 'chat.held.service.memory' | translate:{ mb: m.memoryMB } }}</span></div>
+              <div class="cal-row"><span class="cal-label">{{ 'chat.held.service.internet' | translate }}</span><span>{{ (m.internet === 'web' ? 'herramientas.docker.webLong' : 'herramientas.docker.offlineLong') | translate }}</span></div>
+              @if (m.port) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.service.port' | translate }}</span><span>{{ 'herramientas.docker.portLong' | translate }}</span></div> }
+              @if (m.volumes.length) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.service.data' | translate }}</span><span>{{ 'chat.held.service.volumes' | translate:{ names: m.volumes.join(', ') } }}</span></div> }
+              <div class="cal-row"><span class="cal-label">{{ 'chat.held.service.license' | translate }}</span><span>{{ m.license }} · <a [href]="m.source" target="_blank" rel="noopener noreferrer">{{ 'chat.held.service.source' | translate }}</a></span></div>
+              @if (p.already) { <p class="post-warn">{{ 'chat.held.service.installed' | translate:{ name: m.name } }}</p> }
+              @if (p.engine && !p.engine.available) { <p class="post-warn">{{ 'chat.held.service.noEngine' | translate:{ detail: p.engine.detail } }}</p> }
+            }
+          } @else if (serviceFailed()) {
+            <p class="post-warn">{{ 'chat.held.service.failed' | translate }}</p>
+          } @else if (action.status === 'pending') {
+            <p class="post-extra">{{ 'chat.held.service.loading' | translate }}</p>
+          } @else {
+            <p class="post-act">{{ 'chat.held.service.decided' | translate:{ id: sc.id } }}</p>
+          }
+          <p class="post-cost">{{ 'chat.held.service.note' | translate }}</p>
+        </div>
       } @else if (argLines.length) {
         <dl class="held-args">
           @for (a of argLines; track a.key) {
@@ -279,10 +306,10 @@ import { IconComponent } from '../icon/icon.component';
       }
       @if (action.status === 'pending') {
         <div class="held-actions">
-          <button class="held-approve" [disabled]="busy() || addonBlocked() || !!calendarProblem()" (click)="decide('approve')">
+          <button class="held-approve" [disabled]="busy() || addonBlocked() || serviceBlocked() || !!calendarProblem()" (click)="decide('approve')">
             <app-icon name="check" /> {{ 'chat.held.approve' | translate }}
           </button>
-          @if (!post && !gitPush && !projectRun && !projectServer && !addonCall && action.toolName !== 'x_dm' && action.toolName !== 'gmail_send' && gmailTidy?.action !== 'trash') {
+          @if (!post && !gitPush && !projectRun && !projectServer && !addonCall && !serviceCall && action.toolName !== 'x_dm' && action.toolName !== 'gmail_send' && gmailTidy?.action !== 'trash') {
             <button class="held-approve held-approve-task" [disabled]="busy() || !!calendarProblem()" (click)="decide('approveTask')" [title]="'chat.held.approveTaskHint' | translate">
               <app-icon name="check" /> {{ 'chat.held.approveTask' | translate }}
             </button>
@@ -409,12 +436,22 @@ export class HeldActionComponent implements OnInit {
   addonPreview = signal<HeldPreview | null>(null);
   addonFailed = signal(false);
 
+  /** For services_install: the recipe the call would install, as the catalog has it; null until it arrives. */
+  servicePreview = signal<HeldPreview | null>(null);
+  serviceFailed = signal(false);
+
   ngOnInit(): void {
     // What the call would touch is only worth reading while it can still be decided.
     if (this.calendar && this.calendar.verb !== 'add' && this.action.status === 'pending') {
       this.api.getHeldPreview(this.action.id).subscribe({
         next: p => { if (p.kind !== 'calendar') return; if (p.problem) this.calendarProblem.set(p.problem); else if (p.entry) this.calendarEntry.set(p.entry); },
         error: () => { /* the card still shows what the agent asked */ },
+      });
+    }
+    if (this.serviceCall && this.action.status === 'pending') {
+      this.api.getHeldPreview(this.action.id).subscribe({
+        next: p => { if (p.kind === 'service') this.servicePreview.set(p); else this.serviceFailed.set(true); },
+        error: () => this.serviceFailed.set(true),
       });
     }
     if (this.addonCall && this.action.status === 'pending') {
@@ -479,6 +516,17 @@ export class HeldActionComponent implements OnInit {
     return { name: typeof a['name'] === 'string' && a['name'].trim() ? a['name'].trim() : 'server', command, cwd: typeof a['cwd'] === 'string' ? a['cwd'] : '' };
   }
 
+  /** A services_install call: the catalog service an agent proposes, and why. */
+  get serviceCall(): { id: string; reason: string } | null {
+    if (this.action.toolName !== 'services_install') return null;
+    const a = (this.action.args ?? {}) as Record<string, unknown>;
+    return { id: typeof a['id'] === 'string' ? a['id'] : '?', reason: typeof a['reason'] === 'string' ? a['reason'] : '' };
+  }
+  /** Approving would install nothing: not in the catalog, already installed, or no engine. */
+  serviceBlocked(): boolean {
+    const p = this.servicePreview();
+    return !!this.serviceCall && !!p && (!!p.problem || !!p.already || (!!p.engine && !p.engine.available));
+  }
   /** A create_addon call: the add-on an agent proposes. The card shows it whole from the server's reading of it. */
   get addonCall(): { name: string; files: number } | null {
     if (this.action.toolName !== 'create_addon') return null;
