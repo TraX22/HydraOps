@@ -358,6 +358,15 @@ Las recetas del catálogo no tienen ningún campo para pedir más: ni un privile
 
 Los servicios vuelven a arrancar con Docker (después de reiniciar la computadora, una vez que Docker Desktop está andando), salvo que los hayas parado.
 
+## Búsqueda web: tu propio buscador
+
+`web_search` busca en DuckDuckGo, que no pide clave y rechaza búsquedas durante uno o dos minutos después de algunas decenas seguidas. Con un [SearXNG](https://docs.searxng.org/) propio ese límite desaparece: es un buscador que corre en tu computadora y consulta varios buscadores a la vez.
+
+- **Instalado por HydraOps**: cuando el catálogo tenga SearXNG, instalalo desde **Herramientas → Docker**. HydraOps toma su dirección solo, y `web_search` busca ahí desde la búsqueda siguiente. Si quitás el servicio, HydraOps olvida la dirección.
+- **Uno que ya tenés andando**: escribí su dirección en **Herramientas → Búsqueda web** (por ejemplo `http://127.0.0.1:8888`). Tiene que tener habilitado el formato JSON: `json` dentro de `search.formats` en su `settings.yml`. Una dirección escrita ahí se usa en lugar de la del servicio instalado.
+
+Cuando SearXNG no responde (está parado, o ninguno de sus buscadores contestó), la búsqueda va a DuckDuckGo y al agente se le avisa. La tarjeta muestra cuál está en uso. Para los agentes no cambia nada: la herramienta es el mismo `web_search`.
+
 ## Git: commits, ramas y envíos a GitHub
 
 Con las herramientas **git** un agente usa el Git instalado en tu equipo, dentro de las carpetas que elijas: ve qué cambió, hace commits, crea ramas y envía el trabajo a GitHub. Son aparte de las herramientas **github** (el lado de GitHub: issues, pull requests, leer archivos allí): un agente puede tener unas sin las otras. Dale las tres a un agente con una línea, `git`, en sus herramientas (**Agentes → Herramientas**).

@@ -358,6 +358,15 @@ The catalog's recipes have no field to ask for more: not a privilege, not a fold
 
 Services start again with Docker (after a restart of the computer, once Docker Desktop is up) unless you stopped them.
 
+## Web search: your own search engine
+
+`web_search` looks in DuckDuckGo, which needs no key and refuses searches for a minute or two after some dozens in a row. With a [SearXNG](https://docs.searxng.org/) of your own that limit is gone: it is a search engine that runs on your computer and asks several search engines at once.
+
+- **Installed by HydraOps**: when the catalog lists SearXNG, install it from **Tools → Docker**. HydraOps takes its address by itself, and `web_search` looks there from the next search on. Remove the service and HydraOps forgets the address.
+- **One you already run**: write its address in **Tools → Web search** (for example `http://127.0.0.1:8888`). It needs the JSON format switched on: `json` under `search.formats` in its `settings.yml`. An address written there is used instead of the installed service's.
+
+When SearXNG does not answer (it is stopped, or none of its engines replied), the search goes to DuckDuckGo instead and the agent is told so. The card shows which one is in use. Nothing changes for the agents: the tool is the same `web_search`.
+
 ## Git: commits, branches and pushes to GitHub
 
 With the **git** tools an agent uses the Git that is installed on your computer, inside the folders you choose: it sees what changed, commits, makes branches and sends the work to GitHub. They are apart from the **github** tools (GitHub's side: issues, pull requests, reading files there): an agent can have either without the other. Give an agent the three of them with one line, `git`, in its tools (**Agents → Tools**).
