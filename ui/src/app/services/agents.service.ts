@@ -31,6 +31,13 @@ export class AgentsService {
       });
   }
 
+  /** The user has this agent's chat on screen: its count and its green dot go now, not at the next poll. */
+  markSeen(agentId: string): void {
+    this.agents.update(list => list.some(a => a.id === agentId && (a.unreadCount || a.status === 'online'))
+      ? list.map(a => a.id === agentId ? { ...a, unreadCount: 0, status: a.status === 'online' ? 'idle' : a.status } : a)
+      : list);
+  }
+
   fetch(): void {
     this.loading.set(true);
     this.api.getAgents().subscribe({

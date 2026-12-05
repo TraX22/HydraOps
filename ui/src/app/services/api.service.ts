@@ -1206,7 +1206,11 @@ export class ApiService {
   }
 
   createTask(prompt: string, channel: string, opts?: { mode?: 'plan' }): Observable<Task> {
-    return this.http.post<Task>(`${this.base}/tasks`, { prompt, channel, ...(opts?.mode ? { mode: opts.mode } : {}) });
+    // In an agent's chat the answer starts unread: the chat marks it read once it is on
+    // screen, and until then the agent shows it in the list. 'main' and a project's chat
+    // have no agent whose chat would mark it read.
+    const startsUnread = channel !== 'main' && !channel.startsWith('project:');
+    return this.http.post<Task>(`${this.base}/tasks`, { prompt, channel, ...(startsUnread ? { isRead: false } : {}), ...(opts?.mode ? { mode: opts.mode } : {}) });
   }
 
   // ── /plan ──

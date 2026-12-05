@@ -64,7 +64,7 @@ import {
   syncOwnAddons, clearAddonCopies, type AddonReload,
 } from "@hydraops/addons";
 import { catalog as commandCatalog, dispatch as dispatchCommand, type CommandApi, type CommandContext } from "@hydraops/commands";
-import { callOutcomeForUser, createDb, events as eventsTable, outbox as outboxTable, tasks, agentConfigs, systemConfigs, cronJobs, workerStatus, toolUsage, purgeOldToolUsage, securityEvents, purgeOldSecurityEvents, pendingActions, expirePendingActions, createContinuationTask, searchAgentTasks, taskChainAutoApproved, HISTORY_DAYS, isHistoryLevel, calendarEntries, listCalendarEntries, zonedToUtc, advance as calendarAdvance, oneLine as calendarOneLine, isTainted as calendarIsTainted, localParts, isTimeZone, listTimeZones, systemTimeZone, isCalendarDate, isCalendarTime, isCalendarRepeat, isCalendarKind, CALENDAR_LIMITS, formatWhen, toDate, userLocale, loadProjects, saveProjects, findProject, projectChannel, projectIdOfChannel, MAX_PROJECTS, type ProjectRecord } from "@hydraops/db";
+import { callOutcomeForUser, createDb, events as eventsTable, outbox as outboxTable, tasks, agentConfigs, systemConfigs, cronJobs, workerStatus, toolUsage, purgeOldToolUsage, securityEvents, purgeOldSecurityEvents, pendingActions, expirePendingActions, createContinuationTask, searchAgentTasks, taskChainAutoApproved, HISTORY_DAYS, isHistoryLevel, calendarEntries, listCalendarEntries, zonedToUtc, advance as calendarAdvance, oneLine as calendarOneLine, isTainted as calendarIsTainted, localParts, isTimeZone, listTimeZones, systemTimeZone, isCalendarDate, isCalendarTime, isCalendarRepeat, isCalendarKind, CALENDAR_LIMITS, formatWhen, toDate, userLocale, loadProjects, saveProjects, findProject, projectChannel, projectIdOfChannel, answerStartsUnread, MAX_PROJECTS, type ProjectRecord } from "@hydraops/db";
 import { buildEnvelope } from "@hydraops/events";
 import { eq, and, gte, lt, asc, desc, like, inArray, isNull, count, sql } from "drizzle-orm";
 import os from "node:os";
@@ -850,6 +850,11 @@ api.get("/agents", async (req, res) => {
     // Pre-fetch all DB data once for efficiency
     const configs = await (db as any).select().from(agentConfigs);
     const HEARTBEAT_TIMEOUT_MS = 45_000; // 45s — si no hay heartbeat reciente, está offline
+    // Answers the user has not seen yet, per agent: the number on each agent in the list.
+    const unreadRows = await (db as any).select({ agentId: tasks.assignedAgent, n: count() }).from(tasks)
+      .where(and(eq(tasks.status, "completed"), eq(tasks.isRead, false)))
+      .groupBy(tasks.assignedAgent);
+    const unreadByAgent = new Map<string, number>(unreadRows.filter((r: any) => r.agentId).map((r: any) => [String(r.agentId), Number(r.n) || 0]));
 
     const agentPromises = dirs
       .filter((d) => d.isDirectory())
@@ -912,6 +917,7 @@ api.get("/agents", async (req, res) => {
           avatarUrl: hasAvatar ? `/avatars/${id}/${avatarFileName}?v=${Date.now()}` : null,
           role: "HydraOps Agent",
           status,
+          unreadCount: unreadByAgent.get(id) ?? 0,
           gradient: "linear-gradient(135deg, #1e5cbf, #3b82f6)",
           tags: ["managed"],
           llmModel: currentModel 
@@ -2478,8 +2484,9 @@ api.post("/tasks", async (req, res) => {
     if (!prompt) return res.status(400).json({ error: "prompt is required" });
     const channel = String(req.body?.channel ?? "main");
     if (projectIdOfChannel(channel) && !(await findProject(db, projectIdOfChannel(channel)))) return res.status(404).json({ error: "project_not_found" });
-    // Default read (the user's own message typed in the UI); external transports
-    // (e.g. the Telegram bot) pass isRead:false so the agent shows unread activity.
+    // Default read. The UI passes isRead:false for a message typed in an agent's chat, and
+    // marks the answer read once that chat is on screen; external transports (e.g. the
+    // Telegram bot) pass it too. Either way the agent shows unread activity until then.
     const isRead = req.body?.isRead !== false;
     // Set by delegate_task when the delegating task had read outside content. It can
     // only make the new task stricter, so it is accepted from any caller; shape-checked.
@@ -7718,7 +7725,7 @@ api.post("/plans/:id/approve", plansLimiter, async (req, res) => {
     const executionTaskId = await insertTask({
       prompt: executionPrompt(found.plan, edited),
       channel: found.row.channel,
-      isRead: true,
+      isRead: !answerStartsUnread(found.row.channel),
       planOf: found.row.id,
     });
     const plan: Plan = { ...found.plan, status: "approved", executionTaskId, decidedAt: new Date().toISOString(), ...(edited ? { approvedText: edited } : {}) };
@@ -7754,7 +7761,7 @@ api.post("/plans/:id/revise", plansLimiter, async (req, res) => {
     const notes = String(req.body?.text ?? "").trim().slice(0, 20_000);
     if (!notes) return res.status(400).json({ error: "text_required" });
     const seed: Plan = { version: found.plan.version + 1, status: "pending", goal: "", steps: [], questions: [], request: found.plan.request, parentTaskId: found.row.id };
-    const taskId = await insertTask({ prompt: notes, channel: found.row.channel, isRead: true, mode: "plan", plan: seed });
+    const taskId = await insertTask({ prompt: notes, channel: found.row.channel, isRead: !answerStartsUnread(found.row.channel), mode: "plan", plan: seed });
     await savePlan(found.row.id, { ...found.plan, status: "superseded", decidedAt: new Date().toISOString() });
     res.status(201).json({ taskId, version: seed.version });
   } catch (err: any) {
