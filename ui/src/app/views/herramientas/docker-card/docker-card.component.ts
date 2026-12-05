@@ -92,6 +92,11 @@ export class DockerCardComponent implements OnInit {
   }
 
   /** Who installed it, for its row: the user, or the agent whose proposal the user approved. */
+  /** Docker's state in the user's language; a state not listed is shown as Docker names it. */
+  stateLabel(state: string): string {
+    return ['running', 'exited', 'created', 'restarting', 'paused'].includes(state) ? this.translate.instant(`herramientas.docker.state.${state}`) : state;
+  }
+
   installedBy(s: InstalledService): string {
     return s.by.startsWith('agent:') ? this.translate.instant('herramientas.docker.byAgent', { agent: s.by.slice(6) }) : this.translate.instant('herramientas.docker.byUser');
   }

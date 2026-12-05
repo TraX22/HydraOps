@@ -959,6 +959,7 @@
   },
   "herramientas": {
     "docker": {
+      "state": {"running": "running", "exited": "stopped", "created": "created", "restarting": "restarting", "paused": "paused"},
       "description": "Services HydraOps runs for you in containers",
       "not_installed": "Not installed",
       "not_running": "Not running",

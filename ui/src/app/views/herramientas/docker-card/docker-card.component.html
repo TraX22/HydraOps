@@ -31,7 +31,7 @@
       <div class="svc-row">
         <div class="svc-main">
           <span class="svc-name">{{ s.name }}</span>
-          <span class="svc-state" [class.running]="s.state === 'running'">{{ s.state }}</span>
+          <span class="svc-state" [class.running]="s.state === 'running'">{{ stateLabel(s.state) }}</span>
           @if (s.url) { <code class="svc-url">{{ s.url }}</code> }
           <span class="svc-meta">{{ s.version }} · {{ (s.internet === 'web' ? 'herramientas.docker.web' : 'herramientas.docker.offline') | translate }} · {{ installedBy(s) }}</span>
         </div>
