@@ -31,6 +31,14 @@ export const PROJECTS_KEY = "projects";
 export const PROJECT_CHANNEL_PREFIX = "project:";
 export const MAX_PROJECTS = 40;
 
+/**
+ * Whether an answer in this channel starts unread. Only an agent's own chat marks its
+ * answers read when the user opens it, so only there can an answer wait as unread: 'main'
+ * has no single agent and a project's chat is not an agent's.
+ */
+export const answerStartsUnread = (channel: unknown): boolean =>
+  typeof channel === "string" && channel !== "" && channel !== "main" && !channel.startsWith(PROJECT_CHANNEL_PREFIX);
+
 export const projectChannel = (id: string) => `${PROJECT_CHANNEL_PREFIX}${id}`;
 /** The project a chat channel belongs to, or null for any other channel. */
 export function projectIdOfChannel(channel: unknown): string | null {

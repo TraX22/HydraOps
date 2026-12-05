@@ -24,7 +24,7 @@
             }
             <span class="agent-status-dot" [style.background]="statusColor(agent.status)"></span>
           </div>
-          @if (agent.unreadCount) { <span class="mini-badge">{{ agent.unreadCount }}</span> }
+          @if (agent.unreadCount) { <span class="mini-badge" [title]="'agents.unread' | translate:{ count: agent.unreadCount }">{{ agent.unreadCount > 99 ? '99+' : agent.unreadCount }}</span> }
         </button>
       }
     </div>
@@ -59,7 +59,7 @@
             <span class="agent-role">{{ agent.workerType ?? 'coder' }}</span>
           </div>
           @if (agent.unreadCount) {
-            <span class="agent-badge">{{ agent.unreadCount }}</span>
+            <span class="agent-badge" [title]="'agents.unread' | translate:{ count: agent.unreadCount }">{{ agent.unreadCount > 99 ? '99+' : agent.unreadCount }}</span>
           }
         </div>
       }

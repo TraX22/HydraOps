@@ -644,6 +644,7 @@
     }
   },
   "agents": {
+    "unread": "{{count}} unread",
     "title": "Agents",
     "status": "Status",
     "selectAgent": "Select an agent to view details",

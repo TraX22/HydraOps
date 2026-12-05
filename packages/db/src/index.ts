@@ -22,6 +22,7 @@ export const pendingActions = schema.pendingActions as any;
 export const calendarEntries = schema.calendarEntries as any;
 export * from "./calendar.js";
 export * from "./projects.js";
+import { answerStartsUnread } from "./projects.js";
 
 export * from "./client.js";
 export * from "./recall.js";
@@ -60,6 +61,10 @@ export async function lastTaskToolNames(db: any, channel: string): Promise<strin
  * completed task (no worker, no model) tells the chat what happened and how to go on; the
  * UI renders it through llm.errors.continuation_limit with the outcomes as the reason.
  */
+// What comes after a decision is new to the user, even when they had read the task that
+// asked for it: in an agent's chat it starts unread, and the chat marks it read when seen.
+const continuationIsRead = (original: any): boolean => answerStartsUnread(original.channel) ? false : (original.isRead ?? true);
+
 async function continuationLimitNotice(db: any, original: any, actions: any[], producer: string): Promise<string | null> {
   const decided = actions.filter((a: any) => a.status === "executed" || a.status === "failed");
   const outcomes = decided.map((a: any) => {
@@ -72,7 +77,7 @@ async function continuationLimitNotice(db: any, original: any, actions: any[], p
   await db.insert(schema.tasks).values({
     id: taskId,
     prompt: `Decision outcome: ${decided.map((a: any) => `${a.toolName} ${a.status === "executed" ? "✓" : "✗"}`).join(", ")}`,
-    channel: original.channel, status: "completed", isRead: original.isRead ?? true,
+    channel: original.channel, status: "completed", isRead: continuationIsRead(original),
     continuationOf: original.id, createdAt: now, updatedAt: now,
     resultMeta: { text, success: true, errorCode: CONTINUATION_LIMIT, error: outcomes || "none", modelUsed: "", completedAt: now.toISOString(), producer },
   }).run();
@@ -500,7 +505,7 @@ async function createContinuationOnce(db: any, opts: { taskId: string; producer:
     const dup = tx.select({ id: schema.tasks.id }).from(schema.tasks).where(eq(schema.tasks.continuationOf, opts.taskId)).limit(1).all();
     if (dup.length) return;
     tx.insert(schema.tasks).values({
-      id: taskId, prompt, channel: original.channel, status: "pending", isRead: original.isRead ?? true,
+      id: taskId, prompt, channel: original.channel, status: "pending", isRead: continuationIsRead(original),
       ...(origins.length ? { inheritedTaint: origins } : {}),
       continuationOf: opts.taskId, createdAt: occurredAt, updatedAt: occurredAt,
     }).run();

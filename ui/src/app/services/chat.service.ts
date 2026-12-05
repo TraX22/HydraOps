@@ -1,6 +1,7 @@
 import { Injectable, signal, inject } from '@angular/core';
 import { ApiService, ChatAttachment, ChatMessage, Task, PowerCard } from './api.service';
 import { Subscription, interval, switchMap, catchError, EMPTY } from 'rxjs';
+import { AgentsService } from './agents.service';
 
 // The "What's new" tab is not a chat: no history, no polling, no agent. It lives
 // outside `tabs` (which is persisted) and is driven by WhatsNewService.
@@ -15,6 +16,7 @@ export interface ChatTab {
 @Injectable({ providedIn: 'root' })
 export class ChatService {
   private api = inject(ApiService);
+  private agents = inject(AgentsService);
 
   readonly messagesByChannel = signal<Record<string, ChatMessage[]>>({ main: [] });
   // Command echoes and results, per chat. Local only: not stored, not sent to
@@ -28,6 +30,10 @@ export class ChatService {
   onWhatsNewClosed: (() => void) | null = null;
 
   private pollSub?: Subscription;
+  /** The chat on screen (the one being polled), or null when the chat view is not shown. */
+  private shownChannel: string | null = null;
+  /** Finished answers in the chat on screen when it was last marked read; null = not yet since it opened. */
+  private readAnswers: number | null = null;
   private taskPollSubs = new Map<string, Subscription>();
 
   // Unsent text and attachments, per chat. The chat view is destroyed when
@@ -100,18 +106,34 @@ export class ChatService {
     }
     this.activeTab.set(tabId);
     this.fetchHistory(tabId);
-    this.startPolling(tabId);
-    this.markRead(tabId);
+    this.startPolling(tabId); // also marks what this agent answered as read
   }
 
-  // Viewing an agent's chat marks ALL its completed tasks as read (cron and
-  // Telegram results included — they're born unread and are what keeps the
-  // agent's dot green). The endpoint clears by agent, beyond the 24h window
-  // the chat displays. 'main' has no single owning agent, so it's skipped.
+  // Viewing an agent's chat marks ALL its completed tasks as read (answers to the user's
+  // own messages, and cron, Telegram, mail and X results: they are all born unread and
+  // are what keeps the agent's dot green and its count up). The endpoint clears by agent,
+  // beyond the window the chat displays. 'main' has no single owning agent, so it's skipped.
   private markRead(channel: string): void {
     // 'main' has no single owning agent, and a project's chat is not an agent's.
     if (channel === 'main' || channel.startsWith('project:')) return;
-    this.api.markAgentRead(channel).subscribe({ error: () => { /* best-effort */ } });
+    this.api.markAgentRead(channel).subscribe({
+      next: () => this.agents.markSeen(channel),
+      error: () => { /* best-effort */ },
+    });
+  }
+
+  /** The window is in front of the user: hidden in the tray or behind another tab, nothing is read. */
+  private windowVisible(): boolean {
+    return typeof document === 'undefined' || document.visibilityState !== 'hidden';
+  }
+
+  constructor() {
+    // Back to the window with a chat on screen: what arrived meanwhile is read now.
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (this.shownChannel && this.windowVisible()) this.markRead(this.shownChannel);
+      });
+    }
   }
 
   /**
@@ -237,6 +259,11 @@ export class ChatService {
 
   startPolling(channel: string): void {
     this.pollSub?.unsubscribe();
+    // The chat view is on screen with this chat (it starts the polling when it opens, and
+    // on coming back from another view): what its agent answered meanwhile is read now.
+    this.shownChannel = channel;
+    this.readAnswers = null;
+    if (this.windowVisible()) this.markRead(channel);
     this.pollSub = interval(4000)
       .pipe(
         // A failed poll (API restarting, network blip) must not blank the
@@ -244,14 +271,22 @@ export class ChatService {
         switchMap(() => this.api.getTasks(channel).pipe(catchError(() => EMPTY))),
       )
       .subscribe(messages => {
-        // A new reply arrived while the user is looking at this chat → it's read.
-        const prev = this.messagesByChannel()[channel]?.length ?? 0;
         this.messagesByChannel.update(m => ({ ...m, [channel]: messages }));
-        if (messages.length > prev) this.markRead(channel);
+        // A new reply arrived while the user is looking at this chat → it's read. Finished
+        // answers are counted, not messages: the "typing" bubble already holds the place of
+        // an answer on its way. The first poll after opening marks too, for an answer that
+        // landed just after the chat opened. With the window hidden nothing is read until
+        // the user is back (see the constructor).
+        const answered = messages.filter(m => m.role === 'assistant' && !m.isTyping).length;
+        if (this.windowVisible() && (this.readAnswers === null || answered > this.readAnswers)) {
+          this.readAnswers = answered;
+          this.markRead(channel);
+        }
       });
   }
 
   stopPolling(): void {
+    this.shownChannel = null;
     this.pollSub?.unsubscribe();
     this.taskPollSubs.forEach(s => s.unsubscribe());
     this.taskPollSubs.clear();
