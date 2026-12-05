@@ -2902,7 +2902,7 @@ function calendarCallFields(raw: any): { toolName: string; args: Record<string, 
     if (!text.trim() || text.length > 25_000) return `part ${i + 1} has no text, or too much`;
     // A file name of the uploads folder, as the chat shows it (with or without its
     // storage/uploads/ prefix); nothing path-like.
-    const media = Array.isArray(p?.media) ? p.media.map((m: unknown) => String(m ?? "").replace(/\\/g, "/").trim().replace(/^storage\/uploads\//, "")) : [];
+    const media = Array.isArray(p?.media) ? p.media.map(xMediaName) : [];
     if (media.length > 4 || media.some((m: string) => !X_MEDIA_NAME_RE.test(m) || m.includes("..") || !xMediaKind(m))) return `part ${i + 1}: up to 4 attachments, each a png, jpg, gif, webp or mp4 of the chat, by file name`;
     parts.push(media.length ? { text, media } : { text });
   }
@@ -5210,12 +5210,19 @@ function xPostExtras(a: any): XPostExtras | string {
   }
   return out;
 }
+/** An attachment of a post by its file name in the uploads folder, with or without the storage/uploads/ prefix the chat shows. */
+function xMediaName(m: unknown): string {
+  return String(m ?? "").replace(/\\/g, "/").trim().replace(/^storage\/uploads\//, "");
+}
+
 function xPostShape(account: unknown, parts: unknown, extras?: XPostExtras | string): string {
   const list = Array.isArray(parts) ? parts : [];
   const x = typeof extras === "object" && extras ? extras : {};
   return JSON.stringify({
     account: String(account ?? "").trim().replace(/^@/, "").toLowerCase(),
-    parts: list.map((p: any) => ({ text: String(p?.text ?? ""), media: Array.isArray(p?.media) ? p.media.map(String) : [] })),
+    // A medium by its file name, as calendarCallFields stores it: the card may show it with
+    // its storage/uploads/ prefix and the scheduled call without, and both are the same file.
+    parts: list.map((p: any) => ({ text: String(p?.text ?? ""), media: Array.isArray(p?.media) ? p.media.map(xMediaName) : [] })),
     reply_to: x.reply_to ?? "", quote: x.quote ?? "", poll: x.poll ?? null, reply_settings: x.reply_settings ?? "",
   });
 }
