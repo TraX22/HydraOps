@@ -150,6 +150,7 @@ async function searchWeb(query: string) {
   const base = await searxngUrl();
   if (base) {
     const answer = await searchSearxng(base, query);
+    if (answer.kind !== "failed") console.log(`[Tool: WebSearch] SearXNG answered (${answer.kind === "results" ? answer.results.length : 0} results)`);
     if (answer.kind === "results") return JSON.stringify(answer.results, null, 2);
     if (answer.kind === "none") return `No results found for "${query}". Try other words.`;
     console.warn(`[Tool: WebSearch] SearXNG at ${base} failed (${answer.why}); using ${ENGINE}`);
