@@ -4601,7 +4601,7 @@ function serviceErrorStatus(e: any): number {
   return ({ no_engine: 503, installed: 409, name_taken: 409, network_taken: 409, not_installed: 404, not_found: 404 } as Record<string, number>)[e.code] ?? 500;
 }
 const sendServiceError = (res: any, e: any, what: string) => {
-  if (!(e instanceof ServiceError)) console.error(`[api] ${what} failed:`, e?.message ?? e);
+  if (!(e instanceof ServiceError)) console.error("[api] %s failed:", what, e?.message ?? e);
   res.status(serviceErrorStatus(e)).json({ error: e instanceof ServiceError ? e.code : "failed", detail: String(e?.message ?? e).slice(0, 500) });
 };
 

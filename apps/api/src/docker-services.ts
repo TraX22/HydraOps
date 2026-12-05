@@ -136,9 +136,8 @@ const s=http.createServer(async(req,res)=>{try{const u=new URL(req.url);const ip
 s.on('connect',async(req,sock)=>{sock.on('error',()=>{});try{const i=req.url.lastIndexOf(':');const ip=await pick(req.url.slice(0,i),req.url.slice(i+1));const up=net.connect(Number(req.url.slice(i+1)),ip,()=>{sock.write('HTTP/1.1 200 OK\\r\\n\\r\\n');up.pipe(sock);sock.pipe(up);});up.on('error',()=>sock.destroy());sock.on('error',()=>up.destroy());}catch(e){sock.end('HTTP/1.1 403 Forbidden\\r\\n\\r\\nblocked by HydraOps: '+e.message);}});
 s.listen(${PROXY_PORT},'0.0.0.0');`;
 
-/** A relay: TCP from its own port to the service's, by the service's name on the internal network. */
-const relaySrc = (target: string, port: number) =>
-  `const net=require('net');process.on('uncaughtException',()=>{});net.createServer(c=>{const u=net.connect(${port},${JSON.stringify(target)});c.pipe(u);u.pipe(c);u.on('error',()=>c.destroy());c.on('error',()=>u.destroy());}).listen(${RELAY_PORT},'0.0.0.0');`;
+/** A relay: TCP from its own port to the service's. The target comes in its environment, so the code is fixed. */
+const RELAY_SRC = `const net=require('net');process.on('uncaughtException',()=>{});const h=process.env.RELAY_TARGET,p=Number(process.env.RELAY_TARGET_PORT);net.createServer(c=>{const u=net.connect(p,h);c.pipe(u);u.pipe(c);u.on('error',()=>c.destroy());c.on('error',()=>u.destroy());}).listen(${RELAY_PORT},'0.0.0.0');`;
 
 async function inspect(name: string, kind: "container" | "network" | "volume" | "image"): Promise<any | null> {
   const r = await engine([kind, "inspect", name], { timeoutMs: 20_000 });
@@ -179,7 +178,8 @@ async function ensureEgress(): Promise<void> {
 export const SERVICE_ID_RE = /^[a-z0-9][a-z0-9-]{1,39}$/;
 const IMAGE_RE = /^[a-z0-9][a-z0-9._\/-]{0,200}(:[\w.-]{1,128})?@sha256:[0-9a-f]{64}$/;
 const ENV_NAME_RE = /^[A-Z_][A-Z0-9_]{0,63}$/;
-const ABS_PATH_RE = /^\/(?:[\w.-]+\/?)*$/;
+/** An absolute path inside the container: "/", then names of letters, digits, "_", "." and "-", none of them "." or "..". */
+const isAbsPath = (p: string) => p.length <= 200 && p.startsWith("/") && p.slice(1).replace(/\/$/, "").split("/").every((x) => /^[\w.-]+$/.test(x) && x !== "." && x !== "..");
 // Capabilities a service may ask back, after every one is dropped: the ones images commonly
 // need to step down to their own user. None of them reaches past the container.
 const CAP_ALLOWED = new Set(["CHOWN", "SETUID", "SETGID", "DAC_OVERRIDE", "FOWNER", "NET_BIND_SERVICE", "KILL"]);
@@ -238,9 +238,9 @@ export function parseServiceManifest(raw: unknown, folder?: string): { manifest:
   if (Object.keys(env).some((k) => /^(HTTPS?_PROXY|NO_PROXY)$/i.test(k))) return { error: "env cannot set the proxy: HydraOps sets it" };
   const volumes = m.volumes ?? {};
   if (typeof volumes !== "object" || Array.isArray(volumes) || Object.keys(volumes).length > 8) return { error: "volumes must map names to paths" };
-  for (const [k, v] of Object.entries(volumes)) if (!/^[a-z0-9][a-z0-9-]{0,30}$/.test(k) || typeof v !== "string" || !ABS_PATH_RE.test(v) || v === "/" || v.includes("..")) return { error: `volume ${k}: a name, and an absolute path inside the container` };
+  for (const [k, v] of Object.entries(volumes)) if (!/^[a-z0-9][a-z0-9-]{0,30}$/.test(k) || typeof v !== "string" || !isAbsPath(v) || v === "/" || v.includes("..")) return { error: `volume ${k}: a name, and an absolute path inside the container` };
   const tmpfs = m.tmpfs ?? [];
-  if (!Array.isArray(tmpfs) || tmpfs.length > 8 || tmpfs.some((p: unknown) => typeof p !== "string" || !ABS_PATH_RE.test(p) || p === "/" || p.includes(".."))) return { error: "tmpfs must be absolute paths" };
+  if (!Array.isArray(tmpfs) || tmpfs.length > 8 || tmpfs.some((p: unknown) => typeof p !== "string" || !isAbsPath(p) || p === "/" || p.includes(".."))) return { error: "tmpfs must be absolute paths" };
   if (m.writableRoot !== undefined && typeof m.writableRoot !== "boolean") return { error: "writableRoot must be true or false" };
   const capAdd = m.capAdd ?? [];
   if (!Array.isArray(capAdd) || capAdd.some((c: unknown) => typeof c !== "string" || !CAP_ALLOWED.has(c))) return { error: `capAdd may only name ${[...CAP_ALLOWED].join(", ")}` };
@@ -413,7 +413,8 @@ export function installService(m: ServiceManifest, contents: Map<string, Buffer>
       if (hostPort !== undefined) {
         await must(["create", "--name", relayOf(m.id), "--restart", "unless-stopped", ...HARDENED, "--label", "org.hydraops.role=relay", "--label", `org.hydraops.service=${m.id}`,
           "--read-only", "--user", "1000:1000", "--memory", "64m", "--pids-limit", "64", "-p", `127.0.0.1:${hostPort}:${RELAY_PORT}`,
-          HELPER_IMAGE, "node", "-e", relaySrc(containerOf(m.id), m.port!)], { timeoutMs: 60_000 });
+          "-e", `RELAY_TARGET=${containerOf(m.id)}`, "-e", `RELAY_TARGET_PORT=${m.port}`,
+          HELPER_IMAGE, "node", "-e", RELAY_SRC], { timeoutMs: 60_000 });
         await must(["network", "connect", NETWORK, relayOf(m.id)]);
       }
       await startContainers({ id: m.id, internet: m.internet, hostPort });
