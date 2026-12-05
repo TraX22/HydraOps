@@ -541,6 +541,9 @@ export interface GitPushPreview {
   commits: { hash: string; subject: string; author: string; date: string }[];
 }
 /** What a held call would touch, as the server read it from the stored call: the messages (or threads) of a gmail_tidy, the commits of a push. */
+/** Where web_search looks: the SearXNG in use (typed by the user, or given by an installed service), or none. */
+export interface WebSearchSettings { searxngUrl: string | null; source: 'manual' | 'service' | null; manualUrl: string; serviceUrl: string | null }
+
 export interface DockerEngine { available: boolean; engine?: string; version?: string; desktop?: boolean; reason?: 'not_installed' | 'not_running'; detail: string }
 export interface ServiceCatalogEntry { id: string; name: string; description: string; version: string; license: string; sizeMB: number; internet: 'web' | 'none'; port?: number }
 export interface InstalledService { id: string; name: string; version: string; image: string; hostPort?: number; internet: 'web' | 'none'; installedAt: string; by: string; state: string; relayState?: string; url?: string }
@@ -1242,6 +1245,8 @@ export class ApiService {
   }
 
   /** What a held call would touch, for the calls whose arguments are ids (the messages of a gmail_tidy). */
+  getWebSearch(): Observable<WebSearchSettings> { return this.http.get<WebSearchSettings>(`${this.base}/system/web-search`); }
+  saveWebSearch(searxngUrl: string): Observable<WebSearchSettings> { return this.http.post<WebSearchSettings>(`${this.base}/system/web-search`, { searxngUrl }); }
   getDocker(): Observable<{ engine: DockerEngine; containers: DockerContainer[] }> {
     return this.http.get<{ engine: DockerEngine; containers: DockerContainer[] }>(`${this.base}/docker`);
   }

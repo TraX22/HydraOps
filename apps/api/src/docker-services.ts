@@ -183,8 +183,11 @@ const isAbsPath = (p: string) => p.length <= 200 && p.startsWith("/") && p.slice
 // Capabilities a service may ask back, after every one is dropped: the ones images commonly
 // need to step down to their own user. None of them reaches past the container.
 const CAP_ALLOWED = new Set(["CHOWN", "SETUID", "SETGID", "DAC_OVERRIDE", "FOWNER", "NET_BIND_SERVICE", "KILL"]);
-/** What a service may set up in HydraOps when installed; each key names one setting. None yet. */
-export const PROVIDES_KEYS = new Set<string>();
+/**
+ * What a service may set up in HydraOps when installed; each key names one setting.
+ *  - web_search.searxng_url: the address of a SearXNG that web_search looks in.
+ */
+export const PROVIDES_KEYS = new Set<string>(["web_search.searxng_url"]);
 
 export interface ServiceManifest {
   id: string;
@@ -313,7 +316,10 @@ function freePort(): Promise<number> {
   });
 }
 
-const fill = (text: string, values: Record<string, string>) => text.replace(/\{\{(secret:[A-Z_][A-Z0-9_]*|port)\}\}/g, (all, k) => values[k] ?? all);
+// What a recipe's files, arguments, variables and `provides` may name: {{secret:NAME}} (generated
+// at install), {{port}} (the port on this computer) and {{proxy}} (the web filter's address, for a
+// program that takes its proxy from a settings file instead of the environment).
+const fill = (text: string, values: Record<string, string>) => text.replace(/\{\{(secret:[A-Z_][A-Z0-9_]*|port|proxy)\}\}/g, (all, k) => values[k] ?? all);
 
 /** Writes the recipe's files into their volumes, through a throwaway container with no network. */
 async function writeFiles(m: ServiceManifest, contents: Map<string, Buffer>, values: Record<string, string>): Promise<void> {
@@ -390,7 +396,7 @@ export function installService(m: ServiceManifest, contents: Map<string, Buffer>
     const secrets: Record<string, string> = {};
     for (const s of m.secrets) secrets[s] = randomBytes(32).toString("hex");
     const hostPort = m.port !== undefined ? await freePort() : undefined;
-    const values: Record<string, string> = { ...(hostPort !== undefined ? { port: String(hostPort) } : {}) };
+    const values: Record<string, string> = { ...(hostPort !== undefined ? { port: String(hostPort) } : {}), ...(m.internet === "web" ? { proxy: `http://${EGRESS}:${PROXY_PORT}` } : {}) };
     for (const [k, v] of Object.entries(secrets)) values[`secret:${k}`] = v;
     const volumes = Object.keys(m.volumes).map((v) => volumeOf(m.id, v));
     try {

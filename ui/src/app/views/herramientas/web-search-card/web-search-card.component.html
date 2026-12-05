@@ -1,0 +1,47 @@
+<div class="tool-card" appFoldCard="tool:web-search">
+  <div class="tool-head">
+    <div class="tool-title">
+      <app-icon name="globe" class="tool-icon" />
+      <div class="tool-title-text">
+        <span class="addon-name">{{ 'herramientas.webSearch.title' | translate }}</span>
+        <span class="addon-type">{{ 'herramientas.webSearch.description' | translate }}</span>
+      </div>
+    </div>
+    @if (settings(); as s) {
+      <span class="addon-badge" [class.key-ok]="!!s.searxngUrl">{{ s.searxngUrl ? 'SearXNG' : 'DuckDuckGo' }}</span>
+    }
+  </div>
+
+  @if (settings(); as s) {
+    <p class="tool-hint">{{ 'herramientas.webSearch.how' | translate }}</p>
+
+    @if (s.source === 'service') {
+      <p class="tool-hint in-use">{{ 'herramientas.webSearch.fromService' | translate:{ url: s.serviceUrl } }}</p>
+    } @else if (s.source === 'manual') {
+      <p class="tool-hint in-use">{{ 'herramientas.webSearch.fromManual' | translate:{ url: s.manualUrl } }}</p>
+    } @else {
+      <p class="tool-hint">{{ 'herramientas.webSearch.none' | translate }}</p>
+    }
+
+    <div class="tool-field">
+      <label class="tool-label" for="searxng-url">{{ 'herramientas.webSearch.address' | translate }}</label>
+      <div class="app-row">
+        <input
+          id="searxng-url"
+          class="key-input"
+          type="url"
+          placeholder="http://127.0.0.1:8888"
+          autocomplete="off"
+          spellcheck="false"
+          [value]="input()"
+          (input)="input.set($any($event.target).value)"
+          (keyup.enter)="save()"
+        />
+        <button class="btn-primary" [disabled]="input().trim() === s.manualUrl" (click)="save()">{{ 'common.save' | translate }}</button>
+        @if (saved()) { <span class="saved-msg">✓ {{ 'common.saved' | translate }}</span> }
+      </div>
+      <p class="tool-hint">{{ 'herramientas.webSearch.addressHint' | translate }}</p>
+      @if (error()) { <p class="tool-error">{{ error() }}</p> }
+    </div>
+  }
+</div>
