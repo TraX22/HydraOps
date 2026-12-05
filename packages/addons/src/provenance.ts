@@ -149,7 +149,8 @@ export interface TaskSecurityOptions {
   /** Tools held on a tainted task even in 'trusted' mode (only 'off' lets them through):
    *  the agent's permanent memory, where an injected rule would outlive the task. */
   alwaysHold?: string[];
-  /** Outside content this task started with: it was delegated by a task that had read some. */
+  /** Outside content this task started with: a new e-mail, a mention or message on X, a
+   *  calendar entry written from outside content, or a task delegated by one that had read some. */
   inherited?: TaintOrigin[];
   /** Persists a held call; returns its id (shown to the model) or null if it could not be stored. */
   onHold?: (req: HoldRequest) => Promise<string | null> | string | null;
@@ -262,12 +263,15 @@ export function createTaskSecurity(options: TaskSecurityOptions = {}): TaskSecur
 
   const record = (e: SecurityEvent) => { if (log.length < MAX_EVENTS) log.push(e); };
 
-  // Delegated by a task that had read outside content: the prompt this task got may
-  // carry that content's intent, so it starts tainted (not in 'off' mode).
+  // Started from outside content (a new e-mail, a mention, a task delegated by one that had
+  // read some): the prompt this task got may carry that content's intent, so it starts
+  // tainted (not in 'off' mode). The log names where the content came from, as it does for
+  // content read during the task: no tool was called here, least of all delegate_task.
   if (mode !== 'off' && options.inherited?.length) {
     tainted = true;
     for (const o of options.inherited.slice(0, MAX_ORIGINS)) origins.push({ tool: o.tool, ...(o.ref ? { ref: o.ref } : {}) });
-    record({ type: 'tainted', toolName: 'delegate_task', detail: 'inherited from the delegating task' });
+    const first = origins[0];
+    record({ type: 'tainted', toolName: first.tool, detail: first.ref ? `the task started from this: ${first.ref}` : 'the task started from outside content' });
   }
 
   return {
