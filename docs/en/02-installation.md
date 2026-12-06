@@ -8,7 +8,7 @@
 
 Your data goes to `%APPDATA%\HydraOps` and your API keys to `%APPDATA%\hydraops\keys.json`, outside the installation folder: updating the application never deletes anything of yours.
 
-The installed app checks for a new version on its own (at start and every six hours) and downloads it in the background: the sidebar shows the download under the version line and then offers **Restart and install**. Nothing is applied until you press it; if you simply close the application, the downloaded version is installed on the way out. Clicking the version line checks again right away.
+The installed app checks for a new version on its own (at start and every six hours) and downloads it in the background: the sidebar shows the download under the version line and then offers **Restart and install**. Nothing is applied until you press it: HydraOps then makes a copy of your installation (kept in **System → Backups**, marked *before update*) and restarts to install. Closing the application does not install the downloaded version; the button is still there the next time you open it. Clicking the version line checks again right away.
 
 ### The system tray and starting with Windows
 

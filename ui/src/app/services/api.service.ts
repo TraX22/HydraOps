@@ -1120,6 +1120,11 @@ export class ApiService {
     return this.http.post<{ started: boolean; tag: string }>(`${this.base}/self-update`, {});
   }
 
+  /** The copy of the installation the installed app makes before installing version `to`. */
+  backupBeforeUpdate(to: string): Observable<BackupEntry> {
+    return this.http.post<BackupEntry>(`${this.base}/backups/before-update`, { to });
+  }
+
   selfUpdateStatus(): Observable<SelfUpdateStatus> {
     return this.http.get<SelfUpdateStatus>(`${this.base}/self-update/status`);
   }

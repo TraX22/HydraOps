@@ -26,6 +26,8 @@ const { app, dialog } = require("electron");
 const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
 
 let autoUpdater = null;
+// Asked before installing: was a copy of the installation made for this update? (see main.js)
+let copyMadeFor = null;
 // Una comprobación lanzada desde el menú SÍ avisa del resultado ("ya estás al
 // día" / "no se pudo comprobar"); las de fondo y las de la UI son silenciosas:
 // la UI ya muestra el resultado en su bloque.
@@ -83,8 +85,9 @@ function notifyManual(box) {
   });
 }
 
-function initAutoUpdate(shellLog) {
+function initAutoUpdate(shellLog, opts = {}) {
   logFn = shellLog || logFn;
+  copyMadeFor = typeof opts.copyMadeFor === "function" ? opts.copyMadeFor : null;
 
   // En desarrollo no hay app-update.yml ni versión publicada: no aplica.
   if (!app.isPackaged) return;
@@ -101,7 +104,9 @@ function initAutoUpdate(shellLog) {
   // La descarga la disparamos nosotros al encontrar versión; el reinicio, el
   // usuario. Así nada ocurre a su espalda.
   autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
+  // A downloaded version waits for "Restart and install": closing the application does not
+  // install it, so no update is applied without the user asking and without a copy first.
+  autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.logger = {
     info: (m) => logFn(`updater: ${m}`),
     warn: (m) => logFn(`updater WARN: ${m}`),
@@ -191,8 +196,18 @@ function checkQuietly() {
 }
 
 /** The user pressed "Restart and install": only when a version is downloaded. */
-function restartToInstall() {
+async function restartToInstall() {
   if (!autoUpdater || state.status !== "downloaded") return false;
+  // The UI asks the API for a copy of the installation first (the API holds the database).
+  // Here it is checked, not trusted: without that copy the installer is not started.
+  if (copyMadeFor) {
+    let made = false;
+    try { made = await copyMadeFor(state.version); } catch (err) { logFn(`updater: could not look for the copy made before updating (${err?.message || err})`); }
+    if (!made) {
+      logFn(`updater: ${state.version} not installed: there is no copy of the installation made for this update`);
+      return false;
+    }
+  }
   logFn(`updater: reinicio pedido desde la UI para instalar ${state.version}`);
   // quitAndInstall cierra la ventana; el before-quit del main para la pila
   // de servicios limpiamente antes de que arranque el instalador.

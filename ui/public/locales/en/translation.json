@@ -1809,7 +1809,9 @@
     "checkedAgo": "Checked {{min}} min ago",
     "downloading": "Downloading {{version}}",
     "restartInstall": "Restart and install {{version}}",
-    "readyHint": "Downloaded. Your data and your keys are not touched.",
+    "readyHint": "Downloaded. A copy of your installation is made first; closing the app does not install it.",
+    "preparing": "Copying your installation before {{version}}",
+    "preparingHint": "The copy is kept in System → Backups. Then the app restarts.",
     "updating": "Updating to {{version}}",
     "step": "Step {{n}} of {{total}} · {{label}}",
     "steps": {

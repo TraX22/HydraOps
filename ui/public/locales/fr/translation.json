@@ -1809,7 +1809,9 @@
     "checkedAgo": "Vérifié il y a {{min}} min",
     "downloading": "Téléchargement de {{version}}",
     "restartInstall": "Redémarrer et installer {{version}}",
-    "readyHint": "Téléchargée. Vos données et vos clés ne sont pas touchées.",
+    "readyHint": "Téléchargée. Une copie de votre installation est faite d'abord ; fermer l'application ne l'installe pas.",
+    "preparing": "Copie de votre installation avant la {{version}}",
+    "preparingHint": "La copie reste dans Système → Sauvegardes. Ensuite l'application redémarre.",
     "updating": "Mise à jour vers {{version}}",
     "step": "Étape {{n}} sur {{total}} · {{label}}",
     "steps": {
