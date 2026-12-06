@@ -14,7 +14,12 @@
 import { readFileSync, statSync } from "node:fs";
 import { envFile } from "./paths.js";
 
-export const LOCAL_ENV_KEYS = new Set(["LOCAL_LLM_URL", "LOCAL_LLM_KEY", "LOCAL_LLM_MODEL"]);
+// LMSTUDIO_*: the same for LM Studio, a second local server with its own address. Its model
+// and whether that model sees images are written by the API when the user picks one.
+export const LOCAL_ENV_KEYS = new Set([
+  "LOCAL_LLM_URL", "LOCAL_LLM_KEY", "LOCAL_LLM_MODEL",
+  "LMSTUDIO_URL", "LMSTUDIO_KEY", "LMSTUDIO_MODEL", "LMSTUDIO_VISION",
+]);
 
 let cache: { mtimeMs: number; values: Record<string, string> } = { mtimeMs: -1, values: {} };
 

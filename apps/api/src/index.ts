@@ -30,6 +30,7 @@ import {
 import { createRequire } from "node:module";
 import { resolveLatestRelease, type LatestFailure } from "./latest-release.js";
 import { changedAppFiles, STATUS_ARGS } from "./update-check.js";
+import { LmStudioError, lmStudioBase, listLmStudioModels, switchLmStudioModel } from "./lmstudio.js";
 import { engineStatus, managedContainers, installedServices, providedSettings, installService, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus } from "./docker-services.js";
 // Copies of the installation and their restore requests: one module shared with both
 // supervisors (tools/serve.mjs and the desktop's main.js), plain CommonJS so the packaged
@@ -947,7 +948,17 @@ api.get("/agents", async (req, res) => {
       return agent;
     });
 
-    res.json(agentsWithDbConfig);
+    // The model that writes each agent's answers, as the workers choose it: on the graphic and
+    // video workers "Tipo" is the image or video engine; on the others it replaces the agent's model.
+    const defaultRows = await (db as any).select().from(systemConfigs).where(eq(systemConfigs.key, "DEFAULT_MODEL")).limit(1);
+    const defaultModel = defaultRows[0]?.value || process.env.DEFAULT_MODEL || "";
+    const withTextModel = agentsWithDbConfig.map((agent: any) => {
+      const tipo = agent.graphicEngine && agent.graphicEngine !== "auto" ? agent.graphicEngine : "";
+      const tipoIsEngine = agent.workerType === "graphic" || agent.workerType === "video";
+      return { ...agent, textModel: (tipoIsEngine ? "" : tipo) || agent.llmModel || defaultModel };
+    });
+
+    res.json(withTextModel);
   } catch (err) {
     console.error("[api] GET /agents failed", err);
     res.status(500).json({ error: "Failed to list agents" });
@@ -1383,6 +1394,9 @@ const envMapping: Record<string, string> = {
   localLlmUrl: "LOCAL_LLM_URL",
   localLlmKey: "LOCAL_LLM_KEY",
   localLlmModel: "LOCAL_LLM_MODEL",
+  // LM Studio, a local server of its own: its model is picked from its list (POST /lmstudio/model), not typed.
+  lmstudioUrl: "LMSTUDIO_URL",
+  lmstudioKey: "LMSTUDIO_KEY",
   defaultModel: "DEFAULT_MODEL",
   // The model that hands out the main chat's messages (see apps/orchestrator router.ts); empty = the default model.
   routerModel: "ROUTER_MODEL",
@@ -1396,7 +1410,10 @@ const envMapping: Record<string, string> = {
 // The local LLM config lives ONLY in .env (single source of truth, one model at
 // a time). It is never mirrored to system_configs — a DB copy would shadow the
 // file and leave stale model names around when the user swaps local LLMs.
-const LOCAL_ENV_KEYS = new Set(["LOCAL_LLM_URL", "LOCAL_LLM_KEY", "LOCAL_LLM_MODEL"]);
+const LOCAL_ENV_KEYS = new Set([
+  "LOCAL_LLM_URL", "LOCAL_LLM_KEY", "LOCAL_LLM_MODEL",
+  "LMSTUDIO_URL", "LMSTUDIO_KEY", "LMSTUDIO_MODEL", "LMSTUDIO_VISION",
+]);
 
 // --- Key store (credential firewall) ---
 // Real provider API keys live ONLY in the key store (see keyStoreFile in
@@ -1515,6 +1532,7 @@ async function readLocalLlmFromEnvFile(): Promise<Record<string, string>> {
 }
 
 import {
+  LMSTUDIO_MODEL_ID,
   listAvailableGeminiModels,
   listAvailableGroqModels,
   listAvailableOpenAIModels,
@@ -1735,11 +1753,16 @@ api.get("/config/models", async (req, res) => {
     if (localLlmUrl) {
       allModels.push({
         id: 'local-model',
-        name: `Local: ${localLlmModel || 'LM Studio'}`,
+        name: `Local: ${localLlmModel || 'local-model'}`,
         provider: 'local',
         type: 'chat',
         emoji: '🧠'
       });
+    }
+    // LM Studio when it has an address: also a stable id, for the model picked from its list.
+    if (lmStudioBase(localEnv.LMSTUDIO_URL || "")) {
+      const picked = (localEnv.LMSTUDIO_MODEL || "").trim();
+      allModels.push({ id: LMSTUDIO_MODEL_ID, name: picked ? `LM Studio: ${picked}` : 'LM Studio', provider: 'lmstudio', type: 'chat', emoji: '🧠' });
     }
 
     res.json(allModels);
@@ -2181,6 +2204,8 @@ api.get("/config", async (req, res) => {
       localLlmUrl: "",
       localLlmKey: "",
       localLlmModel: "",
+      lmstudioUrl: "",
+      lmstudioKey: "",
       defaultModel: "",
       routerModel: "",
       logLevel: "info"
@@ -2431,6 +2456,67 @@ api.post("/config", (req, res) => oneConfigChangeAtATime(async () => {
     res.status(500).json({ error: "Failed to write config" });
   }
 }));
+
+// --- LM Studio: the models it has, and which one is in use ---
+
+/** LM Studio's address and token as they are in the .env now. */
+function lmStudioSettings() {
+  const env = readLocalLlmEnv();
+  return { base: lmStudioBase(env.LMSTUDIO_URL || ""), token: (env.LMSTUDIO_KEY || "").trim(), active: (env.LMSTUDIO_MODEL || "").trim() };
+}
+
+/** Sets values in the .env file: a key already there keeps its place, a new one goes at the end. */
+async function writeEnvValues(values: Record<string, string>): Promise<void> {
+  let content = "";
+  try { content = await readFile(envFile, "utf-8"); } catch { /* no file yet */ }
+  const seen = new Set<string>();
+  const lines = content.split(/\r?\n/).map((line) => {
+    if (!line.trim() || line.startsWith("#")) return line;
+    const key = line.split("=")[0].trim();
+    seen.add(key);
+    return Object.hasOwn(values, key) ? `${key}=${values[key]}` : line;
+  });
+  for (const [key, value] of Object.entries(values)) if (!seen.has(key)) lines.push(`${key}=${value}`);
+  await writeFile(envFile, lines.join("\n"), "utf-8");
+}
+
+const LMSTUDIO_HTTP: Record<string, number> = { not_configured: 409, unreachable: 502, unauthorized: 502, unknown_model: 404, failed: 502 };
+/** The model being loaded right now, if any: one change at a time. */
+let lmStudioSwitching: string | null = null;
+
+api.get("/lmstudio", async (_req, res) => {
+  const { base, token, active } = lmStudioSettings();
+  if (!base) return res.json({ configured: false, reachable: false, active: "", switching: null, models: [] });
+  try {
+    const models = await listLmStudioModels(base, token);
+    res.json({ configured: true, reachable: true, active, switching: lmStudioSwitching, models: models.map(({ instances: _i, ...m }) => m) });
+  } catch (err) {
+    const code = err instanceof LmStudioError ? err.code : "failed";
+    res.json({ configured: true, reachable: false, error: code, active, switching: lmStudioSwitching, models: [] });
+  }
+});
+
+// The model every agent on "LM Studio" uses from now on. The one loaded before is always unloaded.
+api.post("/lmstudio/model", async (req, res) => {
+  const key = typeof req.body?.key === "string" ? req.body.key.trim() : "";
+  if (!key || key.length > 300 || /[\r\n=]/.test(key)) return res.status(400).json({ error: "invalid_key" });
+  const { base, token } = lmStudioSettings();
+  if (!base) return res.status(409).json({ error: "not_configured" });
+  if (lmStudioSwitching) return res.status(409).json({ error: "busy", switching: lmStudioSwitching });
+  lmStudioSwitching = key;
+  try {
+    const { model, unloaded, loadedNow } = await switchLmStudioModel(base, token, key);
+    await oneConfigChangeAtATime(() => writeEnvValues({ LMSTUDIO_MODEL: model.key, LMSTUDIO_VISION: model.vision ? "1" : "0" }));
+    console.log(`[api] LM Studio: ${model.key} is the model in use (${loadedNow ? "loaded" : "already loaded"}, ${unloaded.length} unloaded)`);
+    res.json({ ok: true, active: model.key, loadedNow, unloaded: unloaded.length });
+  } catch (err) {
+    const code = err instanceof LmStudioError ? err.code : "failed";
+    console.error(`[api] LM Studio: changing the model failed (${code})${err instanceof LmStudioError ? `: ${err.message}` : ""}`);
+    res.status(LMSTUDIO_HTTP[code] ?? 502).json({ error: code, message: err instanceof LmStudioError ? err.message : undefined });
+  } finally {
+    lmStudioSwitching = null;
+  }
+});
 
 // --- Task endpoints ---
 

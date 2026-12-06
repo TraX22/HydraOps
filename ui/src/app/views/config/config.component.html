@@ -283,6 +283,33 @@
       </div>
     </section>
 
+    <!-- LM Studio: a local server of its own, whose model is picked from its list -->
+    <section class="config-section">
+      <h3>LM Studio</h3>
+      <p class="hint">{{ 'config.lmstudio.hint' | translate }}</p>
+      <div class="fields-grid">
+        <div class="field">
+          <label>URL</label>
+          <input type="text" [value]="config().lmstudioUrl ?? ''"
+                 (input)="updateField('lmstudioUrl', $any($event.target).value)"
+                 placeholder="http://127.0.0.1:1234" />
+        </div>
+        <div class="field">
+          <label>{{ 'config.lmstudio.token' | translate }}</label>
+          <input type="password" [value]="config().lmstudioKey ?? ''"
+                 (input)="updateField('lmstudioKey', $any($event.target).value)" />
+        </div>
+        <div class="field">
+          <label>{{ 'config.lmstudio.model' | translate }}</label>
+          @if (lms.state()?.configured) {
+            <app-lmstudio-picker />
+          } @else {
+            <p class="hint lms-save-first">{{ 'config.lmstudio.saveFirst' | translate }}</p>
+          }
+        </div>
+      </div>
+    </section>
+
     <!-- Log Level -->
     <section class="config-section">
       <h3>{{ 'config.logLevel' | translate }}</h3>

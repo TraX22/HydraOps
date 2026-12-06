@@ -758,7 +758,34 @@
       "lastRestore": "Última restauração: {{name}}, em {{date}}."
     }
   },
+  "lmstudio": {
+    "title": "Modelos no LM Studio",
+    "choose": "Escolher modelo",
+    "offline": "sem ligação",
+    "loading": "A carregar {{name}}…",
+    "loadingShort": "a carregar…",
+    "loaded": "carregado",
+    "vision": "vê imagens",
+    "noTools": "não treinado para ferramentas",
+    "empty": "O LM Studio não tem modelos de linguagem descarregados.",
+    "hint": "Ao escolher outro, o atual é retirado da memória e o novo é carregado. Vale para todos os agentes que usam o LM Studio.",
+    "error": {
+      "unreachable": "O LM Studio não responde nesse endereço. Verifique se está aberto e com o servidor local ligado.",
+      "unauthorized": "O LM Studio recusou o token de API.",
+      "failed": "O LM Studio não conseguiu mudar de modelo.",
+      "busy": "Já está a ser carregado um modelo.",
+      "unknown_model": "O LM Studio já não tem esse modelo.",
+      "not_configured": "O LM Studio ainda não tem endereço.",
+      "invalid_key": "O LM Studio não conseguiu mudar de modelo."
+    }
+  },
   "config": {
+    "lmstudio": {
+      "hint": "O endereço do servidor local do LM Studio (http://127.0.0.1:1234 por omissão) e o seu token de API, se o pedir. O modelo escolhe-se na lista do LM Studio, aqui ou no cabeçalho do chat de um agente que use o LM Studio.",
+      "token": "Token de API",
+      "model": "Modelo em uso",
+      "saveFirst": "Guarde o endereço para ver os modelos."
+    },
     "title": "Configurações",
     "apiKeys": "Chaves de API",
     "keystore": {

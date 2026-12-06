@@ -5,6 +5,8 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { ChatService, ChatTab, WHATS_NEW_TAB } from '../../services/chat.service';
 import { WhatsNewService } from '../../services/whats-new.service';
 import { AgentsService } from '../../services/agents.service';
+import { LMSTUDIO_MODEL_ID } from '../../services/api.service';
+import { LmStudioPickerComponent } from '../../components/lmstudio-picker/lmstudio-picker.component';
 import { ApiService, ChatAttachment, ChatMessage, ProgressStep, ResultFile } from '../../services/api.service';
 import { DatePipe } from '@angular/common';
 import { MarkdownPipe } from '../../pipes/markdown.pipe';
@@ -25,7 +27,7 @@ import { CommandService, PaletteItem } from '../../services/command.service';
 @Component({
   selector: 'app-chat',
   standalone: true,
-  imports: [FormsModule, TranslatePipe, MarkdownPipe, DatePipe, IconComponent, HeldActionComponent, PlanCardComponent, DropOverlayComponent, ModelCardComponent, MediaCardComponent, ResultViewComponent, BrowserPanelComponent],
+  imports: [FormsModule, TranslatePipe, MarkdownPipe, DatePipe, IconComponent, HeldActionComponent, PlanCardComponent, DropOverlayComponent, ModelCardComponent, MediaCardComponent, ResultViewComponent, BrowserPanelComponent, LmStudioPickerComponent],
   templateUrl: './chat.component.html',
   styleUrl: './chat.component.css',
 })
@@ -46,6 +48,11 @@ export class ChatComponent implements OnInit, OnDestroy {
   browser = inject(BrowserPanelService);
   readonly whatsNewTab = WHATS_NEW_TAB;
   readonly isWhatsNew = computed(() => this.chat.activeTab() === WHATS_NEW_TAB);
+  /** The agent of the open chat writes its answers with the model in use in LM Studio. */
+  readonly writesWithLmStudio = computed(() => {
+    const tab = this.chat.activeTab();
+    return this.agents.agents().find(a => a.id === tab)?.textModel === LMSTUDIO_MODEL_ID;
+  });
   private router = inject(Router);
   private translate = inject(TranslateService);
 

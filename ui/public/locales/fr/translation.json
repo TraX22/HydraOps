@@ -758,7 +758,34 @@
       "lastRestore": "Dernière restauration : {{name}}, le {{date}}."
     }
   },
+  "lmstudio": {
+    "title": "Modèles dans LM Studio",
+    "choose": "Choisir un modèle",
+    "offline": "non connecté",
+    "loading": "Chargement de {{name}}…",
+    "loadingShort": "chargement…",
+    "loaded": "chargé",
+    "vision": "voit les images",
+    "noTools": "non entraîné pour les outils",
+    "empty": "LM Studio n'a aucun modèle de langage téléchargé.",
+    "hint": "En choisir un autre décharge le modèle actuel et charge le nouveau. Cela vaut pour tous les agents qui utilisent LM Studio.",
+    "error": {
+      "unreachable": "LM Studio ne répond pas à cette adresse. Vérifiez qu'il est ouvert et que son serveur local est activé.",
+      "unauthorized": "LM Studio a refusé le jeton d'API.",
+      "failed": "LM Studio n'a pas pu changer de modèle.",
+      "busy": "Un modèle est déjà en cours de chargement.",
+      "unknown_model": "LM Studio n'a plus ce modèle.",
+      "not_configured": "LM Studio n'a pas encore d'adresse.",
+      "invalid_key": "LM Studio n'a pas pu changer de modèle."
+    }
+  },
   "config": {
+    "lmstudio": {
+      "hint": "L'adresse du serveur local de LM Studio (http://127.0.0.1:1234 par défaut) et son jeton d'API, s'il en demande un. Le modèle se choisit dans la liste de LM Studio, ici ou dans l'en-tête du chat d'un agent qui utilise LM Studio.",
+      "token": "Jeton d'API",
+      "model": "Modèle utilisé",
+      "saveFirst": "Enregistrez l'adresse pour voir les modèles."
+    },
     "title": "Réglages",
     "apiKeys": "Clés API",
     "keystore": {

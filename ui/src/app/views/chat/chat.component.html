@@ -8,6 +8,10 @@
   <div class="chat-header">
     <div class="header-row">
       <h2 class="header-title">{{ 'chat.title' | translate }}</h2>
+      <!-- The open agent writes with LM Studio: its model can be changed from here. -->
+      @if (writesWithLmStudio()) {
+        <app-lmstudio-picker class="header-model" />
+      }
       @if (browser.available) {
         <button class="browser-toggle" [class.on]="browser.open()" (click)="browser.toggle()" [title]="(browser.open() ? 'browser.closePanel' : 'browser.openPanel') | translate">
           <app-icon name="globe" />

@@ -11,6 +11,34 @@ export interface Agent {
   unreadCount?: number;
   workerType?: string;
   llmModel?: string;
+  /** The model that writes this agent's answers, as its worker picks it ("Tipo", the agent's model or the default). */
+  textModel?: string;
+}
+
+/** The id of "the model in use in LM Studio": what an agent on LM Studio has as its model. */
+export const LMSTUDIO_MODEL_ID = 'lmstudio-model';
+
+export interface LmStudioModel {
+  key: string;
+  name: string;
+  sizeBytes: number | null;
+  maxContext: number | null;
+  vision: boolean;
+  /** False when LM Studio says the model was not trained to call tools. */
+  toolUse: boolean;
+  loaded: boolean;
+}
+
+export interface LmStudioState {
+  configured: boolean;
+  reachable: boolean;
+  /** Why it is not reachable: unreachable | unauthorized | failed. */
+  error?: string;
+  /** The key of the model every agent on LM Studio uses. */
+  active: string;
+  /** The key of the model being loaded right now, if any. */
+  switching: string | null;
+  models: LmStudioModel[];
 }
 
 // The shared calendar: one entry as the API returns it (dates in the entry's own zone).
@@ -959,6 +987,8 @@ export interface AppConfig {
   localLlmUrl: string;
   localLlmKey: string;
   localLlmModel: string;
+  lmstudioUrl?: string;
+  lmstudioKey?: string;
   defaultModel: string;
   /** The model that picks the agent for a main-chat message; empty = the default model. */
   routerModel?: string;
@@ -1361,6 +1391,16 @@ export class ApiService {
 
   saveConfig(config: Partial<AppConfig>): Observable<void> {
     return this.http.post<void>(`${this.base}/config`, config);
+  }
+
+  // ── LM Studio ──
+  getLmStudio(): Observable<LmStudioState> {
+    return this.http.get<LmStudioState>(`${this.base}/lmstudio`);
+  }
+
+  /** Makes it the model in use: the one in memory is unloaded and this one loaded. Answers when it is loaded, which can take minutes. */
+  setLmStudioModel(key: string): Observable<{ ok: boolean; active: string }> {
+    return this.http.post<{ ok: boolean; active: string }>(`${this.base}/lmstudio/model`, { key });
   }
 
   // ── The ChatGPT plan (Sign in with ChatGPT) ──
