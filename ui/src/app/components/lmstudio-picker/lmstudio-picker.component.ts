@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, input, signal } from '@angular/core';
 import { TranslatePipe } from '@ngx-translate/core';
 import { LmStudioModel } from '../../services/api.service';
 import { LmStudioService } from '../../services/lmstudio.service';
@@ -27,7 +27,7 @@ import { IconComponent } from '../icon/icon.component';
 
       @if (open()) {
         <div class="lms-backdrop" (click)="open.set(false)"></div>
-        <div class="lms-menu" role="listbox">
+        <div class="lms-menu" [class.from-left]="menuSide() === 'left'" role="listbox">
           <div class="lms-head">{{ 'lmstudio.title' | translate }}</div>
           @if (lms.failure()) {
             <div class="lms-note error">{{ 'lmstudio.error.' + lms.failure() | translate }}</div>
@@ -75,10 +75,11 @@ import { IconComponent } from '../icon/icon.component';
     .lms-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
     .lms-backdrop { position: fixed; inset: 0; z-index: 49; }
     .lms-menu {
-      position: absolute; right: 0; top: 38px; width: 340px; max-height: 60vh; overflow-y: auto; z-index: 50;
+      position: absolute; right: 0; top: 38px; width: 340px; max-width: calc(100vw - 32px); max-height: 60vh; overflow-y: auto; z-index: 50;
       background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 10px;
       box-shadow: 0 12px 32px rgba(0, 0, 0, .35); padding: 6px; text-align: left;
     }
+    .lms-menu.from-left { right: auto; left: 0; }
     .lms-head { padding: 6px 10px 8px; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--text-secondary); }
     .lms-note { padding: 6px 10px 8px; font-size: 12px; color: var(--text-secondary); }
     .lms-note.error { color: #dc2626; }
@@ -104,6 +105,9 @@ import { IconComponent } from '../icon/icon.component';
 export class LmStudioPickerComponent implements OnInit {
   readonly lms = inject(LmStudioService);
   readonly open = signal(false);
+  /** The edge of the button the menu hangs from: the right one in the chat header, where the
+   *  button is at the right; the left one where the button starts a row, as in Settings. */
+  readonly menuSide = input<'left' | 'right'>('right');
 
   readonly models = computed(() => this.lms.state()?.models ?? []);
   readonly active = computed(() => this.lms.state()?.active ?? '');
