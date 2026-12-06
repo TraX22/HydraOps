@@ -46,6 +46,20 @@ Viven en el `.env` a propósito y los workers lo releen **en cada tarea**: podé
 
 Si tu servidor local soporta visión (un modelo multimodal con su proyector), los agentes también podrán ver las imágenes que adjuntes en el chat.
 
+## LM Studio
+
+LM Studio (0.4.0 o posterior) también se puede configurar como un servidor aparte, al lado del modelo local de arriba, y entonces HydraOps elige y carga sus modelos por vos:
+
+1. En LM Studio, encendé el servidor local (pestaña Developer). Si ahí activaste la autenticación, creá un token de API.
+2. En HydraOps, andá a **Configuración → LM Studio**, poné la dirección del servidor (por defecto `http://127.0.0.1:1234`) y el token, y guardá.
+3. En la vista **Agentes**, dale a un agente el modelo **LM Studio**.
+
+El modelo no se escribe: se elige de la lista de los que LM Studio tiene descargados, en **Configuración → LM Studio** o en el encabezado del chat de un agente que use LM Studio. La lista muestra el tamaño de cada modelo, su contexto, si ve imágenes y un aviso en los que no están entrenados para usar herramientas.
+
+Hay un solo modelo en uso para todos los agentes con LM Studio. Al elegir otro, se descarga el modelo de lenguaje que LM Studio tiene en memoria y se carga el nuevo; los modelos de embeddings no se tocan. HydraOps sabe por LM Studio si el modelo elegido ve imágenes, así que no hay nada que configurar para eso.
+
+El modelo local de arriba y LM Studio se pueden usar a la vez, cada uno con sus agentes. Si los dos servidores corren en la misma placa de video, comparten su memoria.
+
 ## ¿Qué proveedor uso?
 
 El que ya tengas. Como referencia: Gemini y Groq tienen niveles gratuitos generosos para empezar; OpenRouter da acceso a muchos modelos con una sola clave; Leonardo es específico de generación de imagen; y un modelo local no cuesta nada por tarea, a cambio de tu hardware.
