@@ -1678,12 +1678,8 @@ export async function generateImage(config: LLMConfig, prompt: string, width: nu
     if (!response.ok) throw new Error(await response.text());
     const data = await response.json();
     const item = data?.data?.[0] ?? {};
-    // An endpoint that answers with an address instead of the picture: fetch it.
-    if (!item.b64_json && item.url) {
-      const got = await fetch(item.url, { signal: abortSignal });
-      if (!got.ok) throw new Error(`the image was generated, but downloading it failed (HTTP ${got.status})`);
-      return { success: true, base64: Buffer.from(await got.arrayBuffer()).toString('base64'), url: item.url };
-    }
+    // The picture is asked for as base64. An answer without it is said plainly, instead
+    // of going on with no picture.
     if (!item.b64_json) throw new Error('the engine answered without an image');
     return { success: true, base64: item.b64_json, url: item.url };
   } catch (error: any) {
