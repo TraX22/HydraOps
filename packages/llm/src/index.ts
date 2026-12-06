@@ -1525,9 +1525,11 @@ function aspectFromSize(width: number, height: number): string {
  * endpoint is told apart by its address.
  */
 export function imageRequestBody(config: LLMConfig, prompt: string, width: number, height: number): Record<string, unknown> {
-  const base = (config.baseURL || 'https://api.openai.com/v1').toLowerCase();
-  const isOpenAI = config.provider === 'openai' && base.startsWith('https://api.openai.com');
-  const isXai = base.startsWith('https://api.x.ai');
+  // By host name: an address that merely starts like a provider's is not that provider.
+  let host = '';
+  try { host = new URL(config.baseURL || 'https://api.openai.com/v1').hostname.toLowerCase(); } catch { /* not an address: no provider-specific parameter */ }
+  const isOpenAI = config.provider === 'openai' && host === 'api.openai.com';
+  const isXai = host === 'api.x.ai';
   const gptImage = isOpenAI && config.model.toLowerCase().includes('gpt-image');
   const body: Record<string, unknown> = { model: config.model, prompt, n: 1 };
   if (!gptImage) body.response_format = 'b64_json';
