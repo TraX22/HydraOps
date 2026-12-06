@@ -1514,6 +1514,34 @@ function aspectFromSize(width: number, height: number): string {
   return known[0][0];
 }
 
+/**
+ * The body of an OpenAI-compatible `/images/generations` request. These endpoints refuse
+ * a parameter they do not know (400), so each gets only its own:
+ * - OpenAI: `size`, from its fixed list. The gpt-image models always answer with the
+ *   picture and refuse `response_format`; DALL-E answers with an address unless asked.
+ * - xAI (Grok Imagine): `aspect_ratio`; it refuses `size`.
+ * - any other: the picture as base64, and the engine's own default shape.
+ * resolveLLMConfig files every OpenAI-compatible API under the provider 'openai', so the
+ * endpoint is told apart by its address.
+ */
+export function imageRequestBody(config: LLMConfig, prompt: string, width: number, height: number): Record<string, unknown> {
+  // By host name: an address that merely starts like a provider's is not that provider.
+  let host = '';
+  try { host = new URL(config.baseURL || 'https://api.openai.com/v1').hostname.toLowerCase(); } catch { /* not an address: no provider-specific parameter */ }
+  const isOpenAI = config.provider === 'openai' && host === 'api.openai.com';
+  const isXai = host === 'api.x.ai';
+  const gptImage = isOpenAI && config.model.toLowerCase().includes('gpt-image');
+  const body: Record<string, unknown> = { model: config.model, prompt, n: 1 };
+  if (!gptImage) body.response_format = 'b64_json';
+  if (isOpenAI) {
+    const ratio = width / height;
+    body.size = ratio > 1.2 ? (gptImage ? '1536x1024' : '1792x1024') : ratio < 0.8 ? (gptImage ? '1024x1536' : '1024x1792') : '1024x1024';
+  } else if (isXai) {
+    body.aspect_ratio = aspectFromSize(width, height);
+  }
+  return body;
+}
+
 // Waits that can be cut short: polling a render for minutes must stop when the task is cancelled.
 function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -1646,29 +1674,16 @@ export async function generateImage(config: LLMConfig, prompt: string, width: nu
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${config.apiKey}`
       },
-      // Many endpoints just drop size or respect specific formats. We pass b64_json to avoid temporary URLs whenever possible.
-      // Size: only OpenAI documents fixed size values; other OpenAI-compatible APIs
-      // (xAI) may reject unknown params, so we let them use their default.
-      body: JSON.stringify({
-        model: config.model,
-        prompt: prompt,
-        n: 1,
-        response_format: 'b64_json',
-        ...(config.provider === 'openai' ? {
-          size: (() => {
-            const ratio = width / height;
-            const gptImage = config.model.includes('gpt-image');
-            if (ratio > 1.2) return gptImage ? '1536x1024' : '1792x1024';
-            if (ratio < 0.8) return gptImage ? '1024x1536' : '1024x1792';
-            return '1024x1024';
-          })()
-        } : {})
-      })
+      body: JSON.stringify(imageRequestBody(config, prompt, width, height))
     });
-    
+
     if (!response.ok) throw new Error(await response.text());
     const data = await response.json();
-    return { success: true, base64: data.data[0].b64_json, url: data.data[0].url };
+    const item = data?.data?.[0] ?? {};
+    // The picture is asked for as base64. An answer without it is said plainly, instead
+    // of going on with no picture.
+    if (!item.b64_json) throw new Error('the engine answered without an image');
+    return { success: true, base64: item.b64_json, url: item.url };
   } catch (error: any) {
     console.error(`[LLM Image Error] Model ${config.model} failed:`, error.message);
     return { success: false, error: error.message };
