@@ -17,6 +17,7 @@ import { IconComponent } from '../icon/icon.component';
         <span class="lms-brand">LM Studio</span>
         <span class="lms-name">
           @if (switchingModel(); as m) { {{ 'lmstudio.loading' | translate:{ name: m } }} }
+          @else if (!lms.state()) { … }
           @else if (offline()) { {{ 'lmstudio.offline' | translate }} }
           @else if (activeName()) { {{ activeName() }} }
           @else { {{ 'lmstudio.choose' | translate }} }
