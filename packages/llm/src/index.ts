@@ -231,8 +231,10 @@ export function resolveLLMConfig(model: string, getGlobalConfig: (key: string, d
     };
   }
 
-  // 10. Qwen — Alibaba DashScope, OpenAI-compatible ("compatible-mode") endpoint
-  if (m.startsWith('qwen')) {
+  // 10. Qwen — Alibaba DashScope, OpenAI-compatible ("compatible-mode") endpoint. Its image
+  // models (qwen-image, z-image, wan*-image) are Alibaba's as well; generateImage asks for
+  // those through the provider's own API, on the same host and with the same key.
+  if (m.startsWith('qwen') || isAlibabaImageModel(m)) {
     return {
       provider: 'openai',
       model,
@@ -1514,6 +1516,42 @@ function aspectFromSize(width: number, height: number): string {
   return known[0][0];
 }
 
+/** Image models of Alibaba Cloud Model Studio: qwen-image-*, z-image-*, wan<version>-image*. */
+export function isAlibabaImageModel(model: string): boolean {
+  return /^(qwen-image|z-image|wan[\d.]+-image)/i.test(model.trim());
+}
+
+/** Sizes these models take for each aspect HydraOps offers, as "width*height" (about one megapixel, inside every model's range). */
+const ALIBABA_IMAGE_SIZES: Record<string, string> = { '1:1': '1024*1024', '16:9': '1280*720', '9:16': '720*1280', '4:3': '1152*864', '3:4': '864*1152' };
+/** z-image takes a prompt of 800 characters at most, and answers 400 to a longer one. */
+const Z_IMAGE_PROMPT_MAX = 800;
+
+/**
+ * The body of an image request to Alibaba Cloud Model Studio (its multimodal-generation
+ * API; these models are not served by the OpenAI-compatible one). One user message with
+ * one text, and the size. Everything else is left at the model's default: one picture, no
+ * watermark, and the prompt rewriting each model does or does not do on its own.
+ */
+export function alibabaImageBody(model: string, prompt: string, width: number, height: number): Record<string, unknown> {
+  const text = /^z-image/i.test(model.trim()) ? prompt.slice(0, Z_IMAGE_PROMPT_MAX) : prompt;
+  return {
+    model,
+    input: { messages: [{ role: 'user', content: [{ text }] }] },
+    parameters: { size: ALIBABA_IMAGE_SIZES[aspectFromSize(width, height)] },
+  };
+}
+
+/** The picture's address in an Alibaba image answer, only when it is https on Alibaba Cloud's own storage (the answer names it; nothing else is downloaded). */
+export function alibabaImageUrl(data: any): string | null {
+  const content = data?.output?.choices?.[0]?.message?.content;
+  const raw = Array.isArray(content) ? content.find((c: any) => typeof c?.image === 'string')?.image : null;
+  if (!raw) return null;
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'https:' && u.hostname.toLowerCase().endsWith('.aliyuncs.com') ? u.toString() : null;
+  } catch { return null; }
+}
+
 /**
  * The body of an OpenAI-compatible `/images/generations` request. These endpoints refuse
  * a parameter they do not know (400), so each gets only its own:
@@ -1665,6 +1703,24 @@ export async function generateImage(config: LLMConfig, prompt: string, width: nu
        throw new Error("Leonardo generation timed out");
     }
     
+    // Alibaba Cloud Model Studio (qwen-image, z-image, wan*-image): the provider's own API.
+    // The answer carries the picture's address on Alibaba's storage, valid for a day.
+    if (isAlibabaImageModel(config.model)) {
+      const origin = new URL(config.baseURL || 'https://dashscope-intl.aliyuncs.com').origin;
+      const res = await fetch(proxied(`${origin}/api/v1/services/aigc/multimodal-generation/generation`), {
+        signal: abortSignal,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${config.apiKey}` },
+        body: JSON.stringify(alibabaImageBody(config.model, prompt, width, height)),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      const imageUrl = alibabaImageUrl(await res.json());
+      if (!imageUrl) throw new Error('the engine answered without an image');
+      const got = await fetch(imageUrl, { signal: abortSignal });
+      if (!got.ok) throw new Error(`the image was generated, but downloading it failed (HTTP ${got.status})`);
+      return { success: true, base64: Buffer.from(await got.arrayBuffer()).toString('base64'), url: imageUrl };
+    }
+
     // Fallback: OpenAI Compatible (incluye xAI Grok y DALL-E)
     let url = proxied((config.baseURL || 'https://api.openai.com/v1') + '/images/generations');
     const response = await fetch(url, {
