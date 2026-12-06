@@ -460,6 +460,14 @@ function runCmd(cmd: string, args: string[], cwd: string): Promise<{ code: numbe
   });
 }
 
+/** The copy made before an update, from source or by the installed app: the database through SQLite's online backup, then the older automatic copies pruned. */
+async function backupBeforeUpdate(latest: string) {
+  const made = await backupLib.createBackup({ dataRoot, keyStoreDir, version: APP_VERSION, kind: "before-update", label: `${APP_VERSION}-to-${latest}`, copyDb: (dest: string) => sqliteClient.backup(dest) });
+  const pruned = await backupLib.pruneAutomatic(dataRoot);
+  console.log(`[api] backup ${made.name} made before updating${pruned.length ? ` (${pruned.length} older automatic copies removed)` : ""}`);
+  return made;
+}
+
 api.post("/self-update", async (_req, res) => {
   try {
     // 1. ¿Instalación desde código? El instalador de Windows no es un checkout de git.
@@ -490,9 +498,7 @@ api.post("/self-update", async (_req, res) => {
     // 4. A copy of the installation first: if the update goes wrong, the user puts it back
     //    from the System view. Without the copy, no update.
     try {
-      const made = await backupLib.createBackup({ dataRoot, keyStoreDir, version: APP_VERSION, kind: "before-update", label: `${APP_VERSION}-to-${latest}`, copyDb: (dest: string) => sqliteClient.backup(dest) });
-      const pruned = await backupLib.pruneAutomatic(dataRoot);
-      console.log(`[api] backup ${made.name} made before updating${pruned.length ? ` (${pruned.length} older automatic copies removed)` : ""}`);
+      await backupBeforeUpdate(latest);
     } catch (e: any) {
       console.error("[api] POST /self-update: the backup before updating failed", e);
       return res.status(500).json({ error: "backup_failed", message: `The copy of your installation could not be made, so the update was not started: ${e?.message ?? e}` });
@@ -8379,6 +8385,20 @@ api.post("/backups", backupsLimiter, async (req, res) => {
     res.json(backupSummary(made));
   } catch (err: any) {
     console.error("[api] POST /backups failed", err);
+    res.status(500).json({ error: "backup_failed", message: String(err?.message ?? err) });
+  }
+});
+
+// The installed app, before it starts the installer of a downloaded version: the same copy
+// an installation from source gets in POST /self-update. The desktop shell checks that it
+// exists and does not install without it (apps/desktop/src/updater.js).
+api.post("/backups/before-update", backupsLimiter, async (req, res) => {
+  const to = typeof req.body?.to === "string" ? req.body.to.trim() : "";
+  if (!/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]{1,20})?$/.test(to)) return res.status(400).json({ error: "invalid_version" });
+  try {
+    res.json(backupSummary(await backupBeforeUpdate(to)));
+  } catch (err: any) {
+    console.error("[api] POST /backups/before-update failed", err);
     res.status(500).json({ error: "backup_failed", message: String(err?.message ?? err) });
   }
 });

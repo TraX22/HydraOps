@@ -109,6 +109,16 @@
             <div class="upd-hint center">{{ 'update.readyHint' | translate }}</div>
           }
         }
+        @case ('preparing') {
+          @if (minimized()) {
+            <div class="upd-square quiet" [title]="'update.preparing' | translate:{ version: u.latest }"><app-icon name="refresh" /></div>
+          } @else {
+            <div class="upd-card">
+              <div class="upd-title"><app-icon name="refresh" /> {{ 'update.preparing' | translate:{ version: u.latest } }}</div>
+              <div class="upd-hint">{{ 'update.preparingHint' | translate }}</div>
+            </div>
+          }
+        }
         @case ('updating') {
           @if (minimized()) {
             <div class="upd-square quiet" [title]="('update.updating' | translate:{ version: u.latest }) + ' · ' + ('update.step' | translate:{ n: u.step, total: u.steps, label: ('update.steps.' + u.stepKey) | translate })">

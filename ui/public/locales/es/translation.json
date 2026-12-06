@@ -1809,7 +1809,9 @@
     "checkedAgo": "Comprobado hace {{min}} min",
     "downloading": "Descargando {{version}}",
     "restartInstall": "Reiniciar e instalar {{version}}",
-    "readyHint": "Descargada. Tus datos y tus claves no se tocan.",
+    "readyHint": "Descargada. Antes se hace una copia de tu instalación; cerrar la app no la instala.",
+    "preparing": "Copiando tu instalación antes de la {{version}}",
+    "preparingHint": "La copia queda en Sistema → Copias de seguridad. Después la app se reinicia.",
     "updating": "Actualizando a {{version}}",
     "step": "Paso {{n}} de {{total}} · {{label}}",
     "steps": {

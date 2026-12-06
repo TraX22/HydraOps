@@ -134,6 +134,18 @@ async function listBackups(dataRoot) {
   return out.sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }
 
+/** How long a copy made before an update counts as made for it. */
+const UPDATE_COPY_FRESH_MS = 15 * 60 * 1000;
+
+/** Whether a copy was made, in the last minutes, before updating from version `from` to `to`: the installed app does not start its installer without one. */
+async function hasFreshUpdateCopy(dataRoot, from, to, now = Date.now()) {
+  const label = `${from}-to-${to}`;
+  return (await listBackups(dataRoot)).some((m) => {
+    const age = now - Date.parse(m.at);
+    return m.kind === "before-update" && m.label === label && age >= 0 && age < UPDATE_COPY_FRESH_MS;
+  });
+}
+
 /** The folder of the copy called `name`, wherever it is (this installation's folder first, then the data folder), or null when there is no such copy. */
 async function backupDirOf(dataRoot, name) {
   if (!isValidName(name)) return null;
@@ -349,6 +361,6 @@ function finishRestore(dataRoot) {
 
 module.exports = {
   BACKUPS_DIR, KEEP_AUTO, backupsHome, backupsDir, legacyBackupsDir, installationSlug, backupDirOf, restoreRequestFile, restoreStateFile, isValidName,
-  listBackups, readManifest, createBackup, deleteBackup, pruneAutomatic, restoreBackup,
+  listBackups, readManifest, createBackup, deleteBackup, pruneAutomatic, restoreBackup, hasFreshUpdateCopy,
   readRestoreState, writeRestoreState, takeRestoreRequest, watchForRestoreRequest, finishRestore,
 };

@@ -755,7 +755,11 @@ async function boot() {
 
   // Comprueba actualizaciones en segundo plano (solo empaquetada); si hay una,
   // la descarga y ofrece reiniciar. No bloquea el arranque.
-  initAutoUpdate(shellLog);
+  // "Restart and install" goes ahead only with a copy of the installation made for that
+  // update in the last minutes (the UI asks the API for it just before).
+  initAutoUpdate(shellLog, {
+    copyMadeFor: (version) => require("./backup.cjs").hasFreshUpdateCopy(dataRoot, app.getVersion(), version),
+  });
 }
 
 app.whenReady().then(boot);

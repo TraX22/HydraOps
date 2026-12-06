@@ -6,7 +6,8 @@ import { ApiService, SelfUpdateStatus, VersionInfo } from './api.service';
  *
  * - the installed desktop app (Electron, packaged): electron-updater downloads a new
  *   version on its own and the block goes available → downloading → ready, where the
- *   user presses "Restart and install";
+ *   user presses "Restart and install": a copy of the installation is made first, and
+ *   without it nothing is installed;
  * - an installation from source (a git clone: the headless server, the desktop shell in
  *   development): the block offers "Update to X", which asks the API to pull, rebuild
  *   and restart the services, and shows the step in progress until the app reloads.
@@ -17,6 +18,7 @@ export type UpdateState =
   | { kind: 'available'; current: string | null; latest: string }
   | { kind: 'downloading'; current: string | null; latest: string; percent: number; transferred: number; total: number }
   | { kind: 'ready'; current: string | null; latest: string }
+  | { kind: 'preparing'; current: string | null; latest: string }
   | { kind: 'updating'; current: string | null; latest: string; step: number; steps: number; stepKey: string; log?: string }
   | { kind: 'done'; current: string | null; latest: string }
   | { kind: 'error'; current: string | null; latest?: string; message: string; log?: string; files?: string[]; more?: number };
@@ -52,7 +54,7 @@ export class UpdateService {
   /** Where the version comes from: the installed app's updater, or the API's self-update. */
   readonly mode = signal<'desktop' | 'source'>('source');
   readonly version = signal<VersionInfo | null>(null);
-  readonly busy = computed(() => ['checking', 'downloading', 'updating', 'done'].includes(this.state().kind));
+  readonly busy = computed(() => ['checking', 'downloading', 'preparing', 'updating', 'done'].includes(this.state().kind));
 
   private started = false;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
@@ -111,8 +113,16 @@ export class UpdateService {
   /** "Restart and install X" (desktop): the downloaded version is applied now. */
   restartToInstall(): void {
     const updater = (window as unknown as { hydraDesktop?: DesktopBridge }).hydraDesktop?.updater;
-    if (this.state().kind !== 'ready' || !updater) return;
-    updater.restart().catch(() => {});
+    const st = this.state();
+    if (st.kind !== 'ready' || !updater) return;
+    const latest = st.latest;
+    const failed = () => this.state.set({ kind: 'error', current: this.current(), latest, message: 'backup_failed' });
+    this.state.set({ kind: 'preparing', current: this.current(), latest });
+    // The copy first; the shell checks it is there and refuses to install without it.
+    this.api.backupBeforeUpdate(latest).subscribe({
+      next: () => updater.restart().then((started) => { if (!started) failed(); }).catch(failed),
+      error: failed,
+    });
   }
 
   /** The action a retry means in the current mode. */
