@@ -11,6 +11,7 @@ export const PROVIDER_LABELS: Record<string, string> = {
   groq: 'Groq',
   kimi: 'Kimi (Moonshot)',
   leonardo: 'Leonardo AI',
+  lmstudio: 'LM Studio',
   local: 'Local',
   minimax: 'MiniMax',
   mistral: 'Mistral',
@@ -25,10 +26,10 @@ export function providerLabel(provider: string): string {
 }
 
 // The API prefixes every model name with its access source and company
-// ("APIkey · OpenAI: gpt-4o", "Login · ChatGPT: GPT-5.5", "Local: LM Studio").
+// ("APIkey · OpenAI: gpt-4o", "Login · ChatGPT: GPT-5.5", "Local: my-model", "LM Studio: qwen/qwen3.8-9b").
 // Inside a company group that prefix is redundant, so strip it down to just the model.
 export function modelLabel(name: string): string {
-  return name.replace(/^(APIkey|Login) · [^:]+:\s*/, '').replace(/^Local:\s*/, '').trim() || name;
+  return name.replace(/^(APIkey|Login) · [^:]+:\s*/, '').replace(/^(Local|LM Studio):\s*/, '').trim() || name;
 }
 
 export interface ModelGroup {

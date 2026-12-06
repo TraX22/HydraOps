@@ -23,6 +23,8 @@
   font-size: 17px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-surface-alt);
   color: var(--text-secondary); cursor: pointer; margin-top: -2px;
 }
+/* Pushed to the right, next to the browser button when there is one. */
+.header-model { margin-left: auto; margin-top: -2px; }
 .browser-toggle:hover { color: var(--text-primary); background: var(--bg-hover); }
 .browser-toggle.on { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
 

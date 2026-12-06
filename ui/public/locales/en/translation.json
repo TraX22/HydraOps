@@ -758,7 +758,34 @@
       "lastRestore": "Last restore: {{name}}, on {{date}}."
     }
   },
+  "lmstudio": {
+    "title": "Models in LM Studio",
+    "choose": "Choose a model",
+    "offline": "not connected",
+    "loading": "Loading {{name}}…",
+    "loadingShort": "loading…",
+    "loaded": "loaded",
+    "vision": "sees images",
+    "noTools": "not trained for tools",
+    "empty": "LM Studio has no language models downloaded.",
+    "hint": "Choosing another unloads the current one and loads the new one. It applies to every agent that uses LM Studio.",
+    "error": {
+      "unreachable": "LM Studio is not answering at that address. Check that it is open and its local server is on.",
+      "unauthorized": "LM Studio refused the API token.",
+      "failed": "LM Studio could not change the model.",
+      "busy": "A model is already being loaded.",
+      "unknown_model": "LM Studio no longer has that model.",
+      "not_configured": "LM Studio has no address yet.",
+      "invalid_key": "LM Studio could not change the model."
+    }
+  },
   "config": {
+    "lmstudio": {
+      "hint": "The address of LM Studio's local server (http://127.0.0.1:1234 by default) and its API token, if it asks for one. The model is picked from LM Studio's own list, here or in the chat header of an agent that uses LM Studio.",
+      "token": "API token",
+      "model": "Model in use",
+      "saveFirst": "Save the address to see the models."
+    },
     "title": "Configuration",
     "apiKeys": "API Keys",
     "keystore": {

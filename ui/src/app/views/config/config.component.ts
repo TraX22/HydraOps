@@ -4,6 +4,8 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { ApiService, AppConfig, ChatGPTStatus, ModelOption } from '../../services/api.service';
 import { groupModels, modelLabel } from '../../shared/model-groups';
 import { IconComponent } from '../../components/icon/icon.component';
+import { LmStudioPickerComponent } from '../../components/lmstudio-picker/lmstudio-picker.component';
+import { LmStudioService } from '../../services/lmstudio.service';
 
 export interface DesktopSettings {
   closeToTray: boolean;
@@ -15,7 +17,7 @@ export interface DesktopSettings {
 @Component({
   selector: 'app-config',
   standalone: true,
-  imports: [FormsModule, TranslatePipe, IconComponent],
+  imports: [FormsModule, TranslatePipe, IconComponent, LmStudioPickerComponent],
   templateUrl: './config.component.html',
   styleUrl: './config.component.css',
 })
@@ -23,6 +25,7 @@ export class ConfigComponent implements OnInit, OnDestroy {
   private api = inject(ApiService);
   translate = inject(TranslateService);
 
+  readonly lms = inject(LmStudioService);
   config = signal<Partial<AppConfig>>({});
   models = signal<ModelOption[]>([]);
   isSaving = signal(false);
@@ -242,6 +245,7 @@ export class ConfigComponent implements OnInit, OnDestroy {
         this.saveSuccess.set(true);
         setTimeout(() => this.saveSuccess.set(false), 3000);
         this.api.getModels().subscribe(m => this.models.set(m));
+        this.lms.refresh();
       },
       error: () => this.isSaving.set(false),
     });

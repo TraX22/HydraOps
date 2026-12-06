@@ -17,7 +17,12 @@ export interface LLMConfig {
   model: string;
   apiKey: string;
   baseURL?: string;
+  /** Set when the local server is LM Studio with a model picked from its list. */
+  lmStudio?: { vision: boolean };
 }
+
+/** The id agents and settings store for "the model active in LM Studio", whichever it is. */
+export const LMSTUDIO_MODEL_ID = 'lmstudio-model';
 
 // --- Credential proxy (key-proxy) ---
 // When KEY_PROXY_URL is set, every cloud-provider call is routed through the
@@ -88,6 +93,23 @@ export function resolveLLMConfig(model: string, getGlobalConfig: (key: string, d
   // plan from an API key.
   if (m.startsWith('chatgpt:')) {
     return { provider: 'chatgpt', model, apiKey: 'proxy' };
+  }
+
+  // LM Studio: a local server of its own, next to LOCAL_LLM_*. The id is a stable alias;
+  // the model sent is the one the user picked from LM Studio's list (LMSTUDIO_MODEL).
+  if (m === LMSTUDIO_MODEL_ID) {
+    let base = '';
+    try {
+      const u = new URL(getGlobalConfig('LMSTUDIO_URL', '').trim());
+      base = u.origin + u.pathname.replace(/\/+$/, '').replace(/\/(api\/)?v\d+$/, '');
+    } catch { /* no address: generateText says what is missing */ }
+    return {
+      provider: 'local',
+      model: getGlobalConfig('LMSTUDIO_MODEL', '').trim(),
+      apiKey: getGlobalConfig('LMSTUDIO_KEY', '').trim() || 'no-key',
+      baseURL: base ? `${base}/v1` : '',
+      lmStudio: { vision: getGlobalConfig('LMSTUDIO_VISION', '') === '1' },
+    };
   }
 
   // 0. Leonardo, before any heuristic: its model ids are bare UUIDs and the
@@ -913,6 +935,8 @@ export function modelSeesImages(config: LLMConfig): boolean {
   const m = config.model.toLowerCase();
   // Engines that draw, film, speak or embed are not chat models with eyes.
   if (/imagen|-image\b|veo|sora|embed|whisper|tts/.test(m)) return false;
+  // LM Studio says whether the picked model sees; any other local server is taken at the user's word.
+  if (config.lmStudio) return config.lmStudio.vision;
   if (config.provider === 'local') return process.env.LOCAL_LLM_VISION === '1';
   if (config.provider === 'anthropic') return true;
   if (config.provider === 'google') return m.includes('gemini');
@@ -1196,6 +1220,11 @@ async function generateTextInner(
     // A local provider without a URL would end up calling api.openai.com with
     // the "no-key" placeholder (see getModel). Better to say what's missing
     // than to retry three times against the wrong site.
+    if (config.lmStudio && (!config.baseURL || !config.model)) {
+      throw new Error(!config.baseURL
+        ? 'LM Studio has no address yet. Set it in Settings → LM Studio and send the message again.'
+        : 'No model is picked in LM Studio. Pick one from the list in the chat header or in Settings → LM Studio and send the message again.');
+    }
     if (config.provider === 'local' && !config.baseURL) {
       throw new Error(
         'no hay servidor LLM local configurado. Define LOCAL_LLM_URL en el .env ' +
