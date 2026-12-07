@@ -205,6 +205,7 @@
     "sourcesLegend": "● aperta dall'agente · ○ apparsa in una ricerca",
     "namedNotCalledOne": "La risposta nomina {{tools}}, ma l'agente non ha chiamato questo strumento in questa risposta. Se dice di averlo usato, non è avvenuto.",
     "namedNotCalledMany": "La risposta nomina {{tools}}, ma l'agente non ha chiamato questi strumenti in questa risposta. Se dice di averli usati, non è avvenuto.",
+    "imageFromRequestText": "Il modello non ha scritto il prompt per il motore di immagini, quindi l'immagine è stata creata dal tuo messaggio così com'è. Il motore non ha visto la conversazione né le immagini allegate.",
     "held": {
       "service": {
         "new": "Installare il servizio {{name}} {{version}}",

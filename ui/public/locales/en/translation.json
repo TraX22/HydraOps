@@ -205,6 +205,7 @@
     "sourcesLegend": "● opened by the agent · ○ appeared in a search",
     "namedNotCalledOne": "The answer names {{tools}}, but the agent did not call that tool in this reply. If it says it used it, that did not happen.",
     "namedNotCalledMany": "The answer names {{tools}}, but the agent did not call those tools in this reply. If it says it used them, that did not happen.",
+    "imageFromRequestText": "The model wrote no prompt for the image engine, so the image was made from your message as written. The engine did not see the conversation or any attached image.",
     "held": {
       "service": {
         "new": "Install the service {{name}} {{version}}",

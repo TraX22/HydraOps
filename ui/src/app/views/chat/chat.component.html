@@ -237,6 +237,12 @@
                   </div>
                 }
               }
+              @if (msg.role === 'assistant' && imageFromRequestText(msg)) {
+                <div class="msg-uncalled" role="note">
+                  <app-icon name="alert" />
+                  <span>{{ 'chat.imageFromRequestText' | translate }}</span>
+                </div>
+              }
               @if (msg.role === 'assistant' && sources(msg).length) {
                 <details class="msg-sources">
                   <summary [title]="'chat.sourcesLegend' | translate">{{ 'chat.sources' | translate }} · {{ sources(msg).length }}</summary>
