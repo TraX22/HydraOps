@@ -145,15 +145,54 @@ export function createSourceCollector() {
   };
 }
 
+/** How the sources note starts; what follows it is one "- …" line per address. */
+const SOURCES_NOTE_HEAD = '[Sources consulted for this answer';
+
 /**
- * The assistant turn as the model sees it in the history: its text plus the real
- * addresses behind it. Without this a follow-up question about "the link" has
- * nothing to draw on but the model's imagination.
+ * The row of the history whose answer carries the sources note: the newest one that
+ * read or found pages. `rows` come as loadRecentChannelHistory returns them, newest first.
+ *
+ * One note, not one per answer: a chat where every past answer ends in "sources
+ * consulted: <the same page> (opened)" tells a small model that the page is already
+ * read, and it answers the next "check it again" from the history without calling a
+ * tool (measured with a 12B local model: it went for the page 0 times of 5 with the
+ * note on nineteen answers, 4 of 4 with the note on the newest only).
  */
-export function historyAssistantText(resultMeta: any): string {
-  const text = String(resultMeta?.text || resultMeta?.preview || resultMeta?.raw || '');
+export function sourcesNoteRow<T extends { resultMeta?: any }>(rows: T[]): T | undefined {
+  return rows.find((r) => Array.isArray(r?.resultMeta?.sources) && r.resultMeta.sources.length > 0 && historyText(r.resultMeta));
+}
+
+function historyText(resultMeta: any): string {
+  return withoutSourcesNote(String(resultMeta?.text || resultMeta?.preview || resultMeta?.raw || ''));
+}
+
+/**
+ * The assistant turn as the model sees it in the history: its text and, for the one
+ * answer picked by sourcesNoteRow, the real addresses behind it. Without them a
+ * follow-up question about "the link" has nothing to draw on but the model's imagination.
+ */
+export function historyAssistantText(resultMeta: any, withSources: boolean): string {
+  const text = historyText(resultMeta);
   const sources: ToolSource[] = Array.isArray(resultMeta?.sources) ? resultMeta.sources : [];
-  if (!text || !sources.length) return text;
+  if (!withSources || !text || !sources.length) return text;
   const lines = sources.slice(0, 12).map((s) => `- ${s.title ? `${s.title} — ` : ''}${s.url}${s.kind === 'read' ? ' (opened)' : ''}`);
-  return `${text}\n\n[Sources consulted for this answer — real URLs, quote them verbatim when asked for a link]\n${lines.join('\n')}`;
+  return `${text}\n\n${SOURCES_NOTE_HEAD} — real URLs, quote them verbatim when asked for a link]\n${lines.join('\n')}`;
+}
+
+/**
+ * An answer without the sources note a model copied into it from the history (the note
+ * is for the model; the chat shows the sources on its own). Only the note goes: its
+ * heading line and the "- …" lines right under it.
+ */
+export function withoutSourcesNote(text: string): string {
+  if (typeof text !== 'string') return text;
+  let out = text;
+  for (let at = out.indexOf(SOURCES_NOTE_HEAD); at >= 0; at = out.indexOf(SOURCES_NOTE_HEAD)) {
+    const lines = out.slice(at).split('\n');
+    let n = 1;
+    while (n < lines.length && /^\s*-\s/.test(lines[n])) n++;
+    const rest = lines.slice(n).join('\n');
+    out = `${out.slice(0, at).trimEnd()}${rest.trim() ? `\n\n${rest.replace(/^\n+/, '')}` : ''}`;
+  }
+  return out.trim() ? out : text;
 }

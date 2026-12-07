@@ -19,7 +19,7 @@ import { connectNats, ensureEventsStream, getJs, publishJson, subjectForType, cr
 import { and, desc, eq, ne } from "drizzle-orm";
 import { generateText as llmGenerateText, generateVideo, resolveLLMConfig, resolveMaxSteps, buildUserMessage, GROK_VIDEO_ASPECTS, isGrokVideoEngine } from "@hydraops/llm";
 import { syncOwnAddons } from "@hydraops/addons";
-import { createResultFiles, createResultViews, taskFilesContext, conversationFiles, conversationFilesPrompt, type ConversationFile, createRegistry, createSourceCollector, historyAssistantText, createTaskSecurity, resolveSecurityMode, executeApprovedCall, continuationPrompt, carriedSkillsPrompt, noteSkillsOpened, filterMcpConfigForTools, EXTERNAL_CONTENT_RULE, skillsPromptSection, isValidSkillName, listInstalledSkills, createProgressTracker, createTaskVault, vaultBudgetChars, stepToolImages, planModePrompt, planFromProposal, planFromText, createPlanTools, type Plan, setupToolsOnDemand, systemPromptOf, harvestMediaFiles, connectionOrigins, agentFilesPrompt } from "@hydraops/addons";
+import { createResultFiles, createResultViews, taskFilesContext, conversationFiles, conversationFilesPrompt, type ConversationFile, createRegistry, createSourceCollector, historyAssistantText, sourcesNoteRow, withoutSourcesNote, createTaskSecurity, resolveSecurityMode, executeApprovedCall, continuationPrompt, carriedSkillsPrompt, noteSkillsOpened, filterMcpConfigForTools, EXTERNAL_CONTENT_RULE, skillsPromptSection, isValidSkillName, listInstalledSkills, createProgressTracker, createTaskVault, vaultBudgetChars, stepToolImages, planModePrompt, planFromProposal, planFromText, createPlanTools, type Plan, setupToolsOnDemand, systemPromptOf, harvestMediaFiles, connectionOrigins, agentFilesPrompt } from "@hydraops/addons";
 import { tool } from "ai";
 import { z } from "zod";
 import { AckPolicy } from "nats";
@@ -695,8 +695,9 @@ ${EXTERNAL_CONTENT_RULE}
     const historyRows = await loadRecentChannelHistory(db, channel, taskId, historyOptions(cfgRows[0]?.historyLevel, llmConfig.provider));
     convFiles.push(...conversationFiles(storageDir, historyRows));
     const conversationFilesSection = conversationFilesPrompt(convFiles);
+    const notedRow = sourcesNoteRow(historyRows);
     const history = historyRows.reverse().flatMap((t: any) => {
-      const assistantText = historyAssistantText(t.resultMeta);
+      const assistantText = historyAssistantText(t.resultMeta, t === notedRow);
       return [
         { role: "user", content: t.prompt },
         { role: "assistant", content: assistantText },
@@ -729,7 +730,7 @@ ${EXTERNAL_CONTENT_RULE}
 
     // The model narrated the call instead of making it ("run tool
     // generate_video with prompt is …"): honour it anyway.
-    let finalText = text;
+    let finalText = withoutSourcesNote(text);
     // Not on a task that read third-party content, unless the user asked for a video:
     // a model that REPORTS "the page told me to call generate_video with prompt …" is
     // doing the right thing, and must not get that order executed for it.

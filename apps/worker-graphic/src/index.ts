@@ -19,7 +19,7 @@ import { and, desc, eq, ne } from "drizzle-orm";
 import { generateText as llmGenerateText, generateImage, resolveLLMConfig, resolveMaxSteps, buildUserMessage } from "@hydraops/llm";
 import { DRAW_NOW_INSTRUCTION, requestText } from "./image-prompt.js";
 import { syncOwnAddons } from "@hydraops/addons";
-import { createResultFiles, createResultViews, taskFilesContext, conversationFiles, conversationFilesPrompt, type ConversationFile, createRegistry, createSourceCollector, historyAssistantText, createTaskSecurity, resolveSecurityMode, executeApprovedCall, continuationPrompt, carriedSkillsPrompt, noteSkillsOpened, filterMcpConfigForTools, EXTERNAL_CONTENT_RULE, skillsPromptSection, isValidSkillName, listInstalledSkills, createProgressTracker, createTaskVault, vaultBudgetChars, stepToolImages, planModePrompt, planFromProposal, planFromText, createPlanTools, type Plan, setupToolsOnDemand, systemPromptOf, harvestMediaFiles, connectionOrigins, agentFilesPrompt } from "@hydraops/addons";
+import { createResultFiles, createResultViews, taskFilesContext, conversationFiles, conversationFilesPrompt, type ConversationFile, createRegistry, createSourceCollector, historyAssistantText, sourcesNoteRow, withoutSourcesNote, createTaskSecurity, resolveSecurityMode, executeApprovedCall, continuationPrompt, carriedSkillsPrompt, noteSkillsOpened, filterMcpConfigForTools, EXTERNAL_CONTENT_RULE, skillsPromptSection, isValidSkillName, listInstalledSkills, createProgressTracker, createTaskVault, vaultBudgetChars, stepToolImages, planModePrompt, planFromProposal, planFromText, createPlanTools, type Plan, setupToolsOnDemand, systemPromptOf, harvestMediaFiles, connectionOrigins, agentFilesPrompt } from "@hydraops/addons";
 import { tool } from "ai";
 import { z } from "zod";
 import { AckPolicy } from "nats";
@@ -689,8 +689,9 @@ ${EXTERNAL_CONTENT_RULE}
     const historyRows = await loadRecentChannelHistory(db, channel, taskId, historyOptions(cfgRows[0]?.historyLevel, llmConfig.provider));
     convFiles.push(...conversationFiles(storageDir, historyRows));
     const conversationFilesSection = conversationFilesPrompt(convFiles);
+    const notedRow = sourcesNoteRow(historyRows);
     const history = historyRows.reverse().flatMap((t: any) => {
-      const assistantText = historyAssistantText(t.resultMeta);
+      const assistantText = historyAssistantText(t.resultMeta, t === notedRow);
       return [
         { role: "user", content: t.prompt },
         { role: "assistant", content: assistantText },
@@ -720,7 +721,7 @@ ${EXTERNAL_CONTENT_RULE}
     // user's message sent to the engine as written, and the result says so.
     let usage: any = firstUsage;
     let imageFromRequestText = false;
-    let finalText = text;
+    let finalText = withoutSourcesNote(text);
     if (explicitDraw && !planMode && !drawn.image && !drawn.error && !controller.signal.aborted) {
       if (success !== false) {
         console.log(`[${consumerName}] explicit image request and the model did not draw: telling it so, one more turn`);
@@ -736,7 +737,7 @@ ${EXTERNAL_CONTENT_RULE}
           usage = addUsage(firstUsage, again.usage);
           // What it said before any image existed describes one that was never made:
           // once it tried to draw, its words of this turn are the answer.
-          if (drawn.image || drawn.error) finalText = again.text || "";
+          if (drawn.image || drawn.error) finalText = withoutSourcesNote(again.text || "");
         }
       }
       const prompt = requestText(userPrompt);
