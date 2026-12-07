@@ -302,7 +302,7 @@
         <div class="field">
           <label>{{ 'config.lmstudio.model' | translate }}</label>
           @if (lms.state()?.configured) {
-            <app-lmstudio-picker />
+            <app-lmstudio-picker menuSide="left" />
           } @else {
             <p class="hint lms-save-first">{{ 'config.lmstudio.saveFirst' | translate }}</p>
           }

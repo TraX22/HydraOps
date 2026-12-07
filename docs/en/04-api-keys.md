@@ -52,7 +52,8 @@ LM Studio (0.4.0 or later) can also be set up as a server of its own, next to th
 
 1. In LM Studio, turn on the local server (Developer tab). If you turned on authentication there, create an API token.
 2. In HydraOps, go to **Settings → LM Studio**, enter the server's address (`http://127.0.0.1:1234` by default) and the token, and save.
-3. Give an agent the model **LM Studio** in the **Agents** view.
+3. In the **Agents** view, open an agent and pick its model from the **LM Studio** group of the list. The group has one entry, named after the model in use (or just "LM Studio" before one is picked). Save the agent.
+4. Open that agent's chat: the model selector is now in its header. It is shown only in the chat of an agent on LM Studio.
 
 The model is not typed: it is picked from the list of the ones LM Studio has downloaded, in **Settings → LM Studio** or in the chat header of an agent that uses LM Studio. The list shows each model's size, its context, whether it sees images, and a warning on the ones not trained to call tools.
 

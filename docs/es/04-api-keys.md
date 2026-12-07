@@ -52,7 +52,8 @@ LM Studio (0.4.0 o posterior) también se puede configurar como un servidor apar
 
 1. En LM Studio, encendé el servidor local (pestaña Developer). Si ahí activaste la autenticación, creá un token de API.
 2. En HydraOps, andá a **Configuración → LM Studio**, poné la dirección del servidor (por defecto `http://127.0.0.1:1234`) y el token, y guardá.
-3. En la vista **Agentes**, dale a un agente el modelo **LM Studio**.
+3. En la vista **Agentes**, abrí un agente y elegí su modelo del grupo **LM Studio** de la lista. El grupo tiene una sola entrada, con el nombre del modelo en uso (o solo "LM Studio" si todavía no elegiste ninguno). Guardá el agente.
+4. Abrí el chat de ese agente: el selector de modelos ya está en su encabezado. Aparece solo en el chat de un agente con LM Studio.
 
 El modelo no se escribe: se elige de la lista de los que LM Studio tiene descargados, en **Configuración → LM Studio** o en el encabezado del chat de un agente que use LM Studio. La lista muestra el tamaño de cada modelo, su contexto, si ve imágenes y un aviso en los que no están entrenados para usar herramientas.
 

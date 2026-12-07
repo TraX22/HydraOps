@@ -202,6 +202,8 @@ export class ConfigComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.fetchConfig();
+    // LM Studio's state is asked for on opening the view, not only after a save.
+    this.lms.refresh();
     this.loadChatGPT();
     this.api.getSecurityMode().subscribe({ next: r => this.securityMode.set(r.mode), error: () => {} });
     this.api.getNetworkAccess().subscribe({ next: r => this.network.set(r), error: () => {} });
