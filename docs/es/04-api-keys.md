@@ -2,7 +2,7 @@
 
 ## Poner una clave de API
 
-En **Configuración → Claves API** hay un campo por proveedor: OpenAI, Anthropic, Gemini, Groq, xAI, Mistral, DeepSeek, Qwen, Kimi, GLM, MiniMax, OpenRouter y Leonardo. Pegá la clave y guardá. No hace falta rellenarlos todos: con un proveedor ya funcionan los agentes que usen sus modelos.
+En **Configuración → Claves API** hay un campo por proveedor: OpenAI, Anthropic, Gemini, Groq, xAI, Mistral, DeepSeek, Qwen, Kimi, GLM, MiniMax, OpenRouter y Leonardo. Pegá la clave y salí del campo, o apretá Enter: se guarda en el momento, igual que el resto de esta vista, que no tiene botón Guardar. Para borrar una clave, tocá **Quitar** al lado; vaciar el campo no borra nada. No hace falta rellenarlos todos: con un proveedor ya funcionan los agentes que usen sus modelos.
 
 ![La vista Configuración, con las claves siempre enmascaradas](../img/es/config.png)
 
@@ -51,7 +51,7 @@ Si tu servidor local soporta visión (un modelo multimodal con su proyector), lo
 LM Studio (0.4.0 o posterior) también se puede configurar como un servidor aparte, al lado del modelo local de arriba, y entonces HydraOps elige y carga sus modelos por vos:
 
 1. En LM Studio, encendé el servidor local (pestaña Developer). Si ahí activaste la autenticación, creá un token de API.
-2. En HydraOps, andá a **Configuración → LM Studio**, poné la dirección del servidor (por defecto `http://127.0.0.1:1234`) y el token, y guardá.
+2. En HydraOps, andá a **Configuración → LM Studio**, poné la dirección del servidor (por defecto `http://127.0.0.1:1234`) y el token. Cada uno se guarda al salir de su campo.
 3. En la vista **Agentes**, abrí un agente y elegí su modelo del grupo **LM Studio** de la lista. El grupo tiene una sola entrada, con el nombre del modelo en uso (o solo "LM Studio" si todavía no elegiste ninguno). Guardá el agente.
 4. Abrí el chat de ese agente: el selector de modelos ya está en su encabezado. Aparece solo en el chat de un agente con LM Studio.
 
