@@ -17,6 +17,7 @@ import { parseEnvelope, buildEnvelope } from "@hydraops/events";
 import { connectNats, ensureEventsStream, getJs, publishJson, subjectForType, createCancelRegistry } from "@hydraops/nats";
 import { and, desc, eq, ne } from "drizzle-orm";
 import { generateText as llmGenerateText, generateImage, resolveLLMConfig, resolveMaxSteps, buildUserMessage } from "@hydraops/llm";
+import { DRAW_NOW_INSTRUCTION, requestText } from "./image-prompt.js";
 import { syncOwnAddons } from "@hydraops/addons";
 import { createResultFiles, createResultViews, taskFilesContext, conversationFiles, conversationFilesPrompt, type ConversationFile, createRegistry, createSourceCollector, historyAssistantText, createTaskSecurity, resolveSecurityMode, executeApprovedCall, continuationPrompt, carriedSkillsPrompt, noteSkillsOpened, filterMcpConfigForTools, EXTERNAL_CONTENT_RULE, skillsPromptSection, isValidSkillName, listInstalledSkills, createProgressTracker, createTaskVault, vaultBudgetChars, stepToolImages, planModePrompt, planFromProposal, planFromText, createPlanTools, type Plan, setupToolsOnDemand, systemPromptOf, harvestMediaFiles, connectionOrigins, agentFilesPrompt } from "@hydraops/addons";
 import { tool } from "ai";
@@ -176,6 +177,17 @@ function leakedToolPrompt(text: string, tool: string): string | null {
 function stripToolNarration(text: string, tool: string): string {
   const cut = text.search(new RegExp(`[^.\\n]*\\b${tool}\\b`, "i"));
   return cut > 0 ? text.slice(0, cut).trim() : "";
+}
+
+/** The token counts of two model calls of one task, added; whatever else the first one reports is kept. */
+function addUsage(a: any, b: any): any {
+  if (!b || typeof b !== "object") return a;
+  if (!a || typeof a !== "object") return b;
+  const out: any = { ...a };
+  for (const k of ["inputTokens", "outputTokens", "totalTokens"]) {
+    if (typeof a[k] === "number" || typeof b[k] === "number") out[k] = (Number(a[k]) || 0) + (Number(b[k]) || 0);
+  }
+  return out;
 }
 
 // agentConfigs.resolution (aspect) → concrete image dimensions
@@ -690,27 +702,59 @@ ${EXTERNAL_CONTENT_RULE}
     // What each model step carried (see @hydraops/llm StepBreakdown), kept with the result.
     let stepBreakdown: any[] = [];
     const modelTools = { ...toolsForModel, ...(onDemand?.tools ?? {}) };
-    const { text, usage, success, error, errorCode } = await llmGenerateText(
+    const userMessage = await buildUserMessage(userPrompt, rootDir);
+    const fullSystemPrompt = systemPromptOf([systemPrompt, skillsSection], [agenda, planSection, vault.promptSection(), conversationFilesSection], onDemand?.promptSection ?? "");
+    const llmOptions = { abortSignal: controller.signal, prepareStep: (step: any) => vault.prepareStep(step), stepImages: stepToolImages, maxSteps: resolveMaxSteps(cfgRows[0]?.maxSteps), ...(onDemand ? onDemand.llmOptionsFor(modelTools) : {}), onBreakdown: (b: any[]) => { stepBreakdown = [...stepBreakdown, ...b]; } };
+    const { text, usage: firstUsage, success, error, errorCode } = await llmGenerateText(
       llmConfig,
-      [...history, await buildUserMessage(userPrompt, rootDir)],
-      systemPromptOf([systemPrompt, skillsSection], [agenda, planSection, vault.promptSection(), conversationFilesSection], onDemand?.promptSection ?? ""),
+      [...history, userMessage],
+      fullSystemPrompt,
       modelTools,
       rawToolsForModel,
-      { abortSignal: controller.signal, prepareStep: (step: any) => vault.prepareStep(step), stepImages: stepToolImages, maxSteps: resolveMaxSteps(cfgRows[0]?.maxSteps), ...(onDemand ? onDemand.llmOptionsFor(modelTools) : {}), onBreakdown: (b: any[]) => { stepBreakdown = b; } }
+      llmOptions,
     );
 
-    // Explicit request but the model never drew (weak/local models): fall back
-    // to the engine with the raw prompt, as the old draw path did.
+    // Explicit request but the model never drew. It is told so and gets one more turn with
+    // the same tools (see image-prompt.ts): it can look up what it lacks and call
+    // generate_image with a prompt of its own. Only when it still does not draw is the
+    // user's message sent to the engine as written, and the result says so.
+    let usage: any = firstUsage;
+    let imageFromRequestText = false;
+    let finalText = text;
     if (explicitDraw && !planMode && !drawn.image && !drawn.error && !controller.signal.aborted) {
-      taskSecurity.beforeCall("generate_image", { sensitive: true }, { prompt: userPrompt, via: "explicit request" });
-      const r = await drawToStorage(taskId!, agentCfg, getGlobalConfig, userPrompt);
-      if (r.relPath) drawn.image = { relPath: r.relPath, sourceUrl: r.sourceUrl, engine: r.engine };
-      else drawn.error = r.error ?? "unknown error";
+      if (success !== false) {
+        console.log(`[${consumerName}] explicit image request and the model did not draw: telling it so, one more turn`);
+        const again = await llmGenerateText(
+          llmConfig,
+          [...history, userMessage, ...(text ? [{ role: "assistant" as const, content: text }] : []), { role: "user" as const, content: DRAW_NOW_INSTRUCTION }],
+          fullSystemPrompt,
+          modelTools,
+          rawToolsForModel,
+          llmOptions,
+        ).catch(() => null);
+        if (again) {
+          usage = addUsage(firstUsage, again.usage);
+          // What it said before any image existed describes one that was never made:
+          // once it tried to draw, its words of this turn are the answer.
+          if (drawn.image || drawn.error) finalText = again.text || "";
+        }
+      }
+      const prompt = requestText(userPrompt);
+      // (A message that is only attachments has no text to draw from.)
+      if (!drawn.image && !drawn.error && prompt && !controller.signal.aborted) {
+        console.log(`[${consumerName}] the model did not draw: rendering with the user's message as written`);
+        taskSecurity.beforeCall("generate_image", { sensitive: true }, { prompt, via: "explicit request" });
+        const r = await drawToStorage(taskId!, agentCfg, getGlobalConfig, prompt, controller.signal);
+        if (r.relPath) {
+          drawn.image = { relPath: r.relPath, sourceUrl: r.sourceUrl, engine: r.engine };
+          imageFromRequestText = true;
+          finalText = "";
+        } else drawn.error = r.error ?? "unknown error";
+      }
     }
 
     // The model narrated the call instead of making it (seen with grok-4.3:
     // "run tool generate_image with prompt is …"): honour it anyway.
-    let finalText = text;
     // Not on a task that read third-party content, unless the user asked for an image:
     // a model that REPORTS "the page told me to call generate_image with prompt …" is
     // doing the right thing, and must not get that order executed for it.
@@ -718,8 +762,8 @@ ${EXTERNAL_CONTENT_RULE}
     if (!drawn.image && !drawn.error && narrationAllowed && /\bgenerate_image\b/i.test(text || "")) {
       const leaked = leakedToolPrompt(text, "generate_image");
       console.warn(`[${consumerName}] model narrated a generate_image call instead of making it — rendering with ${leaked ? "its own prompt" : "the user's prompt"}`);
-      taskSecurity.beforeCall("generate_image", { sensitive: true }, { prompt: leaked ?? userPrompt, via: "narrated call" });
-      const r = await drawToStorage(taskId!, agentCfg, getGlobalConfig, leaked ?? userPrompt);
+      taskSecurity.beforeCall("generate_image", { sensitive: true }, { prompt: leaked ?? requestText(userPrompt), via: "narrated call" });
+      const r = await drawToStorage(taskId!, agentCfg, getGlobalConfig, leaked ?? requestText(userPrompt));
       if (r.relPath) drawn.image = { relPath: r.relPath, sourceUrl: r.sourceUrl, engine: r.engine };
       else drawn.error = r.error ?? "unknown error";
       finalText = stripToolNarration(text, "generate_image");
@@ -735,6 +779,7 @@ ${EXTERNAL_CONTENT_RULE}
         imageUrl: drawn.image.relPath,
         sourceUrl: drawn.image.sourceUrl,
         imageModel: drawn.image.engine,
+        ...(imageFromRequestText ? { imageFromRequestText: true } : {}),
       });
       if (!finalText) resultMeta.text = "🖼️ Imagen generada.";
     } else if (drawn.error && !finalText) {

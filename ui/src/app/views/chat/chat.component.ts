@@ -739,6 +739,11 @@ export class ChatComponent implements OnInit, OnDestroy {
     return raw.filter((n): n is string => typeof n === 'string' && /^[\w.:-]{1,80}$/.test(n)).slice(0, 8);
   }
 
+  /** The image was made from the user's message as written: the model wrote no prompt for the engine (the worker says so in the result). */
+  imageFromRequestText(msg: ChatMessage): boolean {
+    return (msg.resultMeta as Record<string, unknown> | undefined)?.['imageFromRequestText'] === true;
+  }
+
   sources(msg: ChatMessage): { url: string; title?: string; kind: string; host: string; via?: string }[] {
     const raw = (msg.resultMeta as Record<string, unknown> | undefined)?.['sources'];
     if (!Array.isArray(raw)) return [];
