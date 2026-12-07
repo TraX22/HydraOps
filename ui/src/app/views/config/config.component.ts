@@ -1,4 +1,5 @@
 import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { ApiService, AppConfig, ChatGPTStatus, ModelOption } from '../../services/api.service';
@@ -17,7 +18,7 @@ export interface DesktopSettings {
 @Component({
   selector: 'app-config',
   standalone: true,
-  imports: [FormsModule, TranslatePipe, IconComponent, LmStudioPickerComponent],
+  imports: [FormsModule, NgTemplateOutlet, TranslatePipe, IconComponent, LmStudioPickerComponent],
   templateUrl: './config.component.html',
   styleUrl: './config.component.css',
 })
@@ -28,8 +29,11 @@ export class ConfigComponent implements OnInit, OnDestroy {
   readonly lms = inject(LmStudioService);
   config = signal<Partial<AppConfig>>({});
   models = signal<ModelOption[]>([]);
-  isSaving = signal(false);
-  saveSuccess = signal(false);
+  // There is no Save button: each field is saved on its own, when a choice is made or when a
+  // typed field is left. `stored` is what the server has; a field is sent when it differs.
+  readonly stored = signal<Record<string, unknown>>({});
+  // Per field: being saved, saved (for a moment) or failed (until it is saved).
+  readonly fieldState = signal<Record<string, 'saving' | 'saved' | 'error'>>({});
 
   // Saved default model that no longer exists in the providers' lists (e.g. the
   // local LLM was renamed) — rendered as its own option so the select is never blank.
@@ -62,6 +66,9 @@ export class ConfigComponent implements OnInit, OnDestroy {
     { key: 'qwenKey', label: 'Qwen' },
     { key: 'xaiKey', label: 'xAI / Grok' },
   ];
+
+  // Keys and tokens. One of these left empty deletes nothing: only its "Remove" button does.
+  private readonly secrets = new Set([...this.apiKeyFields.map(f => f.key), 'localLlmKey', 'lmstudioKey']);
 
   // Strips the redundant "APIkey · Company:" prefix for display inside a group.
   modelLabel = modelLabel;
@@ -139,7 +146,11 @@ export class ConfigComponent implements OnInit, OnDestroy {
     this.chatgptPoll = undefined;
   }
 
-  ngOnDestroy(): void { this.stopChatGPTWatch(); }
+  ngOnDestroy(): void {
+    this.stopChatGPTWatch();
+    // A field still being typed in when the view is left (a shortcut, the back button).
+    for (const key of Object.keys(this.config())) this.commit(key);
+  }
 
   connectChatGPT(): void {
     this.chatgptBusy.set(true);
@@ -215,7 +226,7 @@ export class ConfigComponent implements OnInit, OnDestroy {
   }
 
   fetchConfig(): void {
-    this.api.getConfig().subscribe(c => this.config.set(c));
+    this.api.getConfig().subscribe(c => { this.config.set(c); this.stored.set({ ...c }); });
     this.api.getModels().subscribe(m => this.models.set(m));
     this.api.getCalendarSettings().subscribe({ next: s => { this.systemTz.set(s.system); this.calendarTz.set(s.timezone === s.system ? '' : s.timezone); }, error: () => {} });
     this.api.getTimezones().subscribe({ next: t => this.timezones.set(t.timezones), error: () => {} });
@@ -239,17 +250,70 @@ export class ConfigComponent implements OnInit, OnDestroy {
     this.config.update(c => ({ ...c, [key]: value }));
   }
 
-  save(): void {
-    this.isSaving.set(true);
-    this.api.saveConfig(this.config()).subscribe({
+  private valueOf(source: object, key: string): string {
+    const v = (source as Record<string, unknown>)[key];
+    return typeof v === 'string' ? v : '';
+  }
+
+  /** Whether the server has a value for this key or token (its "Remove" button shows then). */
+  hasStored(key: string): boolean {
+    return this.valueOf(this.stored(), key) !== '';
+  }
+
+  /** A choice (a list, a button): kept and saved at once. */
+  choose(key: string, value: string): void {
+    this.updateField(key, value);
+    this.commit(key);
+  }
+
+  /** Saves one field if it changed. Called when a typed field is left or Enter is pressed in it. */
+  commit(key: string, field?: EventTarget | null): void {
+    const value = this.valueOf(this.config(), key);
+    const before = this.valueOf(this.stored(), key);
+    if (typeof (this.config() as Record<string, unknown>)[key] !== 'string' || value === before) return;
+    // A key left empty, or its masked value edited by hand, is put back as it was.
+    if (this.secrets.has(key) && (value.trim() === '' || value.includes('...............'))) {
+      this.updateField(key, before);
+      // Typed and left in one go, the view may not have drawn in between: put it back by hand.
+      if (field instanceof HTMLInputElement) field.value = before;
+      return;
+    }
+    this.send(key, value);
+  }
+
+  removeSecret(key: string): void {
+    this.updateField(key, '');
+    this.send(key, '');
+  }
+
+  private setFieldState(key: string, state: 'saving' | 'saved' | 'error' | null): void {
+    this.fieldState.update(s => {
+      const next = { ...s };
+      if (state) next[key] = state; else delete next[key];
+      return next;
+    });
+  }
+
+  private send(key: string, value: string): void {
+    this.setFieldState(key, 'saving');
+    this.api.saveConfig({ [key]: value } as Partial<AppConfig>).subscribe({
       next: () => {
-        this.isSaving.set(false);
-        this.saveSuccess.set(true);
-        setTimeout(() => this.saveSuccess.set(false), 3000);
-        this.api.getModels().subscribe(m => this.models.set(m));
-        this.lms.refresh();
+        this.stored.update(s => ({ ...s, [key]: value }));
+        this.setFieldState(key, 'saved');
+        setTimeout(() => { if (this.fieldState()[key] === 'saved') this.setFieldState(key, null); }, 2500);
+        const local = key.startsWith('localLlm') || key.startsWith('lmstudio');
+        if (this.secrets.has(key)) {
+          // The server answers a stored key masked: show that, unless it was typed over meanwhile.
+          this.api.getConfig().subscribe(c => {
+            const masked = this.valueOf(c, key);
+            this.stored.update(s => ({ ...s, [key]: masked }));
+            if (this.valueOf(this.config(), key) === value) this.updateField(key, masked);
+          });
+        }
+        if (this.secrets.has(key) || local) this.api.getModels().subscribe(m => this.models.set(m));
+        if (key.startsWith('lmstudio')) this.lms.refresh();
       },
-      error: () => this.isSaving.set(false),
+      error: () => this.setFieldState(key, 'error'),
     });
   }
 

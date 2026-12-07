@@ -73,7 +73,14 @@
 }
 .level-btn.active { background: var(--accent); color: white; border-color: var(--accent); }
 
-.config-footer { margin-top: 24px; padding-bottom: 24px; }
+.config-sections { padding-bottom: 24px; }
+/* Each field says on its own that it was saved, or that it could not be. */
+.saved-inline { color: var(--text-secondary); font-weight: 400; }
+.save-failed { color: var(--status-error); font-weight: 500; }
+h3 .saved-inline, h3 .save-failed { font-size: 12px; }
+/* A key or token with its "Remove" button. */
+.secret-row { display: flex; gap: 8px; align-items: center; }
+.secret-row input { flex: 1; min-width: 0; }
 .save-btn {
   padding: 10px 32px;
   background: var(--accent);

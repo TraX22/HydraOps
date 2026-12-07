@@ -2,7 +2,7 @@
 
 ## Adding an API key
 
-In **Settings → API Keys** there is one field per provider: OpenAI, Anthropic, Gemini, Groq, xAI, Mistral, DeepSeek, Qwen, Kimi, GLM, MiniMax, OpenRouter and Leonardo. Paste the key and save. You don't need to fill them all: with one provider, every agent using its models already works.
+In **Settings → API Keys** there is one field per provider: OpenAI, Anthropic, Gemini, Groq, xAI, Mistral, DeepSeek, Qwen, Kimi, GLM, MiniMax, OpenRouter and Leonardo. Paste the key and leave the field, or press Enter: it is saved at once, and so is every other setting of this view, which has no Save button. To delete a key, press **Remove** next to it; emptying the field deletes nothing. You don't need to fill them all: with one provider, every agent using its models already works.
 
 ![The Settings view, keys always masked](../img/en/config.png)
 
@@ -51,7 +51,7 @@ If your local server supports vision (a multimodal model with its projector), ag
 LM Studio (0.4.0 or later) can also be set up as a server of its own, next to the local model above, and then HydraOps picks and loads its models for you:
 
 1. In LM Studio, turn on the local server (Developer tab). If you turned on authentication there, create an API token.
-2. In HydraOps, go to **Settings → LM Studio**, enter the server's address (`http://127.0.0.1:1234` by default) and the token, and save.
+2. In HydraOps, go to **Settings → LM Studio**, enter the server's address (`http://127.0.0.1:1234` by default) and the token. Each is saved when you leave its field.
 3. In the **Agents** view, open an agent and pick its model from the **LM Studio** group of the list. The group has one entry, named after the model in use (or just "LM Studio" before one is picked). Save the agent.
 4. Open that agent's chat: the model selector is now in its header. It is shown only in the chat of an agent on LM Studio.
 

@@ -1,3 +1,12 @@
+<!-- What a field says about its own saving: there is no Save button. -->
+<ng-template #saveState let-key>
+  @switch (fieldState()[key]) {
+    @case ('saving') { <span class="saved-inline" [attr.data-save]="key"> · {{ 'common.saving' | translate }}</span> }
+    @case ('saved') { <span class="saved-inline" [attr.data-save]="key"> · {{ 'common.saved' | translate }}</span> }
+    @case ('error') { <span class="save-failed" [attr.data-save]="key" role="alert"> · {{ 'config.autosave.failed' | translate }}</span> }
+  }
+</ng-template>
+
 <div class="config-view">
   <div class="config-header">
     <h2>{{ 'config.title' | translate }}</h2>
@@ -13,10 +22,15 @@
       <div class="fields-grid">
         @for (field of apiKeyFields; track field.key) {
           <div class="field">
-            <label>{{ field.label }}</label>
-            <input type="password" [value]="$any(config())[field.key] ?? ''"
-                   (input)="updateField(field.key, $any($event.target).value)"
-                   placeholder="sk-..." />
+            <label>{{ field.label }}<ng-container *ngTemplateOutlet="saveState; context: { $implicit: field.key }" /></label>
+            <div class="secret-row">
+              <input type="password" [attr.data-field]="field.key" [value]="$any(config())[field.key] ?? ''"
+                     (input)="updateField(field.key, $any($event.target).value)" (change)="commit(field.key, $event.target)"
+                     placeholder="sk-..." />
+              @if (hasStored(field.key)) {
+                <button class="level-btn" [attr.data-remove]="field.key" (click)="removeSecret(field.key)">{{ 'config.autosave.remove' | translate }}</button>
+              }
+            </div>
           </div>
         }
       </div>
@@ -107,10 +121,10 @@
 
     <!-- Default Model -->
     <section class="config-section">
-      <h3>{{ 'config.defaultModel' | translate }}</h3>
-      <select class="model-select"
+      <h3>{{ 'config.defaultModel' | translate }}<ng-container *ngTemplateOutlet="saveState; context: { $implicit: 'defaultModel' }" /></h3>
+      <select class="model-select" data-field="defaultModel"
               [ngModel]="config().defaultModel ?? ''"
-              (ngModelChange)="updateField('defaultModel', $event)">
+              (ngModelChange)="choose('defaultModel', $event)">
         <option value="">{{ 'config.selectModel' | translate }}</option>
         @if (missingModel(); as mm) {
           <option [value]="mm">⚠ {{ mm }} — {{ 'config.modelUnavailable' | translate }}</option>
@@ -127,11 +141,11 @@
 
     <!-- Tools on demand: the model gets an index of its tools and loads definitions as it needs them -->
     <section class="config-section">
-      <h3>{{ 'config.toolsOnDemand.title' | translate }}</h3>
+      <h3>{{ 'config.toolsOnDemand.title' | translate }}<ng-container *ngTemplateOutlet="saveState; context: { $implicit: 'toolsOnDemand' }" /></h3>
       <p class="hint">{{ 'config.toolsOnDemand.hint' | translate }}</p>
       <div class="log-levels">
         @for (v of ['on', 'off']; track v) {
-          <button class="level-btn" [class.active]="(config().toolsOnDemand || 'on') === v" (click)="updateField('toolsOnDemand', v)">
+          <button class="level-btn" [class.active]="(config().toolsOnDemand || 'on') === v" (click)="choose('toolsOnDemand', v)">
             {{ ('config.toolsOnDemand.' + v) | translate }}
           </button>
         }
@@ -144,20 +158,20 @@
       <p class="hint">{{ 'config.roundTimeout.hint' | translate }}</p>
       <div class="fields-grid">
         <div class="field">
-          <label>{{ 'config.roundTimeout.label' | translate }}</label>
-          <input type="number" min="1" max="25" step="1" [value]="config().roundTimeoutMin ?? ''"
+          <label>{{ 'config.roundTimeout.label' | translate }}<ng-container *ngTemplateOutlet="saveState; context: { $implicit: 'roundTimeoutMin' }" /></label>
+          <input type="number" min="1" max="25" step="1" data-field="roundTimeoutMin" [value]="config().roundTimeoutMin ?? ''"
                  [placeholder]="'config.roundTimeout.placeholder' | translate"
-                 (input)="updateField('roundTimeoutMin', $any($event.target).value)" />
+                 (input)="updateField('roundTimeoutMin', $any($event.target).value)" (change)="commit('roundTimeoutMin')" />
         </div>
       </div>
     </section>
 
     <!-- Routing model: who hands out the main chat's messages (ROUTER_MODEL) -->
     <section class="config-section">
-      <h3>{{ 'config.routerModel' | translate }}</h3>
-      <select class="model-select"
+      <h3>{{ 'config.routerModel' | translate }}<ng-container *ngTemplateOutlet="saveState; context: { $implicit: 'routerModel' }" /></h3>
+      <select class="model-select" data-field="routerModel"
               [ngModel]="config().routerModel ?? ''"
-              (ngModelChange)="updateField('routerModel', $event)">
+              (ngModelChange)="choose('routerModel', $event)">
         <option value="">{{ 'config.routerSameAsDefault' | translate }}</option>
         @if (missingRouterModel(); as mm) {
           <option [value]="mm">⚠ {{ mm }} — {{ 'config.modelUnavailable' | translate }}</option>
@@ -265,20 +279,25 @@
       <h3>{{ 'config.localLlm' | translate }}</h3>
       <div class="fields-grid">
         <div class="field">
-          <label>URL</label>
-          <input type="text" [value]="config().localLlmUrl ?? ''"
-                 (input)="updateField('localLlmUrl', $any($event.target).value)"
+          <label>URL<ng-container *ngTemplateOutlet="saveState; context: { $implicit: 'localLlmUrl' }" /></label>
+          <input type="text" data-field="localLlmUrl" [value]="config().localLlmUrl ?? ''"
+                 (input)="updateField('localLlmUrl', $any($event.target).value)" (change)="commit('localLlmUrl')"
                  placeholder="http://127.0.0.1:8080/v1" />
         </div>
         <div class="field">
-          <label>Model</label>
-          <input type="text" [value]="config().localLlmModel ?? ''"
-                 (input)="updateField('localLlmModel', $any($event.target).value)" />
+          <label>Model<ng-container *ngTemplateOutlet="saveState; context: { $implicit: 'localLlmModel' }" /></label>
+          <input type="text" data-field="localLlmModel" [value]="config().localLlmModel ?? ''"
+                 (input)="updateField('localLlmModel', $any($event.target).value)" (change)="commit('localLlmModel')" />
         </div>
         <div class="field">
-          <label>API Key</label>
-          <input type="password" [value]="config().localLlmKey ?? ''"
-                 (input)="updateField('localLlmKey', $any($event.target).value)" />
+          <label>API Key<ng-container *ngTemplateOutlet="saveState; context: { $implicit: 'localLlmKey' }" /></label>
+          <div class="secret-row">
+            <input type="password" data-field="localLlmKey" [value]="config().localLlmKey ?? ''"
+                   (input)="updateField('localLlmKey', $any($event.target).value)" (change)="commit('localLlmKey', $event.target)" />
+            @if (hasStored('localLlmKey')) {
+              <button class="level-btn" data-remove="localLlmKey" (click)="removeSecret('localLlmKey')">{{ 'config.autosave.remove' | translate }}</button>
+            }
+          </div>
         </div>
       </div>
     </section>
@@ -289,15 +308,20 @@
       <p class="hint">{{ 'config.lmstudio.hint' | translate }}</p>
       <div class="fields-grid">
         <div class="field">
-          <label>URL</label>
-          <input type="text" [value]="config().lmstudioUrl ?? ''"
-                 (input)="updateField('lmstudioUrl', $any($event.target).value)"
+          <label>URL<ng-container *ngTemplateOutlet="saveState; context: { $implicit: 'lmstudioUrl' }" /></label>
+          <input type="text" data-field="lmstudioUrl" [value]="config().lmstudioUrl ?? ''"
+                 (input)="updateField('lmstudioUrl', $any($event.target).value)" (change)="commit('lmstudioUrl')"
                  placeholder="http://127.0.0.1:1234" />
         </div>
         <div class="field">
-          <label>{{ 'config.lmstudio.token' | translate }}</label>
-          <input type="password" [value]="config().lmstudioKey ?? ''"
-                 (input)="updateField('lmstudioKey', $any($event.target).value)" />
+          <label>{{ 'config.lmstudio.token' | translate }}<ng-container *ngTemplateOutlet="saveState; context: { $implicit: 'lmstudioKey' }" /></label>
+          <div class="secret-row">
+            <input type="password" data-field="lmstudioKey" [value]="config().lmstudioKey ?? ''"
+                   (input)="updateField('lmstudioKey', $any($event.target).value)" (change)="commit('lmstudioKey', $event.target)" />
+            @if (hasStored('lmstudioKey')) {
+              <button class="level-btn" data-remove="lmstudioKey" (click)="removeSecret('lmstudioKey')">{{ 'config.autosave.remove' | translate }}</button>
+            }
+          </div>
         </div>
         <div class="field">
           <label>{{ 'config.lmstudio.model' | translate }}</label>
@@ -312,24 +336,15 @@
 
     <!-- Log Level -->
     <section class="config-section">
-      <h3>{{ 'config.logLevel' | translate }}</h3>
+      <h3>{{ 'config.logLevel' | translate }}<ng-container *ngTemplateOutlet="saveState; context: { $implicit: 'logLevel' }" /></h3>
       <div class="log-levels">
         @for (level of ['error', 'warn', 'info', 'debug']; track level) {
           <button class="level-btn" [class.active]="config().logLevel === level"
-                  (click)="updateField('logLevel', level)">
+                  (click)="choose('logLevel', level)">
             {{ level }}
           </button>
         }
       </div>
     </section>
-  </div>
-
-  <!-- Save -->
-  <div class="config-footer">
-    <button class="save-btn" (click)="save()" [disabled]="isSaving()">
-      @if (isSaving()) { {{ 'common.saving' | translate }} }
-      @else if (saveSuccess()) { <app-icon name="check" /> {{ 'common.saved' | translate }} }
-      @else { {{ 'common.save' | translate }} }
-    </button>
   </div>
 </div>

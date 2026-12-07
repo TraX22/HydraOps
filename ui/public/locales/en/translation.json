@@ -781,11 +781,15 @@
     }
   },
   "config": {
+    "autosave": {
+      "failed": "It could not be saved.",
+      "remove": "Remove"
+    },
     "lmstudio": {
       "hint": "The address of LM Studio's local server (http://127.0.0.1:1234 by default) and its API token, if it asks for one. The model is picked from LM Studio's own list, here or in the chat header of an agent that uses LM Studio.",
       "token": "API token",
       "model": "Model in use",
-      "saveFirst": "Save the address to see the models."
+      "saveFirst": "Enter the address to see the models."
     },
     "title": "Configuration",
     "apiKeys": "API Keys",

@@ -781,11 +781,15 @@
     }
   },
   "config": {
+    "autosave": {
+      "failed": "Impossibile salvare.",
+      "remove": "Rimuovi"
+    },
     "lmstudio": {
       "hint": "L'indirizzo del server locale di LM Studio (http://127.0.0.1:1234 per impostazione predefinita) e il suo token API, se lo richiede. Il modello si sceglie dall'elenco di LM Studio, qui o nell'intestazione della chat di un agente che usa LM Studio.",
       "token": "Token API",
       "model": "Modello in uso",
-      "saveFirst": "Salva l'indirizzo per vedere i modelli."
+      "saveFirst": "Inserisci l'indirizzo per vedere i modelli."
     },
     "title": "Impostazioni",
     "apiKeys": "Chiavi API",
