@@ -17,7 +17,7 @@ import { connectNats, ensureEventsStream, getJs, publishJson, subjectForType, cr
 import { eq, and, desc, ne } from "drizzle-orm";
 import { generateText as llmGenerateText, resolveLLMConfig, resolveMaxSteps, buildUserMessage } from "@hydraops/llm";
 import { syncOwnAddons } from "@hydraops/addons";
-import { createResultFiles, createResultViews, taskFilesContext, conversationFiles, conversationFilesPrompt, type ConversationFile, createRegistry, createSourceCollector, historyAssistantText, createTaskSecurity, resolveSecurityMode, executeApprovedCall, continuationPrompt, carriedSkillsPrompt, noteSkillsOpened, filterMcpConfigForTools, EXTERNAL_CONTENT_RULE, skillsPromptSection, isValidSkillName, listInstalledSkills, createProgressTracker, createTaskVault, vaultBudgetChars, stepToolImages, planModePrompt, planFromProposal, planFromText, createPlanTools, type Plan, setupToolsOnDemand, systemPromptOf, harvestMediaFiles, connectionOrigins, agentFilesPrompt } from "@hydraops/addons";
+import { createResultFiles, createResultViews, taskFilesContext, conversationFiles, conversationFilesPrompt, type ConversationFile, createRegistry, createSourceCollector, historyAssistantText, sourcesNoteRow, withoutSourcesNote, createTaskSecurity, resolveSecurityMode, executeApprovedCall, continuationPrompt, carriedSkillsPrompt, noteSkillsOpened, filterMcpConfigForTools, EXTERNAL_CONTENT_RULE, skillsPromptSection, isValidSkillName, listInstalledSkills, createProgressTracker, createTaskVault, vaultBudgetChars, stepToolImages, planModePrompt, planFromProposal, planFromText, createPlanTools, type Plan, setupToolsOnDemand, systemPromptOf, harvestMediaFiles, connectionOrigins, agentFilesPrompt } from "@hydraops/addons";
 import { AckPolicy } from "nats";
 
 const WORKER_TYPE = "general";
@@ -558,8 +558,9 @@ ${EXTERNAL_CONTENT_RULE}
     const historyRows = await loadRecentChannelHistory(db, channel, taskId, historyOptions(cfgRows[0]?.historyLevel, llmConfig.provider));
     convFiles.push(...conversationFiles(storageDir, historyRows));
     const conversationFilesSection = conversationFilesPrompt(convFiles);
+    const notedRow = sourcesNoteRow(historyRows);
     const history = historyRows.reverse().flatMap((t: any) => {
-      const assistantText = historyAssistantText(t.resultMeta);
+      const assistantText = historyAssistantText(t.resultMeta, t === notedRow);
       return [
         { role: "user", content: t.prompt },
         { role: "assistant", content: assistantText },
@@ -603,7 +604,7 @@ ${EXTERNAL_CONTENT_RULE}
 
     // A scheduled task's answer loses the items its earlier runs already delivered; when
     // nothing is left, it becomes one line (the record and the filter: @hydraops/db cron-dedup.ts).
-    let text = draftText;
+    let text = withoutSourcesNote(draftText);
     if (success && text) {
       try {
         const filtered = await filterCronAnswer(db, taskId, text, sourceCollector.list());
