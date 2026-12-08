@@ -59,6 +59,7 @@
   }
 
   @if (notice(); as n) { <div class="scan after" [class.ok]="n.kind === 'ok'" [class.warn]="n.kind === 'warn'">{{ n.text }}</div> }
+  @if (error()) { <p class="notice bad" data-conn="error">{{ error() }}</p> }
 
   <!-- On this computer: from the catalog, and the ones set up by hand in Add-ons -->
   <div class="sec">
@@ -114,7 +115,6 @@
     </table>
   </div>
   <p class="tool-hint">{{ 'herramientas.connections.manualHint' | translate }}</p>
-  @if (error()) { <p class="notice bad">{{ error() }}</p> }
 </div>
 
 <!-- Preview: what it needs, how it starts and what each tool does, before installing -->
@@ -248,6 +248,7 @@
         @if (d.preset.homepage) { <a class="hint-link" [href]="d.preset.homepage" target="_blank" rel="noopener">{{ d.preset.homepage }}</a> }
       </div>
     }
+    @if (error()) { <p class="notice bad" data-conn="drawer-error">{{ error() }}</p> }
     <div class="drawer-foot">
       <button class="ibtn" (click)="closePreview()">{{ 'common.close' | translate }}</button>
       @if (actionLabel(p); as label) {

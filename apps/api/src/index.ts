@@ -7488,6 +7488,11 @@ async function loadPresetsCatalog(refresh = false): Promise<CatalogPreset[]> {
 }
 
 /** Downloads a preset (and its README), each checked against the index's sha256, and validates it. */
+/** The catalog's entry was read, and this version of the app does not take it. `detail` says why. */
+class InvalidPresetError extends Error {
+  constructor(public detail: string) { super(`invalid preset: ${detail}`); }
+}
+
 async function downloadPreset(entry: CatalogPreset): Promise<{ preset: ConnectionPreset; readme: string }> {
   const fetchChecked = async (file: string) => {
     const f = entry.files.find((x) => x.path === file);
@@ -7497,7 +7502,7 @@ async function downloadPreset(entry: CatalogPreset): Promise<{ preset: Connectio
     return buf.toString("utf-8");
   };
   const parsed = parsePreset(JSON.parse((await fetchChecked("preset.json"))!));
-  if ("error" in parsed) throw new Error(`invalid preset: ${parsed.error}`);
+  if ("error" in parsed) throw new InvalidPresetError(String(parsed.error).slice(0, 160));
   if (parsed.preset.name !== entry.name) throw new Error("preset name does not match its folder");
   return { preset: parsed.preset, readme: (await fetchChecked("README.md")) ?? "" };
 }
@@ -7648,6 +7653,7 @@ api.get("/connections/catalog/:name", connectionsLimiter, async (req, res) => {
     });
   } catch (err: any) {
     console.warn("[api] connection preview failed:", err?.message ?? err);
+    if (err instanceof InvalidPresetError) return res.status(422).json({ error: "invalid_preset", detail: err.detail });
     res.status(502).json({ error: "catalog_unavailable" });
   }
 });
@@ -7673,6 +7679,8 @@ api.post("/connections/catalog/:name/install", connectionsLimiter, async (req, r
     res.json({ success: true, server: preset.title, version: preset.version, launcherFound: await launcherFound(preset.requires.launcher) });
   } catch (err: any) {
     console.error("[api] connection install failed:", err?.message ?? err);
+    // The entry itself is the problem: say which rule it breaks, so the user knows a retry will not help.
+    if (err instanceof InvalidPresetError) return res.status(422).json({ error: "invalid_preset", detail: err.detail });
     res.status(502).json({ error: "install_failed" });
   }
 });

@@ -136,11 +136,16 @@ export class ConnectionsCardComponent implements OnInit, OnDestroy {
       },
       error: err => {
         this.busy.set(null);
-        const code = err?.error?.error;
-        this.error.set(this.translate.instant(
-          code === 'name_taken' ? 'herramientas.connections.takenWarn' : code === 'modified' ? 'herramientas.connections.modifiedWarn' : 'herramientas.connections.installError'));
+        this.error.set(this.failureText(err, 'herramientas.connections.installError'));
       },
     });
+  }
+
+  /** Why the catalog's entry could not be read or installed, in words; `fallback` when the app gave no reason. */
+  private failureText(err: any, fallback: string): string {
+    const code = err?.error?.error;
+    if (code === 'invalid_preset') return this.translate.instant('herramientas.connections.invalidPreset', { detail: String(err?.error?.detail ?? '') });
+    return this.translate.instant(code === 'name_taken' ? 'herramientas.connections.takenWarn' : code === 'modified' ? 'herramientas.connections.modifiedWarn' : fallback);
   }
 
   /** Install / update / replace from the preview, asking first when it overwrites something of the user's. */
@@ -190,7 +195,7 @@ export class ConnectionsCardComponent implements OnInit, OnDestroy {
     this.envNotice.set(null);
     this.api.previewConnection(name).subscribe({
       next: data => { this.envDraft.set({ ...(data.installed?.env ?? {}) }); this.patchPreview({ loading: false, data, version: data.preset.version }); },
-      error: () => this.patchPreview({ loading: false, error: this.translate.instant('herramientas.connections.catalogError') }),
+      error: err => this.patchPreview({ loading: false, error: this.failureText(err, 'herramientas.connections.catalogError') }),
     });
   }
 
