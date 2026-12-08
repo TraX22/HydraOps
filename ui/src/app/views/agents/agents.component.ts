@@ -166,6 +166,18 @@ export class AgentsComponent implements OnInit {
   // Usage window in days. The backend retains 60 days, so 7 and 30 both resolve.
   readonly usageWindows = [7, 30] as const;
   toolsDays = signal(7);
+  // How the used tools are listed: by number of calls, or by when each was last called.
+  toolsOrder = signal<'count' | 'recent'>('count');
+  usedTools = computed(() => {
+    const usage = [...(this.agentTools()?.usage ?? [])];
+    return this.toolsOrder() === 'recent'
+      ? usage.sort((a, b) => b.lastUsedAt - a.lastUsedAt || b.count - a.count)
+      : usage.sort((a, b) => b.count - a.count || b.lastUsedAt - a.lastUsedAt);
+  });
+  /** Called within the last hour: its time is set apart, so what just happened is told from what is old. */
+  usedLately(ms: number): boolean {
+    return Date.now() - ms < 3_600_000;
+  }
 
   // Tool names the agent actually called in the window.
   usedNames = computed(() => new Set(this.agentTools()?.usage.map(u => u.toolName) ?? []));

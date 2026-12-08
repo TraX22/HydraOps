@@ -701,7 +701,7 @@ export class McpClientManager {
             const sentHeaders = viaProxy ? viaProxy.headers : config.headers;
             const httpOpts = sentHeaders && Object.keys(sentHeaders).length ? { requestInit: { headers: sentHeaders } } : undefined;
             try {
-              console.log(`[MCP] Connecting to ${serverName} via Streamable HTTP (${config.url}${viaProxy ? ", with its key" : ""})...`);
+              console.log(`[MCP] Connecting to ${serverName} via Streamable HTTP (${config.url}${viaProxy ? ", through the key-proxy" : ""})...`);
               transport = new StreamableHTTPClientTransport(new URL(target), httpOpts);
               client = new Client({ name: "hydraops", version: "1.0.0" }, { capabilities: {} });
               await client.connect(transport);

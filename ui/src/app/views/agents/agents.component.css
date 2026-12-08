@@ -175,7 +175,8 @@
 .list-empty-hint { font-size: 12px; color: var(--text-muted); line-height: 1.5; }
 
 /* ── Tools: granted vs used (usage tracking) ── */
-.tools-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.tools-header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+.tools-header label { margin-right: auto; }
 .tools-window-toggle { display: inline-flex; gap: 2px; background: var(--bg-input); border-radius: 7px; padding: 2px; }
 .tools-window-btn {
   border: none; background: transparent; color: var(--text-secondary);
@@ -203,6 +204,7 @@
 .tool-name { flex: 1 1 auto; color: var(--text-primary); font-family: ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tool-count { flex: 0 0 auto; font-weight: 700; color: var(--text-primary); min-width: 20px; text-align: right; }
 .tool-last { flex: 0 0 auto; color: var(--text-muted); font-size: 11px; min-width: 64px; text-align: right; }
+.tool-last.lately { color: var(--accent); font-weight: 600; }
 .tool-blocked { flex: 0 0 auto; color: var(--status-error); font-size: 11px; font-weight: 600; }
 
 .tools-unused { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
