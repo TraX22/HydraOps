@@ -27,6 +27,8 @@ export interface LmStudioModel {
   /** False when LM Studio says the model was not trained to call tools. */
   toolUse: boolean;
   loaded: boolean;
+  /** The context it is loaded with, in tokens; null when it is not in memory. */
+  context: number | null;
 }
 
 export interface LmStudioState {
@@ -36,6 +38,8 @@ export interface LmStudioState {
   error?: string;
   /** The key of the model every agent on LM Studio uses. */
   active: string;
+  /** The context models are loaded with, in tokens; null = LM Studio decides. */
+  context: number | null;
   /** The key of the model being loaded right now, if any. */
   switching: string | null;
   models: LmStudioModel[];
@@ -989,6 +993,8 @@ export interface AppConfig {
   localLlmModel: string;
   lmstudioUrl?: string;
   lmstudioKey?: string;
+  /** The context LM Studio's models are loaded with, in tokens; empty = LM Studio decides. */
+  lmstudioContext?: string;
   defaultModel: string;
   /** The model that picks the agent for a main-chat message; empty = the default model. */
   routerModel?: string;
@@ -1399,8 +1405,8 @@ export class ApiService {
   }
 
   /** Makes it the model in use: the one in memory is unloaded and this one loaded. Answers when it is loaded, which can take minutes. */
-  setLmStudioModel(key: string): Observable<{ ok: boolean; active: string }> {
-    return this.http.post<{ ok: boolean; active: string }>(`${this.base}/lmstudio/model`, { key });
+  setLmStudioModel(key: string, reload = false): Observable<{ ok: boolean; active: string }> {
+    return this.http.post<{ ok: boolean; active: string }>(`${this.base}/lmstudio/model`, reload ? { key, reload } : { key });
   }
 
   // ── The ChatGPT plan (Sign in with ChatGPT) ──

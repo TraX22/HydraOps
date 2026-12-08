@@ -331,7 +331,23 @@
             <p class="hint lms-save-first">{{ 'config.lmstudio.saveFirst' | translate }}</p>
           }
         </div>
+        <div class="field">
+          <label>{{ 'config.lmstudio.context' | translate }}<ng-container *ngTemplateOutlet="saveState; context: { $implicit: 'lmstudioContext' }" /></label>
+          <select class="model-select" data-field="lmstudioContext" [ngModel]="config().lmstudioContext ?? ''" (ngModelChange)="choose('lmstudioContext', $event)">
+            <option value="">{{ 'config.lmstudio.contextAuto' | translate }}</option>
+            @for (n of lmsContexts; track n) { <option [value]="'' + n">{{ n / 1024 }}k</option> }
+          </select>
+        </div>
       </div>
+      <p class="hint lms-context-hint">{{ 'config.lmstudio.contextHint' | translate }}</p>
+      @if (lmsSmall(); as m) {
+        <p class="hint warn" data-lms="small">{{ 'config.lmstudio.smallContext' | translate:{ name: m.name, n: m.context } }}</p>
+      }
+      @if (lmsNeedsReload() && lmsActive(); as m) {
+        <button class="level-btn" data-lms="reload" [disabled]="!!lms.switching() || fieldState()['lmstudioContext'] === 'saving'" (click)="reloadLmStudio()">
+          {{ (lms.switching() ? 'lmstudio.loadingShort' : 'config.lmstudio.reload') | translate:{ name: m.name } }}
+        </button>
+      }
     </section>
 
     <!-- Log Level -->

@@ -760,6 +760,8 @@
     }
   },
   "lmstudio": {
+    "contextOf": "{{used}} de {{max}} de contexto",
+    "smallContext": "contexto chico para agentes con herramientas",
     "title": "Modelos en LM Studio",
     "choose": "Elegir modelo",
     "offline": "sin conexión",
@@ -789,7 +791,12 @@
       "hint": "La dirección del servidor local de LM Studio (por defecto http://127.0.0.1:1234) y su token de API, si lo pide. El modelo se elige de la lista de LM Studio, acá o en el encabezado del chat de un agente que use LM Studio.",
       "token": "Token de API",
       "model": "Modelo en uso",
-      "saveFirst": "Poné la dirección para ver los modelos."
+      "saveFirst": "Poné la dirección para ver los modelos.",
+      "context": "Contexto",
+      "contextAuto": "Automático (lo decide LM Studio)",
+      "contextHint": "Con cuántos tokens se carga un modelo. Más contexto ocupa más memoria. Vale desde la próxima carga; un modelo que admite menos se carga con su máximo.",
+      "reload": "Recargar {{name}} con este contexto",
+      "smallContext": "{{name}} está cargado con {{n}} tokens de contexto, poco para agentes con herramientas: una tarea puede no entrar. Elegí 16k o más y recargalo."
     },
     "title": "Configuración",
     "apiKeys": "Claves API",

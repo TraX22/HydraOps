@@ -1,7 +1,7 @@
 import { Component, OnInit, computed, inject, input, signal } from '@angular/core';
 import { TranslatePipe } from '@ngx-translate/core';
 import { LmStudioModel } from '../../services/api.service';
-import { LmStudioService } from '../../services/lmstudio.service';
+import { LMSTUDIO_SMALL_CONTEXT, LmStudioService } from '../../services/lmstudio.service';
 import { IconComponent } from '../icon/icon.component';
 
 // The model LM Studio has in use, with the list of the ones it has on disk to change it.
@@ -22,6 +22,7 @@ import { IconComponent } from '../icon/icon.component';
           @else if (activeName()) { {{ activeName() }} }
           @else { {{ 'lmstudio.choose' | translate }} }
         </span>
+        @if (activeSmall() && !lms.switching()) { <app-icon class="lms-alert" name="alert" [title]="'lmstudio.smallContext' | translate" /> }
         <app-icon name="chevron-down" />
       </button>
 
@@ -43,8 +44,9 @@ import { IconComponent } from '../icon/icon.component';
               <span class="lms-check">@if (m.key === active()) { <app-icon name="check" /> }</span>
               <span class="lms-text">
                 <span class="lms-model">{{ m.name }}</span>
-                <span class="lms-meta">{{ meta(m) }}@if (m.vision) { · {{ 'lmstudio.vision' | translate }} }</span>
+                <span class="lms-meta">{{ size(m) }}@if (m.context && m.maxContext) { · {{ 'lmstudio.contextOf' | translate:{ used: k(m.context), max: k(m.maxContext) } }} } @else if (m.maxContext) { · {{ k(m.maxContext) }} }@if (m.vision) { · {{ 'lmstudio.vision' | translate }} }</span>
                 @if (!m.toolUse) { <span class="lms-warn"><app-icon name="alert" /> {{ 'lmstudio.noTools' | translate }}</span> }
+                @if (small(m)) { <span class="lms-warn lms-small"><app-icon name="alert" /> {{ 'lmstudio.smallContext' | translate }}</span> }
               </span>
               <span class="lms-state" [class.on]="m.loaded && lms.switching() !== m.key">
                 @if (lms.switching() === m.key) { {{ 'lmstudio.loadingShort' | translate }} }
@@ -67,6 +69,7 @@ import { IconComponent } from '../icon/icon.component';
     }
     .lms-btn:hover, .lms-btn.open { background: var(--bg-hover); }
     .lms-btn app-icon { color: var(--text-secondary); font-size: 14px; flex: none; }
+    .lms-btn app-icon.lms-alert { color: #d97706; }
     .lms-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-secondary); opacity: .5; flex: none; }
     .lms-dot.on { background: #22c55e; opacity: 1; }
     .lms-dot.busy { background: #d97706; opacity: 1; animation: lms-pulse 1s ease-in-out infinite; }
@@ -116,6 +119,8 @@ export class LmStudioPickerComponent implements OnInit {
   /** The picked model by its name; by its key while the list is not there (LM Studio closed). */
   readonly activeName = computed(() => this.activeModel()?.name ?? this.active());
   readonly activeLoaded = computed(() => !!this.activeModel()?.loaded);
+  /** The model in use is in memory with a context that is small for agents with tools. */
+  readonly activeSmall = computed(() => { const m = this.activeModel(); return !!m && this.small(m); });
   readonly switchingModel = computed(() => {
     const key = this.lms.switching();
     return key ? (this.models().find(m => m.key === key)?.name ?? key) : '';
@@ -134,11 +139,19 @@ export class LmStudioPickerComponent implements OnInit {
     this.lms.choose(m.key, () => this.open.set(false));
   }
 
-  /** "19 GB · 128k": size on disk and the longest context the model takes. */
-  meta(m: LmStudioModel): string {
-    const parts: string[] = [];
-    if (m.sizeBytes) { const gb = m.sizeBytes / 1e9; parts.push(`${gb >= 10 ? Math.round(gb) : Math.round(gb * 10) / 10} GB`); }
-    if (m.maxContext) parts.push(`${Math.round(m.maxContext / 1024)}k`);
-    return parts.join(' · ');
+  /** "19 GB": size on disk. */
+  size(m: LmStudioModel): string {
+    if (!m.sizeBytes) return '';
+    const gb = m.sizeBytes / 1e9;
+    return `${gb >= 10 ? Math.round(gb) : Math.round(gb * 10) / 10} GB`;
+  }
+
+  /** "128k": a number of tokens. */
+  k(tokens: number): string {
+    return `${Math.round(tokens / 1024)}k`;
+  }
+
+  small(m: LmStudioModel): boolean {
+    return m.loaded && !!m.context && m.context < LMSTUDIO_SMALL_CONTEXT;
   }
 }
