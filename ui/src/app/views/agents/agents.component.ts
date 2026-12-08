@@ -1,7 +1,8 @@
 import { Component, computed, effect, inject, OnInit, signal, viewChild, ElementRef } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { TranslatePipe } from '@ngx-translate/core';
+import { TranslatePipe, TranslateService } from '@ngx-translate/core';
+import { relativeTime } from '../../shared/relative-time';
 import { ApiService, Agent, ModelOption, AgentToolsReport } from '../../services/api.service';
 
 // One selectable entry of the tools tag editor. `name` is what gets written to
@@ -26,6 +27,7 @@ import { IconComponent } from '../../components/icon/icon.component';
 export class AgentsComponent implements OnInit {
   agentsService = inject(AgentsService);
   private api = inject(ApiService);
+  private i18n = inject(TranslateService);
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private chat = inject(ChatService);
@@ -203,17 +205,9 @@ export class AgentsComponent implements OnInit {
     if (agent) this.loadAgentTools(agent.id);
   }
 
-  // "hace 3 h" style relative label for a timestamp in ms (0 = never).
+  // How long ago a time in ms was (0 = never), in the language of the interface.
   relativeTime(ms: number): string {
-    if (!ms) return '—';
-    const diff = Date.now() - ms;
-    const m = Math.floor(diff / 60000);
-    if (m < 1) return 'ahora';
-    if (m < 60) return `hace ${m} min`;
-    const h = Math.floor(m / 60);
-    if (h < 24) return `hace ${h} h`;
-    const d = Math.floor(h / 24);
-    return `hace ${d} d`;
+    return relativeTime(ms, this.i18n.currentLang() || 'en');
   }
 
   // ── Personality files (soul, tools, memory…) ──

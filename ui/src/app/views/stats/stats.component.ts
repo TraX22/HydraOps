@@ -208,14 +208,4 @@ export class StatsComponent {
   formatGb(bytes: number): string {
     return (bytes / 1024 ** 3).toFixed(1);
   }
-
-  relativeTime(ms: number): string {
-    if (!ms) return '—';
-    const m = Math.floor((Date.now() - ms) / 60000);
-    if (m < 1) return 'ahora';
-    if (m < 60) return `hace ${m} min`;
-    const h = Math.floor(m / 60);
-    if (h < 24) return `hace ${h} h`;
-    return `hace ${Math.floor(h / 24)} d`;
-  }
 }
