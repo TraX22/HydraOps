@@ -760,6 +760,8 @@
     }
   },
   "lmstudio": {
+    "contextOf": "{{used}} sur {{max}} de contexte",
+    "smallContext": "contexte court pour des agents avec outils",
     "title": "Modèles dans LM Studio",
     "choose": "Choisir un modèle",
     "offline": "non connecté",
@@ -789,7 +791,12 @@
       "hint": "L'adresse du serveur local de LM Studio (http://127.0.0.1:1234 par défaut) et son jeton d'API, s'il en demande un. Le modèle se choisit dans la liste de LM Studio, ici ou dans l'en-tête du chat d'un agent qui utilise LM Studio.",
       "token": "Jeton d'API",
       "model": "Modèle utilisé",
-      "saveFirst": "Saisissez l'adresse pour voir les modèles."
+      "saveFirst": "Saisissez l'adresse pour voir les modèles.",
+      "context": "Contexte",
+      "contextAuto": "Automatique (LM Studio décide)",
+      "contextHint": "Le nombre de jetons avec lequel un modèle est chargé. Plus de contexte prend plus de mémoire. S'applique au prochain chargement ; un modèle qui en admet moins est chargé avec son maximum.",
+      "reload": "Recharger {{name}} avec ce contexte",
+      "smallContext": "{{name}} est chargé avec {{n}} jetons de contexte, ce qui est peu pour des agents avec outils : une tâche peut ne pas tenir. Choisissez 16k ou plus et rechargez-le."
     },
     "title": "Réglages",
     "apiKeys": "Clés API",

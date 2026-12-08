@@ -55,9 +55,13 @@ LM Studio (0.4.0 o posterior) también se puede configurar como un servidor apar
 3. En la vista **Agentes**, abrí un agente y elegí su modelo del grupo **LM Studio** de la lista. El grupo tiene una sola entrada, con el nombre del modelo en uso (o solo "LM Studio" si todavía no elegiste ninguno). Guardá el agente.
 4. Abrí el chat de ese agente: el selector de modelos ya está en su encabezado. Aparece solo en el chat de un agente con LM Studio.
 
-El modelo no se escribe: se elige de la lista de los que LM Studio tiene descargados, en **Configuración → LM Studio** o en el encabezado del chat de un agente que use LM Studio. La lista muestra el tamaño de cada modelo, su contexto, si ve imágenes y un aviso en los que no están entrenados para usar herramientas.
+El modelo no se escribe: se elige de la lista de los que LM Studio tiene descargados, en **Configuración → LM Studio** o en el encabezado del chat de un agente que use LM Studio. La lista muestra el tamaño de cada modelo, el contexto máximo que admite (y, en el que está cargado, el que tiene en memoria), si ve imágenes y un aviso en los que no están entrenados para usar herramientas.
 
 Hay un solo modelo en uso para todos los agentes con LM Studio. Al elegir otro, se descarga el modelo de lenguaje que LM Studio tiene en memoria y se carga el nuevo; los modelos de embeddings no se tocan. HydraOps sabe por LM Studio si el modelo elegido ve imágenes, así que no hay nada que configurar para eso.
+
+**Contexto.** LM Studio fija el contexto de un modelo (cuántos tokens puede tener a la vez: las instrucciones, las herramientas, la conversación y su respuesta) cuando lo carga, y si lo decide solo puede elegir uno chico. Una tarea de un agente con herramientas ocupa varios miles de tokens antes de que empiece la conversación, así que 8k le deja poco lugar. En **Configuración → LM Studio → Contexto** elegí con cuántos tokens se cargan los modelos, de 8k a 128k, o dejá **Automático** para que lo decida LM Studio. Más contexto ocupa más memoria. Un modelo que admite menos que el número elegido se carga con su máximo.
+
+Lo que elijas vale desde la próxima carga. Para el modelo que ya está en memoria, tocá **Recargar … con este contexto**, que aparece debajo del ajuste cuando los dos difieren. La lista muestra el contexto de cada modelo cargado, y avisa cuando es menor a 16k.
 
 El modelo local de arriba y LM Studio se pueden usar a la vez, cada uno con sus agentes. Si los dos servidores corren en la misma placa de video, comparten su memoria.
 

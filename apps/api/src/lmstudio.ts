@@ -10,6 +10,8 @@ export interface LmStudioModel {
   name: string;
   sizeBytes: number | null;
   maxContext: number | null;
+  /** The context its instance in memory was loaded with; null when it is not loaded. */
+  context: number | null;
   vision: boolean;
   /** False when LM Studio says the model was not trained to call tools. */
   toolUse: boolean;
@@ -36,6 +38,23 @@ export function lmStudioBase(raw: string): string {
     const path = u.pathname.replace(/\/+$/, "").replace(/\/(api\/)?v\d+$/, "");
     return u.origin + path;
   } catch { return ""; }
+}
+
+/**
+ * The context to load models with, as the settings hold it: a number of tokens, or null for
+ * "LM Studio decides" (empty, or anything that is not a sensible number).
+ */
+export function parseLmStudioContext(raw: string): number | null {
+  const text = raw.trim();
+  if (!/^\d{4,7}$/.test(text)) return null;
+  const n = Number(text);
+  return n >= 2048 ? n : null;
+}
+
+/** The context one model is asked to load with: the chosen one, or the model's own maximum when it takes less. */
+export function contextToLoad(wanted: number | null, maxContext: number | null): number | null {
+  if (!wanted) return null;
+  return maxContext && maxContext < wanted ? maxContext : wanted;
 }
 
 const LIST_WAIT_MS = 8_000;
@@ -72,12 +91,15 @@ export async function listLmStudioModels(base: string, token: string): Promise<L
   return rows
     .filter((m) => m?.type === "llm" && typeof m?.key === "string" && m.key)
     .map((m): LmStudioModel => {
-      const instances = (Array.isArray(m.loaded_instances) ? m.loaded_instances : []).map((i: any) => i?.id).filter((id: any) => typeof id === "string" && id);
+      const loaded: any[] = Array.isArray(m.loaded_instances) ? m.loaded_instances : [];
+      const instances = loaded.map((i: any) => i?.id).filter((id: any) => typeof id === "string" && id);
+      const context = loaded[0]?.config?.context_length;
       return {
         key: m.key,
         name: typeof m.display_name === "string" && m.display_name ? m.display_name : m.key,
         sizeBytes: Number.isFinite(m.size_bytes) ? m.size_bytes : null,
         maxContext: Number.isFinite(m.max_context_length) ? m.max_context_length : null,
+        context: instances.length > 0 && Number.isFinite(context) ? context : null,
         vision: m.capabilities?.vision === true,
         // Only an explicit "no" is a warning: a model with no capabilities listed is not known to lack it.
         toolUse: m.capabilities?.trained_for_tool_use !== false,
@@ -92,8 +114,14 @@ export async function listLmStudioModels(base: string, token: string): Promise<L
  * Makes `key` the one language model in memory: every other loaded language model is
  * unloaded first, always, and then `key` is loaded unless it already is. When an unload
  * fails nothing is loaded, so two large models never end up in memory together.
+ *
+ * `context` is the number of tokens to load it with (null: LM Studio decides). LM Studio sets
+ * it when a model is loaded, so a model already in memory keeps the one it has unless `reload`
+ * asks for it to be unloaded and loaded again.
  */
-export async function switchLmStudioModel(base: string, token: string, key: string): Promise<{ model: LmStudioModel; unloaded: string[]; loadedNow: boolean }> {
+export async function switchLmStudioModel(
+  base: string, token: string, key: string, opts: { context?: number | null; reload?: boolean } = {},
+): Promise<{ model: LmStudioModel; unloaded: string[]; loadedNow: boolean }> {
   const models = await listLmStudioModels(base, token);
   const target = models.find((m) => m.key === key);
   if (!target) throw new LmStudioError("unknown_model", "LM Studio has no model with that key");
@@ -106,7 +134,15 @@ export async function switchLmStudioModel(base: string, token: string, key: stri
       unloaded.push(instance);
     }
   }
-  const loadedNow = !target.loaded;
-  if (loadedNow) await call(base, token, "POST", "/api/v1/models/load", { model: key }, LOAD_WAIT_MS);
-  return { model: { ...target, loaded: true }, unloaded, loadedNow };
+  const reload = opts.reload === true && target.loaded;
+  if (reload) {
+    for (const instance of target.instances) {
+      await call(base, token, "POST", "/api/v1/models/unload", { instance_id: instance }, UNLOAD_WAIT_MS);
+      unloaded.push(instance);
+    }
+  }
+  const loadedNow = !target.loaded || reload;
+  const context = contextToLoad(opts.context ?? null, target.maxContext);
+  if (loadedNow) await call(base, token, "POST", "/api/v1/models/load", { model: key, ...(context ? { context_length: context } : {}) }, LOAD_WAIT_MS);
+  return { model: { ...target, loaded: true, context: loadedNow ? context : target.context }, unloaded, loadedNow };
 }

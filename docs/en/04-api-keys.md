@@ -55,9 +55,13 @@ LM Studio (0.4.0 or later) can also be set up as a server of its own, next to th
 3. In the **Agents** view, open an agent and pick its model from the **LM Studio** group of the list. The group has one entry, named after the model in use (or just "LM Studio" before one is picked). Save the agent.
 4. Open that agent's chat: the model selector is now in its header. It is shown only in the chat of an agent on LM Studio.
 
-The model is not typed: it is picked from the list of the ones LM Studio has downloaded, in **Settings → LM Studio** or in the chat header of an agent that uses LM Studio. The list shows each model's size, its context, whether it sees images, and a warning on the ones not trained to call tools.
+The model is not typed: it is picked from the list of the ones LM Studio has downloaded, in **Settings → LM Studio** or in the chat header of an agent that uses LM Studio. The list shows each model's size, the longest context it takes (and, for a loaded one, the context it has in memory), whether it sees images, and a warning on the ones not trained to call tools.
 
 One model is in use for every agent on LM Studio. Choosing another unloads the language model LM Studio has in memory and loads the new one; embedding models are left alone. HydraOps knows from LM Studio whether the picked model sees images, so there is nothing to set for that.
+
+**Context.** LM Studio sets a model's context (how many tokens it can hold: the instructions, the tools, the conversation and its answer) when it loads the model, and left to itself it may choose a small one. A task of an agent with tools takes several thousand tokens before the conversation starts, so 8k leaves little room for it. In **Settings → LM Studio → Context** choose how many tokens models are loaded with, from 8k to 128k, or leave **Automatic** for LM Studio to decide. More context takes more memory. A model that takes less than the chosen number is loaded with its own maximum.
+
+The choice applies the next time a model is loaded. For the model already in memory, press **Reload … with this context**, which appears under the setting when the two differ. The list shows the context each loaded model has, and warns when it is under 16k.
 
 The local model above and LM Studio can be used at once, each by its own agents. If both servers run on the same graphics card, they share its memory.
 

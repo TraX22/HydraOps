@@ -30,7 +30,7 @@ import {
 import { createRequire } from "node:module";
 import { resolveLatestRelease, type LatestFailure } from "./latest-release.js";
 import { changedAppFiles, STATUS_ARGS } from "./update-check.js";
-import { LmStudioError, lmStudioBase, listLmStudioModels, switchLmStudioModel } from "./lmstudio.js";
+import { LmStudioError, lmStudioBase, listLmStudioModels, switchLmStudioModel, parseLmStudioContext } from "./lmstudio.js";
 import { engineStatus, managedContainers, installedServices, providedSettings, installService, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus } from "./docker-services.js";
 // Copies of the installation and their restore requests: one module shared with both
 // supervisors (tools/serve.mjs and the desktop's main.js), plain CommonJS so the packaged
@@ -1397,6 +1397,8 @@ const envMapping: Record<string, string> = {
   // LM Studio, a local server of its own: its model is picked from its list (POST /lmstudio/model), not typed.
   lmstudioUrl: "LMSTUDIO_URL",
   lmstudioKey: "LMSTUDIO_KEY",
+  // The context its models are loaded with, in tokens; empty = LM Studio decides.
+  lmstudioContext: "LMSTUDIO_CONTEXT",
   defaultModel: "DEFAULT_MODEL",
   // The model that hands out the main chat's messages (see apps/orchestrator router.ts); empty = the default model.
   routerModel: "ROUTER_MODEL",
@@ -1412,7 +1414,7 @@ const envMapping: Record<string, string> = {
 // file and leave stale model names around when the user swaps local LLMs.
 const LOCAL_ENV_KEYS = new Set([
   "LOCAL_LLM_URL", "LOCAL_LLM_KEY", "LOCAL_LLM_MODEL",
-  "LMSTUDIO_URL", "LMSTUDIO_KEY", "LMSTUDIO_MODEL", "LMSTUDIO_VISION",
+  "LMSTUDIO_URL", "LMSTUDIO_KEY", "LMSTUDIO_MODEL", "LMSTUDIO_VISION", "LMSTUDIO_CONTEXT",
 ]);
 
 // --- Key store (credential firewall) ---
@@ -2206,6 +2208,7 @@ api.get("/config", async (req, res) => {
       localLlmModel: "",
       lmstudioUrl: "",
       lmstudioKey: "",
+      lmstudioContext: "",
       defaultModel: "",
       routerModel: "",
       logLevel: "info"
@@ -2360,7 +2363,8 @@ api.post("/config", (req, res) => oneConfigChangeAtATime(async () => {
     for (const [key, value] of Object.entries(updates)) {
       const envKey = envMapping[key];
       if (envKey && typeof value === "string") {
-        envDocs[envKey] = value;
+        // A context that is not a number of tokens is kept as "LM Studio decides".
+        envDocs[envKey] = envKey === "LMSTUDIO_CONTEXT" ? String(parseLmStudioContext(value) ?? "") : value;
       }
     }
 
@@ -2462,7 +2466,10 @@ api.post("/config", (req, res) => oneConfigChangeAtATime(async () => {
 /** LM Studio's address and token as they are in the .env now. */
 function lmStudioSettings() {
   const env = readLocalLlmEnv();
-  return { base: lmStudioBase(env.LMSTUDIO_URL || ""), token: (env.LMSTUDIO_KEY || "").trim(), active: (env.LMSTUDIO_MODEL || "").trim() };
+  return {
+    base: lmStudioBase(env.LMSTUDIO_URL || ""), token: (env.LMSTUDIO_KEY || "").trim(), active: (env.LMSTUDIO_MODEL || "").trim(),
+    context: parseLmStudioContext(env.LMSTUDIO_CONTEXT || ""),
+  };
 }
 
 /** Sets values in the .env file: a key already there keeps its place, a new one goes at the end. */
@@ -2485,29 +2492,32 @@ const LMSTUDIO_HTTP: Record<string, number> = { not_configured: 409, unreachable
 let lmStudioSwitching: string | null = null;
 
 api.get("/lmstudio", async (_req, res) => {
-  const { base, token, active } = lmStudioSettings();
-  if (!base) return res.json({ configured: false, reachable: false, active: "", switching: null, models: [] });
+  const { base, token, active, context } = lmStudioSettings();
+  if (!base) return res.json({ configured: false, reachable: false, active: "", context, switching: null, models: [] });
   try {
     const models = await listLmStudioModels(base, token);
-    res.json({ configured: true, reachable: true, active, switching: lmStudioSwitching, models: models.map(({ instances: _i, ...m }) => m) });
+    res.json({ configured: true, reachable: true, active, context, switching: lmStudioSwitching, models: models.map(({ instances: _i, ...m }) => m) });
   } catch (err) {
     const code = err instanceof LmStudioError ? err.code : "failed";
-    res.json({ configured: true, reachable: false, error: code, active, switching: lmStudioSwitching, models: [] });
+    res.json({ configured: true, reachable: false, error: code, active, context, switching: lmStudioSwitching, models: [] });
   }
 });
 
 // The model every agent on "LM Studio" uses from now on. The one loaded before is always unloaded.
+// It is loaded with the context of the settings; `reload` loads again a model already in memory,
+// which is how a changed context reaches it.
 api.post("/lmstudio/model", async (req, res) => {
   const key = typeof req.body?.key === "string" ? req.body.key.trim() : "";
+  const reload = req.body?.reload === true;
   if (!key || key.length > 300 || /[\r\n=]/.test(key)) return res.status(400).json({ error: "invalid_key" });
-  const { base, token } = lmStudioSettings();
+  const { base, token, context } = lmStudioSettings();
   if (!base) return res.status(409).json({ error: "not_configured" });
   if (lmStudioSwitching) return res.status(409).json({ error: "busy", switching: lmStudioSwitching });
   lmStudioSwitching = key;
   try {
-    const { model, unloaded, loadedNow } = await switchLmStudioModel(base, token, key);
+    const { model, unloaded, loadedNow } = await switchLmStudioModel(base, token, key, { context, reload });
     await oneConfigChangeAtATime(() => writeEnvValues({ LMSTUDIO_MODEL: model.key, LMSTUDIO_VISION: model.vision ? "1" : "0" }));
-    console.log(`[api] LM Studio: ${model.key} is the model in use (${loadedNow ? "loaded" : "already loaded"}, ${unloaded.length} unloaded)`);
+    console.log(`[api] LM Studio: ${model.key} is the model in use (${loadedNow ? `loaded with ${model.context ? `${model.context} tokens of context` : "the context LM Studio chose"}` : "already loaded"}, ${unloaded.length} unloaded)`);
     res.json({ ok: true, active: model.key, loadedNow, unloaded: unloaded.length });
   } catch (err) {
     const code = err instanceof LmStudioError ? err.code : "failed";

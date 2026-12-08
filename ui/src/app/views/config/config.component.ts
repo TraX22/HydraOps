@@ -6,7 +6,7 @@ import { ApiService, AppConfig, ChatGPTStatus, ModelOption } from '../../service
 import { groupModels, modelLabel } from '../../shared/model-groups';
 import { IconComponent } from '../../components/icon/icon.component';
 import { LmStudioPickerComponent } from '../../components/lmstudio-picker/lmstudio-picker.component';
-import { LmStudioService } from '../../services/lmstudio.service';
+import { LMSTUDIO_SMALL_CONTEXT, LmStudioService } from '../../services/lmstudio.service';
 
 export interface DesktopSettings {
   closeToTray: boolean;
@@ -66,6 +66,28 @@ export class ConfigComponent implements OnInit, OnDestroy {
     { key: 'qwenKey', label: 'Qwen' },
     { key: 'xaiKey', label: 'xAI / Grok' },
   ];
+
+  // LM Studio: the contexts offered, the model in use as it is in memory, whether it was loaded
+  // with another context than the chosen one (it takes a reload), and whether its context is small.
+  readonly lmsContexts = [8192, 16384, 32768, 65536, 131072];
+  readonly lmsActive = computed(() => {
+    const s = this.lms.state();
+    return s?.models.find(m => m.key === s.active && m.loaded) ?? null;
+  });
+  readonly lmsNeedsReload = computed(() => {
+    const m = this.lmsActive();
+    const wanted = Number(this.config().lmstudioContext || 0);
+    if (!m?.context || !wanted) return false;
+    return m.context !== (m.maxContext && m.maxContext < wanted ? m.maxContext : wanted);
+  });
+  readonly lmsSmall = computed(() => {
+    const m = this.lmsActive();
+    return m?.context && m.context < LMSTUDIO_SMALL_CONTEXT ? m : null;
+  });
+  reloadLmStudio(): void {
+    const m = this.lmsActive();
+    if (m) this.lms.choose(m.key, undefined, true);
+  }
 
   // Keys and tokens. One of these left empty deletes nothing: only its "Remove" button does.
   private readonly secrets = new Set([...this.apiKeyFields.map(f => f.key), 'localLlmKey', 'lmstudioKey']);

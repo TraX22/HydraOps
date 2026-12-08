@@ -18,7 +18,7 @@ import { envFile } from "./paths.js";
 // and whether that model sees images are written by the API when the user picks one.
 export const LOCAL_ENV_KEYS = new Set([
   "LOCAL_LLM_URL", "LOCAL_LLM_KEY", "LOCAL_LLM_MODEL",
-  "LMSTUDIO_URL", "LMSTUDIO_KEY", "LMSTUDIO_MODEL", "LMSTUDIO_VISION",
+  "LMSTUDIO_URL", "LMSTUDIO_KEY", "LMSTUDIO_MODEL", "LMSTUDIO_VISION", "LMSTUDIO_CONTEXT",
 ]);
 
 let cache: { mtimeMs: number; values: Record<string, string> } = { mtimeMs: -1, values: {} };
