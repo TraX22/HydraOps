@@ -675,7 +675,10 @@
       "calls": "calls",
       "blocked": "Blocked by the security guard",
       "grantedUnused": "Granted, unused",
-      "days": "{{count}} days"
+      "days": "{{count}} days",
+      "orderCount": "Most used",
+      "orderRecent": "Most recent",
+      "lastUsed": "last call"
     },
     "toolsEditor": {
       "mcp": "MCP servers",

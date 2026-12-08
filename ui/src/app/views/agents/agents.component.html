@@ -188,6 +188,10 @@
         <div class="detail-field">
           <div class="tools-header">
             <label>{{ 'agents.tools.title' | translate }}</label>
+            <div class="tools-window-toggle" data-tools="order">
+              <button type="button" class="tools-window-btn" [class.active]="toolsOrder() === 'count'" (click)="toolsOrder.set('count')">{{ 'agents.tools.orderCount' | translate }}</button>
+              <button type="button" class="tools-window-btn" [class.active]="toolsOrder() === 'recent'" (click)="toolsOrder.set('recent')">{{ 'agents.tools.orderRecent' | translate }}</button>
+            </div>
             <div class="tools-window-toggle">
               @for (w of usageWindows; track w) {
                 <button type="button" class="tools-window-btn" [class.active]="toolsDays() === w"
@@ -206,12 +210,12 @@
             } @else {
               @if (t.usage.length > 0) {
                 <div class="tools-list">
-                  @for (u of t.usage; track u.toolName) {
+                  @for (u of usedTools(); track u.toolName) {
                     <div class="tool-row">
                       <span class="tool-src" [class]="'src-' + u.source">{{ u.source }}</span>
                       <span class="tool-name">{{ u.toolName }}</span>
                       <span class="tool-count" [title]="'agents.tools.calls' | translate">{{ u.count }}</span>
-                      <span class="tool-last">{{ relativeTime(u.lastUsedAt) }}</span>
+                      <span class="tool-last" [class.lately]="usedLately(u.lastUsedAt)" [title]="'agents.tools.lastUsed' | translate">{{ relativeTime(u.lastUsedAt) }}</span>
                       @if (u.blocked > 0) {
                         <span class="tool-blocked" [title]="'agents.tools.blocked' | translate">⛔ {{ u.blocked }}</span>
                       }
