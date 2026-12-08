@@ -1540,6 +1540,7 @@
       "catalogError": "Impossible de lire le catalogue des connexions (hors ligne ?). Celles qui sont installées continuent de fonctionner.",
       "loadError": "Impossible de lire les connexions.",
       "installError": "Impossible d'installer la connexion.",
+      "invalidPreset": "Cette version de HydraOps ne peut pas installer cette connexion du catalogue ({{detail}}). Rien n'a été modifié. Mettre HydraOps à jour peut résoudre le problème.",
       "removeError": "Impossible de retirer « {{name}} ».",
       "removeConfirm": "Retirer la connexion « {{name}} » ? Les agents perdent ses outils.",
       "replaceConfirm": "Vous avez déjà un serveur « {{name}} » configuré à la main. Le remplacer par celui du catalogue ?",

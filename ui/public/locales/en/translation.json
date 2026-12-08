@@ -1540,6 +1540,7 @@
       "catalogError": "Could not read the connections catalog (offline?). The installed ones keep working.",
       "loadError": "Could not read the connections.",
       "installError": "Could not install the connection.",
+      "invalidPreset": "This version of HydraOps cannot install this connection from the catalog ({{detail}}). Nothing was changed. Updating HydraOps may solve it.",
       "removeError": "Could not remove “{{name}}”.",
       "removeConfirm": "Remove the connection “{{name}}”? Agents lose its tools.",
       "replaceConfirm": "You already have a server called “{{name}}” that you set up by hand. Replace it with the catalog's?",

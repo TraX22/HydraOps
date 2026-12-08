@@ -1540,6 +1540,7 @@
       "catalogError": "No se pudo leer el catálogo de conexiones (¿sin conexión?). Las instaladas siguen funcionando.",
       "loadError": "No se pudieron leer las conexiones.",
       "installError": "No se pudo instalar la conexión.",
+      "invalidPreset": "Esta versión de HydraOps no puede instalar esta conexión del catálogo ({{detail}}). No se cambió nada. Actualizar HydraOps puede resolverlo.",
       "removeError": "No se pudo quitar «{{name}}».",
       "removeConfirm": "¿Quitar la conexión «{{name}}»? Los agentes dejan de tener sus herramientas.",
       "replaceConfirm": "Ya tenés un servidor «{{name}}» configurado a mano. ¿Reemplazarlo por el del catálogo?",

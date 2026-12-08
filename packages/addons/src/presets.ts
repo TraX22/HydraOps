@@ -53,6 +53,9 @@ const SAFE_ARG_RE = /^[^\x00-\x1f\x7f`$|&<>]{1,300}$/;
 // (`--project-path {{UNITY_PROJECT}}`). See expandServerArgs.
 const PLACEHOLDER_RE = /\{\{([A-Z][A-Z0-9_]{0,63})\}\}/g;
 
+/** How many tools a preset may classify. A server of a large program publishes a few hundred. */
+export const MAX_PRESET_TOOLS = 1000;
+
 /** The limits of a connection's tool-call timeout; the minimum is the default. */
 export const MIN_TOOL_TIMEOUT_SECONDS = 30;
 export const MAX_TOOL_TIMEOUT_SECONDS = 3600;
@@ -170,7 +173,7 @@ export function parsePreset(raw: unknown): { preset: ConnectionPreset } | { erro
   if (p.toolRisk !== undefined) {
     if (!p.toolRisk || typeof p.toolRisk !== 'object' || Array.isArray(p.toolRisk)) return { error: 'toolRisk must be a map' };
     const entries = Object.entries(p.toolRisk);
-    if (entries.length > 300) return { error: 'toolRisk has too many entries' };
+    if (entries.length > MAX_PRESET_TOOLS) return { error: `toolRisk has more than ${MAX_PRESET_TOOLS} entries` };
     for (const [tool, cls] of entries) {
       if (!TOOL_RE.test(tool) || !isMcpToolClass(cls)) return { error: `toolRisk.${tool} is not valid` };
       toolRisk[tool] = cls;
