@@ -1,4 +1,4 @@
-import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, computed, ElementRef, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { IconComponent } from '../../../components/icon/icon.component';
 import { ApiService, CatalogConnection, ConnectionPreview, ConnectionServer, McpToolClass } from '../../../services/api.service';
@@ -37,6 +37,7 @@ interface PreviewState {
 export class ConnectionsCardComponent implements OnInit, OnDestroy {
   private api = inject(ApiService);
   private translate = inject(TranslateService);
+  private host: ElementRef<HTMLElement> = inject(ElementRef);
 
   servers = signal<ConnectionServer[]>([]);
   catalog = signal<CatalogConnection[]>([]);
@@ -137,6 +138,8 @@ export class ConnectionsCardComponent implements OnInit, OnDestroy {
       error: err => {
         this.busy.set(null);
         this.error.set(this.failureText(err, 'herramientas.connections.installError'));
+        // The button may be far from where the message is written: bring the message to the screen.
+        this.timers.push(setTimeout(() => this.host.nativeElement.querySelector('[data-conn="error"]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 0));
       },
     });
   }
