@@ -31,7 +31,7 @@ import { createRequire } from "node:module";
 import { resolveLatestRelease, type LatestFailure } from "./latest-release.js";
 import { changedAppFiles, STATUS_ARGS } from "./update-check.js";
 import { LmStudioError, lmStudioBase, listLmStudioModels, switchLmStudioModel, parseLmStudioContext } from "./lmstudio.js";
-import { engineStatus, managedContainers, installedServices, providedSettings, installService, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus } from "./docker-services.js";
+import { engineStatus, managedContainers, installedServices, providedSettings, installService, myRecipes, saveMyRecipe, deleteMyRecipe, installMyRecipe, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus } from "./docker-services.js";
 // Copies of the installation and their restore requests: one module shared with both
 // supervisors (tools/serve.mjs and the desktop's main.js), plain CommonJS so the packaged
 // build ships it next to the services (see tools/build-backend.mjs). The .cjs extension is
@@ -4707,7 +4707,7 @@ async function fetchServiceRecipe(id: string): Promise<{ manifest: ServiceManife
 
 function serviceErrorStatus(e: any): number {
   if (!(e instanceof ServiceError)) return 500;
-  return ({ no_engine: 503, installed: 409, name_taken: 409, network_taken: 409, not_installed: 404, not_found: 404 } as Record<string, number>)[e.code] ?? 500;
+  return ({ no_engine: 503, installed: 409, name_taken: 409, network_taken: 409, not_installed: 404, not_found: 404, invalid_recipe: 422, needs_newer: 422, id_taken: 409, too_many: 409, no_gpu: 409, no_digest: 422 } as Record<string, number>)[e.code] ?? 500;
 }
 const sendServiceError = (res: any, e: any, what: string) => {
   if (!(e instanceof ServiceError)) console.error("[api] %s failed:", what, e?.message ?? e);
@@ -4764,8 +4764,52 @@ api.get("/services", servicesLimiter, async (req, res) => {
     let catalog: CatalogService[] = [], catalogError: string | null = null;
     try { catalog = await loadServicesCatalog(req.query.refresh === "1"); } catch (e: any) { catalogError = String(e?.message ?? e).slice(0, 200); }
     const installed = engine.available ? await installedServices() : [];
-    res.json({ engine, source: SKILLS_CATALOG_URL, catalog: catalog.map(({ files: _f, ...c }) => c), catalogError, installed });
+    res.json({ engine, source: SKILLS_CATALOG_URL, catalog: catalog.map(({ files: _f, ...c }) => c), catalogError, installed, mine: (await myRecipes()).map(myRecipeView) });
   } catch (e: any) { sendServiceError(res, e, "listing services"); }
+});
+
+// "My services": recipes the user writes, in the catalog's format and with its checks. They are
+// kept on this computer, installed only from the Tools view, and run in the same container a
+// catalog service gets. What a recipe asks for is shown before it is installed.
+const myRecipeView = (r: Awaited<ReturnType<typeof myRecipes>>[number]) => {
+  const m = r.manifest;
+  if (!m) return { id: r.id, savedAt: r.savedAt, recipe: r.raw ?? null, problem: r.problem ?? "", needsNewer: !!r.newer };
+  return {
+    id: m.id, savedAt: r.savedAt, recipe: r.raw ?? null, name: m.name, description: m.description, image: m.image, pinned: /@sha256:[0-9a-f]{64}$/.test(m.image), sizeMB: m.sizeMB,
+    port: m.port ?? null, internet: m.internet, gpu: m.gpu, volumes: Object.keys(m.volumes), memoryMB: m.limits.memoryMB, cpus: m.limits.cpus,
+    user: m.user ?? null, writableRoot: m.writableRoot, capAdd: m.capAdd,
+  };
+};
+
+api.put("/services/mine", servicesLimiter, async (req, res) => {
+  try {
+    let raw: unknown = req.body?.recipe;
+    if (typeof raw === "string") {
+      if (raw.length > 32_768) return res.status(413).json({ error: "too_large" });
+      try { raw = JSON.parse(raw); } catch (e: any) { return res.status(422).json({ error: "invalid_recipe", detail: `the recipe is not valid JSON: ${String(e?.message ?? e).slice(0, 200)}` }); }
+    }
+    if (!raw || typeof raw !== "object" || JSON.stringify(raw).length > 32_768) return res.status(422).json({ error: "invalid_recipe", detail: "the recipe is missing or too large" });
+    const id = String((raw as any).id ?? "");
+    // An id of the catalog's belongs to the catalog: two recipes cannot answer to one name.
+    const taken = await loadServicesCatalog().then((c) => c.some((s) => s.id === id)).catch(() => false);
+    if (taken) return res.status(409).json({ error: "id_taken", detail: `${id} is a service of the catalog: give your recipe another id.` });
+    const manifest = await saveMyRecipe(raw);
+    res.json({ success: true, recipe: myRecipeView({ id: manifest.id, savedAt: new Date().toISOString(), raw, manifest }) });
+  } catch (e: any) { sendServiceError(res, e, "saving a recipe"); }
+});
+
+api.delete("/services/mine/:id", servicesLimiter, async (req, res) => {
+  const id = String(req.params.id ?? "");
+  if (!SERVICE_ID_RE.test(id)) return res.status(400).json({ error: "invalid_id" });
+  try { await deleteMyRecipe(id); res.json({ success: true }); }
+  catch (e: any) { sendServiceError(res, e, `deleting recipe ${id}`); }
+});
+
+api.post("/services/mine/:id/install", servicesLimiter, async (req, res) => {
+  const id = String(req.params.id ?? "");
+  if (!SERVICE_ID_RE.test(id)) return res.status(400).json({ error: "invalid_id" });
+  try { res.json({ success: true, service: await installMyRecipe(id, "user") }); }
+  catch (e: any) { sendServiceError(res, e, `installing recipe ${id}`); }
 });
 
 async function installFromCatalog(id: string, by: string): Promise<{ status: number; body: any }> {

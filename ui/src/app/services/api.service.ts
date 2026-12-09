@@ -578,8 +578,14 @@ export interface WebSearchSettings { searxngUrl: string | null; source: 'manual'
 
 export interface DockerEngine { available: boolean; engine?: string; version?: string; desktop?: boolean; reason?: 'not_installed' | 'not_running'; detail: string }
 export interface ServiceCatalogEntry { id: string; name: string; description: string; version: string; license: string; sizeMB: number; internet: 'web' | 'none'; port?: number }
-export interface InstalledService { id: string; name: string; version: string; image: string; hostPort?: number; internet: 'web' | 'none'; installedAt: string; by: string; state: string; relayState?: string; url?: string }
-export interface ServicesOverview { engine: DockerEngine; source: string; catalog: ServiceCatalogEntry[]; catalogError: string | null; installed: InstalledService[] }
+export interface InstalledService { id: string; name: string; version: string; image: string; hostPort?: number; internet: 'web' | 'none'; installedAt: string; by: string; origin?: 'catalog' | 'user' | 'agent'; gpu?: boolean; state: string; relayState?: string; url?: string }
+/** A recipe of the user's own ("My services"): what it asks for, or why this version cannot read it. */
+export interface MyServiceRecipe {
+  id: string; savedAt: string; recipe: unknown; problem?: string; needsNewer?: boolean;
+  name?: string; description?: string; image?: string; pinned?: boolean; sizeMB?: number; port?: number | null; internet?: 'web' | 'none'; gpu?: boolean;
+  volumes?: string[]; memoryMB?: number; cpus?: number; user?: string | null; writableRoot?: boolean; capAdd?: string[];
+}
+export interface ServicesOverview { engine: DockerEngine; source: string; catalog: ServiceCatalogEntry[]; catalogError: string | null; installed: InstalledService[]; mine?: MyServiceRecipe[] }
 export interface DockerContainer { name: string; state: string; status: string; role: string; image: string }
 /** services_install: the recipe an agent proposes, as the catalog has it. */
 export interface ServiceProposal { id: string; name: string; description: string; version: string; license: string; source: string; image: string; sizeMB: number; port: number | null; internet: 'web' | 'none'; volumes: string[]; memoryMB: number; provides: string[] }
@@ -1300,6 +1306,15 @@ export class ApiService {
   }
   installService(id: string): Observable<{ success: boolean; service: InstalledService }> {
     return this.http.post<{ success: boolean; service: InstalledService }>(`${this.base}/services/${encodeURIComponent(id)}/install`, {});
+  }
+  saveMyRecipe(recipe: string): Observable<{ success: boolean; recipe: MyServiceRecipe }> {
+    return this.http.put<{ success: boolean; recipe: MyServiceRecipe }>(`${this.base}/services/mine`, { recipe });
+  }
+  deleteMyRecipe(id: string): Observable<{ success: boolean }> {
+    return this.http.delete<{ success: boolean }>(`${this.base}/services/mine/${encodeURIComponent(id)}`);
+  }
+  installMyRecipe(id: string): Observable<{ success: boolean; service: InstalledService }> {
+    return this.http.post<{ success: boolean; service: InstalledService }>(`${this.base}/services/mine/${encodeURIComponent(id)}/install`, {});
   }
   serviceAction(id: string, action: 'start' | 'stop'): Observable<{ success: boolean }> {
     return this.http.post<{ success: boolean }>(`${this.base}/services/${encodeURIComponent(id)}/${action}`, {});

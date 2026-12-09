@@ -56,3 +56,11 @@
 .confirm-actions { display: flex; gap: 8px; margin-top: 8px; }
 .grant { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary); cursor: pointer; }
 .ctr-list { margin: 0; padding-left: 18px; font-size: 12px; color: var(--text-secondary); line-height: 1.7; }
+/* My services: the recipe being written, and what sets a recipe's row apart */
+.recipe-input {
+  width: 100%; box-sizing: border-box; padding: 8px 10px; font-size: 12px; line-height: 1.5; font-family: ui-monospace, monospace; resize: vertical;
+  background: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: var(--radius-sm);
+}
+.svc-meta.problem { color: #ef4444; }
+.svc-meta code { font-size: 11px; word-break: break-all; }
+.confirm-list li.warn { color: #d97706; }

@@ -1054,7 +1054,27 @@
         "relay": "port",
         "other": "autre"
       },
-      "loading": "Chargement…"
+      "loading": "Chargement…",
+      "mine": {
+        "title": "Mes services",
+        "add": "Nouvelle recette",
+        "save": "Vérifier et enregistrer",
+        "edit": "Modifier",
+        "delete": "Supprimer",
+        "hint": "Une recette à vous, pour une image que le catalogue n'a pas. Elle tourne avec les mêmes limites qu'un service du catalogue ; personne chez HydraOps ne l'a relue.",
+        "format": "Le format de la recette",
+        "yours": "votre recette",
+        "gpu": "utilise la carte graphique",
+        "installConfirm": "Installer {{name}} ? Cette recette est la vôtre : personne chez HydraOps ne l'a relue, ni son image.",
+        "image": "Image :",
+        "byTag": "nommée par étiquette ; la version exacte est notée au téléchargement",
+        "gpuLong": "Il utilise la carte graphique de cet ordinateur.",
+        "limits": "Jusqu'à {{memory}} Mo de mémoire et {{cpus}} CPU.",
+        "looser": "Il demande moins de protection dans son conteneur que d'habitude (il tourne en root, écrit dans son propre système ou garde certains privilèges). Il n'atteint toujours ni vos fichiers ni votre réseau.",
+        "deleteConfirm": "Supprimer la recette {{name}} ? Un service déjà installé avec elle reste en place.",
+        "invalid": "Cette recette n'est pas valide : {{detail}}",
+        "needsNewer": "Cette recette est pour un HydraOps plus récent. Mettez HydraOps à jour pour l'utiliser. ({{detail}})"
+      }
     },
     "title": "Outils",
     "description": "Des skills pour vos agents et des connexions à des services externes comme Telegram et GitHub.",

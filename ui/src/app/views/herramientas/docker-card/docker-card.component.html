@@ -33,7 +33,7 @@
           <span class="svc-name">{{ s.name }}</span>
           <span class="svc-state" [class.running]="s.state === 'running'">{{ stateLabel(s.state) }}</span>
           @if (s.url) { <code class="svc-url">{{ s.url }}</code> }
-          <span class="svc-meta">{{ s.version }} · {{ (s.internet === 'web' ? 'herramientas.docker.web' : 'herramientas.docker.offline') | translate }} · {{ installedBy(s) }}</span>
+          <span class="svc-meta">{{ s.version }} · {{ (s.internet === 'web' ? 'herramientas.docker.web' : 'herramientas.docker.offline') | translate }}@if (s.gpu) { · {{ 'herramientas.docker.mine.gpu' | translate }}} · {{ installedBy(s) }}@if (s.origin === 'user') { · {{ 'herramientas.docker.mine.yours' | translate }}}</span>
         </div>
         <div class="svc-actions">
           @if (s.state === 'running') {
@@ -88,6 +88,71 @@
             <div class="confirm-actions">
               <button class="btn-primary" (click)="install(s)">{{ 'herramientas.docker.install' | translate }}</button>
               <button class="btn-secondary" (click)="confirming.set(null)">{{ 'common.cancel' | translate }}</button>
+            </div>
+          </div>
+        }
+      </div>
+    }
+
+    <!-- The user's own recipes -->
+    <div class="sec" data-svc="mine">
+      <h3>{{ 'herramientas.docker.mine.title' | translate }} <span class="count">{{ mine().length }}</span></h3>
+      @if (draft() === null) { <button class="btn-secondary" data-svc="new" (click)="editRecipe()">{{ 'herramientas.docker.mine.add' | translate }}</button> }
+    </div>
+    <p class="tool-hint">{{ 'herramientas.docker.mine.hint' | translate }} <a routerLink="/docs" [queryParams]="{ page: 'tools' }">{{ 'herramientas.docker.mine.format' | translate }}</a></p>
+    @if (draft() !== null) {
+      <div class="confirm-box" data-svc="editor">
+        <textarea class="recipe-input" rows="12" spellcheck="false" [placeholder]="example" [value]="draft()" (input)="draft.set($any($event.target).value)"></textarea>
+        @if (draftError()) { <p class="tool-error" data-svc="draft-error">{{ draftError() }}</p> }
+        <div class="confirm-actions">
+          <button class="btn-primary" data-svc="save" [disabled]="saving() || !draft()!.trim()" (click)="saveRecipe()">{{ 'herramientas.docker.mine.save' | translate }}</button>
+          <button class="btn-secondary" (click)="draft.set(null)">{{ 'common.cancel' | translate }}</button>
+        </div>
+      </div>
+    }
+    @for (r of mine(); track r.id) {
+      <div class="svc-row" [attr.data-recipe]="r.id">
+        <div class="svc-main">
+          <span class="svc-name">{{ r.name ?? r.id }}</span>
+          @if (r.problem) {
+            <span class="svc-meta problem">{{ (r.needsNewer ? 'herramientas.docker.mine.needsNewer' : 'herramientas.docker.mine.invalid') | translate:{ detail: r.problem } }}</span>
+          } @else {
+            @if (r.description) { <span class="svc-meta">{{ r.description }}</span> }
+            <span class="svc-meta"><code>{{ r.image }}</code> · {{ (r.internet === 'web' ? 'herramientas.docker.web' : 'herramientas.docker.offline') | translate }}@if (r.gpu) { · {{ 'herramientas.docker.mine.gpu' | translate }}}</span>
+          }
+        </div>
+        <div class="svc-actions">
+          @if (!r.problem) {
+            <button class="btn-primary" [disabled]="!o.engine.available || !!working()" (click)="confirmingMine.set(r)">
+              {{ (working() === r.id ? 'herramientas.docker.installing' : 'herramientas.docker.install') | translate }}
+            </button>
+          }
+          <button class="btn-secondary" (click)="editRecipe(r)">{{ 'herramientas.docker.mine.edit' | translate }}</button>
+          <button class="btn-secondary danger" (click)="deletingMine.set(r)">{{ 'herramientas.docker.mine.delete' | translate }}</button>
+        </div>
+        @if (confirmingMine()?.id === r.id) {
+          <div class="confirm-box" data-svc="confirm-mine">
+            <p>{{ 'herramientas.docker.mine.installConfirm' | translate:{ name: r.name } }}</p>
+            <ul class="confirm-list">
+              <li>{{ 'herramientas.docker.mine.image' | translate }} <code>{{ r.image }}</code>@if (!r.pinned) { — {{ 'herramientas.docker.mine.byTag' | translate }}}</li>
+              <li>{{ (r.internet === 'web' ? 'herramientas.docker.webLong' : 'herramientas.docker.offlineLong') | translate }}</li>
+              @if (r.port) { <li>{{ 'herramientas.docker.portLong' | translate }}</li> }
+              @if (r.gpu) { <li class="warn">{{ 'herramientas.docker.mine.gpuLong' | translate }}</li> }
+              <li>{{ 'herramientas.docker.mine.limits' | translate:{ memory: r.memoryMB, cpus: r.cpus } }}</li>
+              @if (r.writableRoot || r.capAdd?.length || !r.user) { <li class="warn">{{ 'herramientas.docker.mine.looser' | translate }}</li> }
+            </ul>
+            <div class="confirm-actions">
+              <button class="btn-primary" data-svc="install-mine" (click)="installMine(r)">{{ 'herramientas.docker.install' | translate }}</button>
+              <button class="btn-secondary" (click)="confirmingMine.set(null)">{{ 'common.cancel' | translate }}</button>
+            </div>
+          </div>
+        }
+        @if (deletingMine()?.id === r.id) {
+          <div class="confirm-box">
+            <p>{{ 'herramientas.docker.mine.deleteConfirm' | translate:{ name: r.name ?? r.id } }}</p>
+            <div class="confirm-actions">
+              <button class="btn-secondary danger" data-svc="delete-mine" (click)="deleteMine()">{{ 'herramientas.docker.mine.delete' | translate }}</button>
+              <button class="btn-secondary" (click)="deletingMine.set(null)">{{ 'common.cancel' | translate }}</button>
             </div>
           </div>
         }

@@ -354,9 +354,65 @@ Each service runs:
 - with its port open on this computer only (`127.0.0.1`), through a small relay of HydraOps', never on your network;
 - with no special privileges, a read-only system, limited memory, and no folder of your computer: its data lives in Docker volumes of its own.
 
-The catalog's recipes have no field to ask for more: not a privilege, not a folder of yours, not Docker's control socket. Each image is pinned by its digest, so what runs is exactly what was reviewed. Every container HydraOps makes carries the label `org.hydraops.managed=1`, and the card's **HydraOps containers** list shows them all; HydraOps never touches a container without it.
+A recipe has no field to ask for more: not a privilege, not a folder of yours, not Docker's control socket. Each image of the catalog is pinned by its digest, so what runs is exactly what was reviewed. Every container HydraOps makes carries the label `org.hydraops.managed=1`, and the card's **HydraOps containers** list shows them all; HydraOps never touches a container without it.
 
 Services start again with Docker (after a restart of the computer, once Docker Desktop is up) unless you stopped them.
+
+### 4. My services: a recipe of your own
+
+The catalog is short on purpose. For an image it does not have, write a recipe yourself: **Tools → Docker → My services → New recipe**, paste it and press **Check and save**. HydraOps checks it and keeps it on this computer; **Install** then shows what it asks for (its image, whether it goes out to the web, its port, the graphics card) and installs it like a catalog service. Nobody at HydraOps has reviewed a recipe of yours or its image, and the card says so.
+
+A recipe is a JSON object. The smallest one:
+
+```json
+{
+  "id": "whoami",
+  "name": "Who am I",
+  "image": "traefik/whoami:v1.10",
+  "port": 80,
+  "internet": "none",
+  "capAdd": ["NET_BIND_SERVICE"]
+}
+```
+
+| Field | What it says |
+|---|---|
+| `id`, `name` | Its id (lower case letters, digits and `-`) and the name the card shows. The id cannot be one of the catalog's. |
+| `image` | The image, with a tag (`owner/image:1.2`) or a digest (`owner/image@sha256:…`). With a tag, HydraOps records the exact version it downloaded and runs that one. |
+| `internet` | `"none"`, or `"web"` to go out through HydraOps' filter. |
+| `port`, `health` | The port the program listens on inside its container, and a path that answers when it is up (`/healthz`). Its address on this computer is chosen at install. |
+| `env`, `args` | Environment variables and the command's arguments. `{{port}}` stands for the port on this computer, `{{secret:NAME}}` for a secret of `secrets`. |
+| `secrets` | Names of secrets HydraOps generates at install and keeps encrypted. |
+| `volumes` | Where its data lives: `{ "data": "/var/lib/program" }` makes a Docker volume of its own at that path. Never a folder of your computer. |
+| `tmpfs` | Paths it may write to in memory (`["/tmp"]`). |
+| `limits` | `{ "memoryMB": 512, "cpus": 1 }`, the default; up to 32768 MB and 16 CPUs. |
+| `user`, `writableRoot`, `capAdd` | For an image that does not start under the defaults: a numeric user, a writable system, or some of the privileges every container is stripped of (`CHOWN`, `SETUID`, `SETGID`, `DAC_OVERRIDE`, `FOWNER`, `NET_BIND_SERVICE`, `KILL`). The card warns when a recipe asks for them. |
+| `requires`, `gpu` | See below. |
+
+Anything else is refused: there is no field for a privilege beyond those, a folder of yours, Docker's socket, the host's network or your local network. If a program needs one of those, run it yourself with Docker and give HydraOps its address where a setting takes one (for example the search engine's in **Tools → Web search**).
+
+**The graphics card.** A recipe that needs it says both `"requires": ["gpu"]` and `"gpu": true`:
+
+```json
+{
+  "id": "ollama",
+  "name": "Ollama",
+  "image": "ollama/ollama:0.40.21",
+  "port": 11434,
+  "internet": "web",
+  "requires": ["gpu"],
+  "gpu": true,
+  "volumes": { "models": "/root/.ollama" },
+  "writableRoot": true,
+  "limits": { "memoryMB": 16384, "cpus": 8 }
+}
+```
+
+Docker must be able to hand the card over: Docker Desktop on Windows with an NVIDIA card and WSL 2, or on Linux the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html). HydraOps checks before it downloads anything and says so when it cannot.
+
+`requires` is how the format grows: each thing a recipe may ask for beyond the fields above has a name. A recipe that names one your version of HydraOps does not have is not installed; the card says it is for a newer HydraOps.
+
+Agents do not write recipes or install yours: `services_install` proposes catalog services only.
 
 ## Web search: your own search engine
 

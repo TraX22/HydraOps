@@ -354,9 +354,65 @@ Cada servicio corre:
 - con su puerto abierto solo en esta computadora (`127.0.0.1`), a través de un pequeño relé de HydraOps, nunca en tu red;
 - sin privilegios especiales, con el sistema de solo lectura, memoria limitada y ninguna carpeta de tu computadora: sus datos viven en volúmenes de Docker propios.
 
-Las recetas del catálogo no tienen ningún campo para pedir más: ni un privilegio, ni una carpeta tuya, ni el socket de control de Docker. Cada imagen va fijada por su huella (digest), así que lo que corre es exactamente lo que se revisó. Todo contenedor que crea HydraOps lleva la etiqueta `org.hydraops.managed=1`, y la lista **Contenedores de HydraOps** de la tarjeta los muestra todos; HydraOps nunca toca un contenedor que no la tenga.
+Una receta no tiene ningún campo para pedir más: ni un privilegio, ni una carpeta tuya, ni el socket de control de Docker. Cada imagen del catálogo va fijada por su huella (digest), así que lo que corre es exactamente lo que se revisó. Todo contenedor que crea HydraOps lleva la etiqueta `org.hydraops.managed=1`, y la lista **Contenedores de HydraOps** de la tarjeta los muestra todos; HydraOps nunca toca un contenedor que no la tenga.
 
 Los servicios vuelven a arrancar con Docker (después de reiniciar la computadora, una vez que Docker Desktop está andando), salvo que los hayas parado.
+
+### 4. Mis servicios: una receta tuya
+
+El catálogo es corto a propósito. Para una imagen que no tiene, escribí vos la receta: **Herramientas → Docker → Mis servicios → Nueva receta**, pegala y tocá **Revisar y guardar**. HydraOps la revisa y la guarda en esta computadora; después **Instalar** muestra qué pide (su imagen, si sale a la web, su puerto, la placa de video) y la instala como un servicio del catálogo. A una receta tuya y a su imagen no las revisó nadie de HydraOps, y la tarjeta lo dice.
+
+Una receta es un objeto JSON. La más chica:
+
+```json
+{
+  "id": "whoami",
+  "name": "Who am I",
+  "image": "traefik/whoami:v1.10",
+  "port": 80,
+  "internet": "none",
+  "capAdd": ["NET_BIND_SERVICE"]
+}
+```
+
+| Campo | Qué dice |
+|---|---|
+| `id`, `name` | Su id (minúsculas, dígitos y `-`) y el nombre que muestra la tarjeta. El id no puede ser uno del catálogo. |
+| `image` | La imagen, con una etiqueta (`owner/image:1.2`) o una huella (`owner/image@sha256:…`). Con etiqueta, HydraOps anota la versión exacta que bajó y corre esa. |
+| `internet` | `"none"`, o `"web"` para salir a través del filtro de HydraOps. |
+| `port`, `health` | El puerto en el que escucha el programa dentro de su contenedor, y una ruta que responde cuando está andando (`/healthz`). Su dirección en esta computadora se elige al instalar. |
+| `env`, `args` | Variables de entorno y argumentos del comando. `{{port}}` es el puerto en esta computadora, `{{secret:NOMBRE}}` un secreto de `secrets`. |
+| `secrets` | Nombres de secretos que HydraOps genera al instalar y guarda cifrados. |
+| `volumes` | Dónde viven sus datos: `{ "data": "/var/lib/programa" }` crea un volumen de Docker propio en esa ruta. Nunca una carpeta de tu computadora. |
+| `tmpfs` | Rutas en las que puede escribir en memoria (`["/tmp"]`). |
+| `limits` | `{ "memoryMB": 512, "cpus": 1 }`, lo habitual; hasta 32768 MB y 16 CPU. |
+| `user`, `writableRoot`, `capAdd` | Para una imagen que no arranca con lo habitual: un usuario numérico, el sistema con escritura, o algunos de los privilegios que se le quitan a todo contenedor (`CHOWN`, `SETUID`, `SETGID`, `DAC_OVERRIDE`, `FOWNER`, `NET_BIND_SERVICE`, `KILL`). La tarjeta avisa cuando una receta los pide. |
+| `requires`, `gpu` | Ver abajo. |
+
+Cualquier otra cosa se rechaza: no hay campo para un privilegio fuera de esos, una carpeta tuya, el socket de Docker, la red del host ni tu red local. Si un programa necesita algo de eso, correlo vos con Docker y dale a HydraOps su dirección donde un ajuste la acepte (por ejemplo la del buscador en **Herramientas → Búsqueda web**).
+
+**La placa de video.** Una receta que la necesita dice las dos cosas, `"requires": ["gpu"]` y `"gpu": true`:
+
+```json
+{
+  "id": "ollama",
+  "name": "Ollama",
+  "image": "ollama/ollama:0.40.21",
+  "port": 11434,
+  "internet": "web",
+  "requires": ["gpu"],
+  "gpu": true,
+  "volumes": { "models": "/root/.ollama" },
+  "writableRoot": true,
+  "limits": { "memoryMB": 16384, "cpus": 8 }
+}
+```
+
+Docker tiene que poder entregar la placa: Docker Desktop en Windows con una placa NVIDIA y WSL 2, o en Linux el [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html). HydraOps lo comprueba antes de bajar nada y te avisa si no puede.
+
+`requires` es la forma en que crece el formato: cada cosa que una receta puede pedir más allá de los campos de arriba tiene un nombre. Una receta que nombra una que tu versión de HydraOps no tiene no se instala; la tarjeta dice que es para un HydraOps más nuevo.
+
+Los agentes no escriben recetas ni instalan las tuyas: `services_install` propone solo servicios del catálogo.
 
 ## Búsqueda web: tu propio buscador
 
