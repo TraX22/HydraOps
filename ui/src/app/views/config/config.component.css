@@ -78,8 +78,9 @@
 .saved-inline { color: var(--text-secondary); font-weight: 400; }
 .save-failed { color: var(--status-error); font-weight: 500; }
 h3 .saved-inline, h3 .save-failed { font-size: 12px; }
-/* LM Studio's context: the hint under the fields, then the notice and the reload button. */
-.lms-context-hint { margin: 12px 0 0; }
+/* LM Studio's context: the hint under the fields, then the notice and the reload button.
+   Named more exactly than `.config-section .hint`, which comes later and pulls a hint upwards. */
+.config-section .hint.lms-context-hint { margin: 12px 0 0; }
 .lms-context-hint + .hint.warn, .lms-context-hint ~ .level-btn { margin-top: 10px; }
 /* A key or token with its "Remove" button. */
 .secret-row { display: flex; gap: 8px; align-items: center; }
