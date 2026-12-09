@@ -209,6 +209,9 @@
     "held": {
       "service": {
         "new": "Installare il servizio {{name}} {{version}}",
+        "newWritten": "Installare il servizio {{name}}, con una ricetta scritta dall'agente",
+        "written": "Questa ricetta l'ha scritta l'agente: nessuno di HydraOps l'ha rivista, né la sua immagine. Controlla che l'immagine sia quella che ti aspetti.",
+        "gpu": "Scheda grafica",
         "reason": "Perché: {{reason}}",
         "image": "Immagine",
         "size": "Dimensione",
@@ -224,7 +227,10 @@
         "problem": {
           "not_in_catalog": "Non c'è nessun servizio \"{{id}}\" nel catalogo di HydraOps: approvando non si installerebbe nulla.",
           "invalid_recipe": "La ricetta di \"{{id}}\" del catalogo non si può installare ({{detail}}).",
-          "invalid_id": "\"{{id}}\" non è l'id di un servizio."
+          "invalid_id": "\"{{id}}\" non è l'id di un servizio.",
+          "bad_recipe": "Questa ricetta non si può installare ({{detail}}). Approvando non si installa nulla.",
+          "needs_newer": "Questa ricetta è per un HydraOps più recente ({{detail}}). Approvando non si installa nulla.",
+          "id_taken": "L'id \"{{id}}\" è già in uso ({{detail}}). Approvando non si installa nulla."
         },
         "loading": "Lettura del servizio dal catalogo…",
         "failed": "Impossibile leggere il servizio. Rifiutalo e chiedi all'agente di proporlo di nuovo.",
@@ -1064,6 +1070,7 @@
         "hint": "Una ricetta tua, per un'immagine che il catalogo non ha. Gira con gli stessi limiti di un servizio del catalogo; nessuno di HydraOps l'ha rivista.",
         "format": "Il formato della ricetta",
         "yours": "ricetta tua",
+        "writtenBy": "scritta da {{agent}}",
         "gpu": "usa la scheda grafica",
         "installConfirm": "Installare {{name}}? Questa ricetta è tua: nessuno di HydraOps l'ha rivista, né la sua immagine.",
         "image": "Immagine:",

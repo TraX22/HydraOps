@@ -209,6 +209,9 @@
     "held": {
       "service": {
         "new": "Instalar el servicio {{name}} {{version}}",
+        "newWritten": "Instalar el servicio {{name}}, con una receta que escribió el agente",
+        "written": "Esta receta la escribió el agente: nadie de HydraOps la revisó, ni a su imagen. Fijate que la imagen sea la que esperás.",
+        "gpu": "Placa de video",
         "reason": "Para qué: {{reason}}",
         "image": "Imagen",
         "size": "Tamaño",
@@ -224,7 +227,10 @@
         "problem": {
           "not_in_catalog": "No hay ningún servicio \"{{id}}\" en el catálogo de HydraOps: si aprobás, no se instala nada.",
           "invalid_recipe": "La receta de \"{{id}}\" del catálogo no se puede instalar ({{detail}}).",
-          "invalid_id": "\"{{id}}\" no es el id de un servicio."
+          "invalid_id": "\"{{id}}\" no es el id de un servicio.",
+          "bad_recipe": "Esta receta no se puede instalar ({{detail}}). Si aprobás no se instala nada.",
+          "needs_newer": "Esta receta es para un HydraOps más nuevo ({{detail}}). Si aprobás no se instala nada.",
+          "id_taken": "El id \"{{id}}\" ya está en uso ({{detail}}). Si aprobás no se instala nada."
         },
         "loading": "Leyendo el servicio del catálogo…",
         "failed": "No se pudo leer el servicio. Rechazalo y pedile al agente que lo proponga de nuevo.",
@@ -1064,6 +1070,7 @@
         "hint": "Una receta tuya, para una imagen que el catálogo no tiene. Corre con los mismos límites que un servicio del catálogo; nadie de HydraOps la revisó.",
         "format": "El formato de la receta",
         "yours": "receta tuya",
+        "writtenBy": "escrita por {{agent}}",
         "gpu": "usa la placa de video",
         "installConfirm": "¿Instalar {{name}}? Esta receta es tuya: nadie de HydraOps la revisó, ni a su imagen.",
         "image": "Imagen:",

@@ -339,7 +339,7 @@ export interface InstalledService {
 interface ServicesState {
   services: Record<string, InstalledService & { secrets: Record<string, string> }>;
   /** The user's own recipes, as written: they are parsed again on every read, by this version's rules. */
-  recipes?: Record<string, { raw: unknown; savedAt: string }>;
+  recipes?: Record<string, { raw: unknown; savedAt: string; by?: string }>;
 }
 
 async function loadState(): Promise<ServicesState> {
@@ -518,14 +518,15 @@ export function installService(m: ServiceManifest, contents: Map<string, Buffer>
 // nobody at HydraOps read it, and every place that shows one says so.
 
 const MAX_MY_RECIPES = 50;
-export interface MyRecipe { id: string; savedAt: string; raw?: unknown; manifest?: ServiceManifest; problem?: string; newer?: string[] }
+export interface MyRecipe { id: string; savedAt: string; /** "agent:<id>" when an agent wrote it and the user approved it. */ by?: string; raw?: unknown; manifest?: ServiceManifest; problem?: string; newer?: string[] }
 
 /** The user's recipes, each parsed by this version's rules: one that no longer passes is listed with why. */
 export async function myRecipes(): Promise<MyRecipe[]> {
   const recipes = (await loadState()).recipes ?? {};
   return Object.entries(recipes).map(([id, r]) => {
     const parsed = parseServiceManifest(structuredClone(r.raw), id, "user");
-    return "error" in parsed ? { id, savedAt: r.savedAt, raw: r.raw, problem: parsed.error, ...(parsed.newer ? { newer: parsed.newer } : {}) } : { id, savedAt: r.savedAt, raw: r.raw, manifest: parsed.manifest };
+    const own = { id, savedAt: r.savedAt, raw: r.raw, ...(r.by ? { by: r.by } : {}) };
+    return "error" in parsed ? { ...own, problem: parsed.error, ...(parsed.newer ? { newer: parsed.newer } : {}) } : { ...own, manifest: parsed.manifest };
   }).sort((a, b) => a.id.localeCompare(b.id));
 }
 
@@ -561,6 +562,27 @@ export async function installMyRecipe(id: string, by: string): Promise<Installed
   if (!r) throw new ServiceError("not_found", "There is no recipe with that id.");
   if (!r.manifest) throw new ServiceError(r.newer ? "needs_newer" : "invalid_recipe", r.problem ?? "the recipe is not valid");
   return installService(r.manifest, new Map(), by, "user");
+}
+
+/**
+ * Installs a recipe an agent wrote, once the user approved it on its card. It is read by the
+ * rules for an agent's recipe, which are the narrowest. When it runs, the recipe is kept with
+ * the user's own, so they can see it, install it again or change it.
+ */
+export async function installAgentRecipe(raw: unknown, by: string): Promise<InstalledService> {
+  const parsed = parseServiceManifest(structuredClone(raw), undefined, "agent");
+  if ("error" in parsed) throw new ServiceError(parsed.newer ? "needs_newer" : "invalid_recipe", parsed.error);
+  const id = parsed.manifest.id;
+  const before = (await loadState()).recipes ?? {};
+  if (before[id]) throw new ServiceError("id_taken", `The user already has a recipe with the id ${id}.`);
+  if (Object.keys(before).length >= MAX_MY_RECIPES) throw new ServiceError("too_many", `There are already ${MAX_MY_RECIPES} recipes: the user has to delete one first.`);
+  const rec = await installService(parsed.manifest, new Map(), by, "agent");
+  await inTurn(async () => {
+    const state = await loadState();
+    (state.recipes ??= {})[id] = { raw, savedAt: new Date().toISOString(), by };
+    await saveState(state);
+  });
+  return rec;
 }
 
 export function serviceStartStop(id: string, action: "start" | "stop"): Promise<void> {

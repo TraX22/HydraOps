@@ -1,14 +1,17 @@
 import { z } from "zod";
 import { HydraTool, ToolContext } from "../../types.js";
 
-// services_list and services_install — the services HydraOps runs in Docker for the user
-// (granted together: `services` in tools.md).
+// services_list, services_install, services_recipe_check and services_recipe_install — the
+// services HydraOps runs in Docker for the user (granted together: `services` in tools.md).
 //
-// A service is a recipe of HydraOps' catalog: an image pinned by its digest, run on a network
-// of its own that reaches neither this computer nor the LAN, and the web only through a filter.
-// An agent never drives Docker: it can read what the catalog offers and what is installed,
-// and propose one recipe by its id. Every proposal waits for the user's approval on a card that
-// shows the image, its size, its port and whether it goes out to the web; HydraOps installs it.
+// A service is a recipe: an image run on a network of its own that reaches neither this
+// computer nor the LAN, and the web only through a filter. An agent never drives Docker. It
+// can read what the catalog offers and what is installed, and propose a catalog recipe by its
+// id. For an image the catalog does not have it can write a recipe in the same format, which
+// has no field for a privilege, a folder of the computer, the engine's socket or the host's
+// network; services_recipe_check tells it what is wrong before it proposes it. Every proposal
+// waits for the user's approval on a card that shows what the recipe asks for; HydraOps
+// installs it.
 
 const apiUrl = () => (process.env.HYDRA_API_URL || `http://127.0.0.1:${process.env.PORT || 3000}`).replace(/\/$/, "");
 
@@ -26,7 +29,7 @@ export const servicesListTool: HydraTool = {
   title: "Services: list",
   risk: {},
   description:
-    "List the services HydraOps can run in Docker for the user (its catalog: a search engine, a database…) and the ones installed, with their state and local address. Read it before proposing one with services_install.",
+    "List the services HydraOps can run in Docker for the user (its catalog: a search engine, a database…), the user's own recipes and the ones installed, with their state and local address. Read it before proposing one with services_install, or before writing a recipe for an image the catalog does not have (services_recipe_check).",
   schema: z.object({}),
   execute: async () => {
     const r = await getJson("/services");
@@ -44,12 +47,17 @@ export const servicesListTool: HydraTool = {
       lines.push(offer.length ? "In the catalog, not installed:" : "In the catalog: nothing else.");
       for (const s of offer) lines.push(`- ${s.id}: ${s.name}. ${s.description} (≈ ${s.sizeMB} MB, ${s.internet === "web" ? "goes out to the web" : "no internet"}, ${s.license})`);
     }
+    const mine: any[] = (d.mine ?? []).filter((r: any) => !have.has(r.id) && !r.problem);
+    if (mine.length) {
+      lines.push("The user's own recipes, not installed (they install them in Tools → Docker):");
+      for (const r of mine) lines.push(`- ${r.id}: ${r.name} (${r.image}, ${r.internet === "web" ? "goes out to the web" : "no internet"}${r.gpu ? ", uses the graphics card" : ""})`);
+    }
     return lines.join("\n");
   },
 };
 
 async function installProposed(args: any, ctx?: ToolContext): Promise<string> {
-  const id = String(args?.id ?? "").trim();
+  const id = String(args?.id ?? recipeOf(args?.recipe)?.id ?? "").trim();
   // This runs only once the user approved the call on its card. The API is told WHICH
   // approval: it installs what that held call names, and takes nothing from here.
   if (!ctx?.approvedActionId) return "The service was not installed: this call is not running under an approval of the user's. Propose it again.";
@@ -72,6 +80,12 @@ async function installProposed(args: any, ctx?: ToolContext): Promise<string> {
     installed: `"${id}" is already installed.`,
     no_engine: `Docker is not available on this computer (${data?.detail ?? ""}). Tell the user to install or start it.`,
     not_approved: "HydraOps has no approval of the user's for this proposal. Propose it again.",
+    bad_recipe: `the recipe is not valid (${data?.detail ?? ""}). Correct it and check it with services_recipe_check.`,
+    needs_newer: `the recipe asks for something this version of HydraOps does not have (${data?.detail ?? ""}).`,
+    id_taken: `${data?.detail ?? "that id is taken"}.`,
+    no_gpu: `this computer's Docker cannot give a container the graphics card (${data?.detail ?? ""}). Tell the user, or propose the recipe without gpu.`,
+    not_started: `the container did not stay up (${data?.detail ?? ""}). Nothing was left installed. Read what it printed, correct the recipe and propose it again.`,
+    not_healthy: `the service did not answer on its port (${data?.detail ?? ""}). Nothing was left installed. Check the port, that the program listens on 0.0.0.0, and the health path.`,
   };
   return `The service was not installed: ${why[String(data?.error)] ?? `${data?.error ?? `HTTP ${r.status}`}${data?.detail ? ` (${data.detail})` : ""}`}`;
 }
@@ -90,4 +104,66 @@ export const servicesInstallTool: HydraTool = {
   execute: async (args, ctx) => await installProposed(args, ctx),
 };
 
-export const servicesTools: HydraTool[] = [servicesListTool, servicesInstallTool];
+/** The recipe as an object, whether the model sent an object or its JSON as text. */
+function recipeOf(v: unknown): Record<string, any> | null {
+  if (v && typeof v === "object" && !Array.isArray(v)) return v as Record<string, any>;
+  if (typeof v === "string") { try { const o = JSON.parse(v); return o && typeof o === "object" && !Array.isArray(o) ? o : null; } catch { return null; } }
+  return null;
+}
+const recipeArg = z.union([z.record(z.string(), z.unknown()), z.string().max(40_000)]).describe("The recipe: a JSON object in the format services_recipe_check describes.");
+
+const RECIPE_FORMAT =
+  "A recipe is a JSON object. Required: id (lower case letters, digits and -), name, image (owner/name:tag with a tag that is really published, or name@sha256:…), internet (\"none\", or \"web\" to go out through HydraOps' filter: public sites on ports 80 and 443 only). " +
+  "Optional: description; port (the one the program listens on inside its container, on 0.0.0.0; HydraOps opens it on 127.0.0.1 of this computer at a port it chooses) and health (a path that answers when the program is up, like /healthz); " +
+  "env ({NAME: value}) and args (a list: the command's arguments); volumes ({name: \"/path/inside\"} for data to keep; each is a Docker volume of its own, never a folder of the computer); tmpfs (paths writable in memory, like /tmp); " +
+  "limits ({memoryMB, cpus}; 512 MB and 1 CPU when left out); secrets (NAMES HydraOps generates at install; write {{secret:NAME}} in env or args; {{port}} is the port on this computer). " +
+  "By default the container has a read-only system and no privileges. Only when the image does not start that way: user (numeric, like \"1000:1000\"; never 0), writableRoot (true), capAdd (from CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER, NET_BIND_SERVICE, KILL); the user is warned about them. " +
+  "For the graphics card, both: requires: [\"gpu\"] and gpu: true. " +
+  "There is no field for anything else: no other privilege, no folder of the computer, not Docker's socket, not the host's network or the local network. A program that needs one of those cannot be a service: say so to the user.";
+
+export const servicesRecipeCheckTool: HydraTool = {
+  name: "services_recipe_check",
+  title: "Services: check a recipe",
+  risk: {},
+  description:
+    "Check a recipe you wrote for a Docker service the catalog does not have (read services_list first: a catalog service is proposed with services_install). Nothing is installed. It answers what is wrong with the recipe, or what it asks for. " + RECIPE_FORMAT,
+  schema: z.object({ recipe: recipeArg }),
+  execute: async (args) => {
+    const recipe = recipeOf(args?.recipe);
+    if (!recipe) return "The recipe is not valid: it must be a JSON object.";
+    let r: Response;
+    try {
+      r = await fetch(`${apiUrl()}/api/services/recipes/check`, { method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(30_000), body: JSON.stringify({ recipe }) });
+    } catch (e: any) { return `The recipe could not be checked: HydraOps did not answer (${e?.message ?? e}).`; }
+    const d: any = await r.json().catch(() => ({}));
+    if (!r.ok) return `The recipe could not be checked: ${d?.detail ?? d?.error ?? `HTTP ${r.status}`}`;
+    if (!d.ok) return `The recipe is not valid: ${d.detail}. Correct it and check it again.`;
+    const a = d.asks ?? {};
+    const asks = [
+      `image ${a.image}${a.pinned ? "" : " (by tag: the exact version is recorded when it is downloaded)"}`,
+      a.internet === "web" ? "goes out to the web through HydraOps' filter" : "no internet",
+      a.port ? `answers on port ${a.port} inside its container` : "no port",
+      `up to ${a.memoryMB} MB of memory`,
+      ...(a.volumes?.length ? [`keeps data in ${a.volumes.join(", ")}`] : []),
+      ...(a.gpu ? ["uses the graphics card"] : []),
+      ...(a.looser ? ["asks for less protection than the default (root, a writable system or a privilege): the user is warned"] : []),
+    ];
+    return `The recipe "${a.id}" is valid. It asks for: ${asks.join("; ")}.${d.installed ? ` A service with that id is already installed: proposing it would install nothing.` : " Propose it with services_recipe_install; the user decides on a card."} Whether the image exists and starts under these limits is only known when it is installed.`;
+  },
+};
+
+export const servicesRecipeInstallTool: HydraTool = {
+  name: "services_recipe_install",
+  title: "Services: install from a recipe",
+  // Every proposal waits for the user, whatever the task read and the security mode.
+  risk: { sensitive: true, approval: "always" },
+  description:
+    "Propose installing a Docker service from a recipe you wrote and services_recipe_check accepted, for an image the catalog does not have. The user approves it on a card that shows the image, whether it goes out to the web, its port, the graphics card and any protection it gives up, and says nobody at HydraOps reviewed it; then HydraOps installs and starts it and keeps the recipe in the user's My services. If it does not start you are told what it printed, and nothing is left installed.",
+  schema: z.object({
+    recipe: recipeArg,
+    reason: z.string().max(400).optional().describe("Why the user would want it, in one sentence: it is shown on the card."),
+  }),
+  execute: async (args, ctx) => await installProposed(args, ctx),
+};
+
+export const servicesTools: HydraTool[] = [servicesListTool, servicesInstallTool, servicesRecipeCheckTool, servicesRecipeInstallTool];

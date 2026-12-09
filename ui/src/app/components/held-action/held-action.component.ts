@@ -276,15 +276,18 @@ import { IconComponent } from '../icon/icon.component';
             @if (p.problem) {
               <p class="post-warn">{{ 'chat.held.service.problem.' + p.problem | translate:{ id: sc.id, detail: p.detail ?? '' } }}</p>
             } @else if (p.service; as m) {
-              <p class="post-act">{{ 'chat.held.service.new' | translate:{ name: m.name, version: m.version } }}</p>
-              <p class="post-extra">{{ m.description }}</p>
+              <p class="post-act">{{ (p.written ? 'chat.held.service.newWritten' : 'chat.held.service.new') | translate:{ name: m.name, version: m.version } }}</p>
+              @if (p.written) { <p class="post-warn" data-service="written">{{ 'chat.held.service.written' | translate }}</p> }
+              @if (m.description) { <p class="post-extra">{{ m.description }}</p> }
               @if (sc.reason) { <p class="post-extra">{{ 'chat.held.service.reason' | translate:{ reason: sc.reason } }}</p> }
-              <div class="cal-row"><span class="cal-label">{{ 'chat.held.service.image' | translate }}</span><code class="browser-url">{{ m.image }}</code></div>
-              <div class="cal-row"><span class="cal-label">{{ 'chat.held.service.size' | translate }}</span><span>≈ {{ m.sizeMB }} MB · {{ 'chat.held.service.memory' | translate:{ mb: m.memoryMB } }}</span></div>
+              <div class="cal-row"><span class="cal-label">{{ 'chat.held.service.image' | translate }}</span><span><code class="browser-url">{{ m.image }}</code>@if (p.written && !m.pinned) { — {{ 'herramientas.docker.mine.byTag' | translate }}}</span></div>
+              <div class="cal-row"><span class="cal-label">{{ 'chat.held.service.size' | translate }}</span><span>@if (m.sizeMB) {≈ {{ m.sizeMB }} MB · }{{ 'chat.held.service.memory' | translate:{ mb: m.memoryMB } }}</span></div>
               <div class="cal-row"><span class="cal-label">{{ 'chat.held.service.internet' | translate }}</span><span>{{ (m.internet === 'web' ? 'herramientas.docker.webLong' : 'herramientas.docker.offlineLong') | translate }}</span></div>
               @if (m.port) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.service.port' | translate }}</span><span>{{ 'herramientas.docker.portLong' | translate }}</span></div> }
               @if (m.volumes.length) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.service.data' | translate }}</span><span>{{ 'chat.held.service.volumes' | translate:{ names: m.volumes.join(', ') } }}</span></div> }
-              <div class="cal-row"><span class="cal-label">{{ 'chat.held.service.license' | translate }}</span><span>{{ m.license }} · <a [href]="m.source" target="_blank" rel="noopener noreferrer">{{ 'chat.held.service.source' | translate }}</a></span></div>
+              @if (m.gpu) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.service.gpu' | translate }}</span><span>{{ 'herramientas.docker.mine.gpuLong' | translate }}</span></div> }
+              @if (m.looser) { <p class="post-warn">{{ 'herramientas.docker.mine.looser' | translate }}</p> }
+              @if (m.license || m.source) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.service.license' | translate }}</span><span>{{ m.license }}@if (m.source) { · <a [href]="m.source" target="_blank" rel="noopener noreferrer">{{ 'chat.held.service.source' | translate }}</a>}</span></div> }
               @if (p.already) { <p class="post-warn">{{ 'chat.held.service.installed' | translate:{ name: m.name } }}</p> }
               @if (p.engine && !p.engine.available) { <p class="post-warn">{{ 'chat.held.service.noEngine' | translate:{ detail: p.engine.detail } }}</p> }
             }
@@ -516,11 +519,14 @@ export class HeldActionComponent implements OnInit {
     return { name: typeof a['name'] === 'string' && a['name'].trim() ? a['name'].trim() : 'server', command, cwd: typeof a['cwd'] === 'string' ? a['cwd'] : '' };
   }
 
-  /** A services_install call: the catalog service an agent proposes, and why. */
+  /** A services_install call (a catalog service) or a services_recipe_install one (a recipe the agent wrote), and why. */
   get serviceCall(): { id: string; reason: string } | null {
-    if (this.action.toolName !== 'services_install') return null;
+    if (this.action.toolName !== 'services_install' && this.action.toolName !== 'services_recipe_install') return null;
     const a = (this.action.args ?? {}) as Record<string, unknown>;
-    return { id: typeof a['id'] === 'string' ? a['id'] : '?', reason: typeof a['reason'] === 'string' ? a['reason'] : '' };
+    let recipe: unknown = a['recipe'];
+    if (typeof recipe === 'string') { try { recipe = JSON.parse(recipe); } catch { recipe = null; } }
+    const id = typeof a['id'] === 'string' ? a['id'] : typeof (recipe as { id?: unknown } | null)?.id === 'string' ? String((recipe as { id: string }).id) : '?';
+    return { id, reason: typeof a['reason'] === 'string' ? a['reason'] : '' };
   }
   /** Approving would install nothing: not in the catalog, already installed, or no engine. */
   serviceBlocked(): boolean {

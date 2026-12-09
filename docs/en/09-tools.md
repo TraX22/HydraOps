@@ -343,7 +343,7 @@ The **Tools → Docker** card says whether it found the engine and which version
 
 The card lists the catalog's services with their size, their license and whether they go out to the internet. **Install** asks you to confirm, then downloads the image, writes its settings, starts it and waits until it answers. When it is up, the card shows its address on this computer (`http://127.0.0.1:<port>`), its state, and buttons to stop it, start it, read its logs and remove it. Removing it asks whether to delete its data too.
 
-An agent can propose a service as well, if its tools include `services` (**Agents → Tools**): `services_list` reads the catalog and what is installed, and `services_install` proposes one by its id. **Every proposal waits for your approval**, on a card with the image, its size, its port and whether it goes out to the web. An agent can only propose catalog services: it cannot run any other container, and it never reaches Docker itself.
+An agent can propose a service as well, if its tools include `services` (**Agents → Tools**): `services_list` reads the catalog and what is installed, and `services_install` proposes one by its id. **Every proposal waits for your approval**, on a card with the image, its size, its port and whether it goes out to the web. An agent never reaches Docker itself: it proposes a catalog service, or a recipe it wrote in the same format ([My services](#4-my-services-a-recipe-of-your-own)), and you decide.
 
 ### 3. What a service can and cannot reach
 
@@ -412,7 +412,7 @@ Docker must be able to hand the card over: Docker Desktop on Windows with an NVI
 
 `requires` is how the format grows: each thing a recipe may ask for beyond the fields above has a name. A recipe that names one your version of HydraOps does not have is not installed; the card says it is for a newer HydraOps.
 
-Agents do not write recipes or install yours: `services_install` proposes catalog services only.
+**An agent can write the recipe for you.** Ask one whose tools include `services` for a program the catalog does not have. It writes a recipe in this same format, checks it with `services_recipe_check`, and proposes it with `services_recipe_install`. The card says the agent wrote it and that nobody at HydraOps reviewed it, and shows its image, whether it goes out to the web, its port, the graphics card and any protection it gives up. Look at the image's name before you approve: it is the one thing the format cannot vouch for. Once it runs, the recipe is kept in **My services**. If the container does not start, the agent is told what it printed and nothing is left installed.
 
 ## Web search: your own search engine
 

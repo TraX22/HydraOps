@@ -31,7 +31,7 @@ import { createRequire } from "node:module";
 import { resolveLatestRelease, type LatestFailure } from "./latest-release.js";
 import { changedAppFiles, STATUS_ARGS } from "./update-check.js";
 import { LmStudioError, lmStudioBase, listLmStudioModels, switchLmStudioModel, parseLmStudioContext } from "./lmstudio.js";
-import { engineStatus, managedContainers, installedServices, providedSettings, installService, myRecipes, saveMyRecipe, deleteMyRecipe, installMyRecipe, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus } from "./docker-services.js";
+import { engineStatus, managedContainers, installedServices, providedSettings, installService, myRecipes, saveMyRecipe, deleteMyRecipe, installMyRecipe, installAgentRecipe, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus } from "./docker-services.js";
 // Copies of the installation and their restore requests: one module shared with both
 // supervisors (tools/serve.mjs and the desktop's main.js), plain CommonJS so the packaged
 // build ships it next to the services (see tools/build-backend.mjs). The .cjs extension is
@@ -4773,9 +4773,9 @@ api.get("/services", servicesLimiter, async (req, res) => {
 // catalog service gets. What a recipe asks for is shown before it is installed.
 const myRecipeView = (r: Awaited<ReturnType<typeof myRecipes>>[number]) => {
   const m = r.manifest;
-  if (!m) return { id: r.id, savedAt: r.savedAt, recipe: r.raw ?? null, problem: r.problem ?? "", needsNewer: !!r.newer };
+  if (!m) return { id: r.id, savedAt: r.savedAt, by: r.by ?? "user", recipe: r.raw ?? null, problem: r.problem ?? "", needsNewer: !!r.newer };
   return {
-    id: m.id, savedAt: r.savedAt, recipe: r.raw ?? null, name: m.name, description: m.description, image: m.image, pinned: /@sha256:[0-9a-f]{64}$/.test(m.image), sizeMB: m.sizeMB,
+    id: m.id, savedAt: r.savedAt, by: r.by ?? "user", recipe: r.raw ?? null, name: m.name, description: m.description, image: m.image, pinned: /@sha256:[0-9a-f]{64}$/.test(m.image), sizeMB: m.sizeMB,
     port: m.port ?? null, internet: m.internet, gpu: m.gpu, volumes: Object.keys(m.volumes), memoryMB: m.limits.memoryMB, cpus: m.limits.cpus,
     user: m.user ?? null, writableRoot: m.writableRoot, capAdd: m.capAdd,
   };
@@ -4819,15 +4819,52 @@ async function installFromCatalog(id: string, by: string): Promise<{ status: num
   return { status: 200, body: { success: true, service: done } };
 }
 
-// An agent's services_install, once the user approved its card: what is installed is what
-// that held call names, and each approval serves once.
+// A recipe an agent wrote (services_recipe_check, services_recipe_install). It is read by the
+// rules for an agent's recipe, and its id can be neither the catalog's nor one of the user's.
+const asRecipe = (v: unknown): unknown => { if (typeof v !== "string") return v; try { return JSON.parse(v); } catch { return null; } };
+async function readAgentRecipe(rawIn: unknown): Promise<{ manifest: ServiceManifest; raw: unknown } | { problem: string; detail: string }> {
+  const raw = asRecipe(rawIn);
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { problem: "bad_recipe", detail: "the recipe must be a JSON object" };
+  if (JSON.stringify(raw).length > 32_768) return { problem: "bad_recipe", detail: "the recipe is too large" };
+  const parsed = parseServiceManifest(structuredClone(raw), undefined, "agent");
+  if ("error" in parsed) return { problem: parsed.newer ? "needs_newer" : "bad_recipe", detail: parsed.error };
+  const id = parsed.manifest.id;
+  if (await loadServicesCatalog().then((c) => c.some((s) => s.id === id)).catch(() => false)) return { problem: "id_taken", detail: `${id} is a service of the catalog: propose that one with services_install, or give the recipe another id` };
+  if ((await myRecipes()).some((r) => r.id === id)) return { problem: "id_taken", detail: `the user already has a recipe with the id ${id}: give this one another id` };
+  return { manifest: parsed.manifest, raw };
+}
+/** What a recipe asks for, in the words its card uses. */
+const recipeAsks = (m: ServiceManifest) => ({
+  id: m.id, name: m.name, description: m.description, version: m.version, license: m.license, source: m.source, image: m.image, pinned: /@sha256:[0-9a-f]{64}$/.test(m.image), sizeMB: m.sizeMB,
+  port: m.port ?? null, internet: m.internet, volumes: Object.keys(m.volumes), memoryMB: m.limits.memoryMB, provides: Object.keys(m.provides),
+  gpu: m.gpu, looser: m.writableRoot || m.capAdd.length > 0 || !m.user,
+});
+
+// Nothing is installed here: the agent learns what is wrong with its recipe before it proposes it.
+api.post("/services/recipes/check", servicesLimiter, async (req, res) => {
+  try {
+    const r = await readAgentRecipe(req.body?.recipe);
+    if ("problem" in r) return res.json({ ok: false, problem: r.problem, detail: r.detail });
+    const installed = (await installedServices().catch(() => [])).some((s) => s.id === r.manifest.id);
+    res.json({ ok: true, installed, asks: recipeAsks(r.manifest) });
+  } catch (e: any) { sendServiceError(res, e, "checking a recipe"); }
+});
+
+// An agent's services_install or services_recipe_install, once the user approved its card: what
+// is installed is what that held call names, and each approval serves once.
 api.post("/services/proposed/install", servicesLimiter, async (req, res) => {
   try {
     const actionId = String(req.body?.actionId ?? "");
     if (!/^[0-9a-f-]{36}$/i.test(actionId)) return res.status(400).json({ error: "invalid_id" });
     const [row] = await (db as any).select().from(pendingActions).where(eq(pendingActions.id, actionId)).limit(1);
-    if (!row || row.toolName !== "services_install" || row.status !== "approved" || usedServiceApprovals.has(actionId)) return res.status(403).json({ error: "not_approved" });
+    if (!row || !["services_install", "services_recipe_install"].includes(row.toolName) || row.status !== "approved" || usedServiceApprovals.has(actionId)) return res.status(403).json({ error: "not_approved" });
     usedServiceApprovals.add(actionId);
+    if (row.toolName === "services_recipe_install") {
+      const who = String(row.agentId ?? "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 80);
+      const recipe = await readAgentRecipe(row.args?.recipe);
+      if ("problem" in recipe) return res.status(recipe.problem === "id_taken" ? 409 : 422).json({ error: recipe.problem, detail: recipe.detail });
+      return res.json({ success: true, service: await installAgentRecipe(recipe.raw, `agent:${who}`) });
+    }
     const id = String(row.args?.id ?? "");
     if (!SERVICE_ID_RE.test(id)) return res.status(400).json({ error: "invalid_id" });
     const agentId = String(row.agentId ?? "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 80);
@@ -4863,6 +4900,15 @@ api.delete("/services/:id", servicesLimiter, async (req, res) => {
   try { await uninstallService(id, req.query.data === "1"); res.json({ success: true }); }
   catch (e: any) { sendServiceError(res, e, `removing service ${id}`); }
 });
+
+/** What a held services_recipe_install would install, for its card: the recipe the agent wrote, as HydraOps reads it. */
+async function proposedRecipePreview(args: any): Promise<any> {
+  const engine = await engineStatus().catch(() => ({ available: false, detail: "" }) as EngineStatus);
+  const r = await readAgentRecipe(args?.recipe).catch((e: any) => ({ problem: "bad_recipe", detail: String(e?.message ?? e) }));
+  if ("problem" in r) return { kind: "service", written: true, problem: r.problem, detail: r.detail, engine };
+  const installed = engine.available ? (await installedServices()).some((s) => s.id === r.manifest.id) : false;
+  return { kind: "service", written: true, engine, already: installed, service: recipeAsks(r.manifest) };
+}
 
 /** What a held services_install would install, for its card: the recipe as the catalog has it, or why it cannot be. */
 async function proposedServicePreview(args: any): Promise<any> {
@@ -8756,6 +8802,7 @@ api.get("/security/actions/:id/preview", securityLimiter, async (req, res) => {
     // A held add-on: what it is and every file, read from the call's own arguments.
     if (row.toolName === "create_addon") return res.json(await proposedAddonPreview(row.args, String(row.agentId ?? "").toLowerCase()));
     if (row.toolName === "services_install") return res.json(await proposedServicePreview(row.args));
+    if (row.toolName === "services_recipe_install") return res.json(await proposedRecipePreview(row.args));
     if (row.toolName !== "gmail_tidy") return res.json({ kind: null });
     const cached = gmailHeldPreviews.get(id);
     if (cached && Date.now() - cached.at < 10 * 60_000) return res.json(cached.body);
