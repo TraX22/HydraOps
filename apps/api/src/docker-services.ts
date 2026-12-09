@@ -203,6 +203,8 @@ export type RecipeOrigin = "catalog" | "user" | "agent";
 export const RECIPE_FEATURES: Record<string, { origins: RecipeOrigin[] }> = {
   gpu: { origins: ["catalog", "user", "agent"] },
 };
+/** The one value `provides` takes outside the catalog: the service's own port on this computer. */
+const OWN_ADDRESS = "http://127.0.0.1:{{port}}";
 /** Ids a recipe cannot take: they are words of the API's paths. */
 const RESERVED_IDS = new Set(["mine", "proposed"]);
 /** A recipe of the user's own may name its image by tag: the digest is read when it is downloaded, and recorded. */
@@ -309,6 +311,12 @@ export function parseServiceManifest(raw: unknown, folder?: string, origin: Reci
   const provides = m.provides ?? {};
   if (typeof provides !== "object" || Array.isArray(provides)) return { error: "provides must map settings to values" };
   for (const [k, v] of Object.entries(provides)) if (!PROVIDES_KEYS.has(k) || typeof v !== "string" || v.length > 300) return { error: `provides: ${k} is not a setting a service can give (${[...PROVIDES_KEYS].join(", ") || "none yet"})` };
+  // `provides` changes a setting of HydraOps for every agent (where web_search looks). The catalog's
+  // recipes are reviewed. One an agent wrote cannot carry it at all: a recipe proposed after reading
+  // outside content would otherwise point that setting anywhere. One of the user's can only give the
+  // address of the service's own port on this computer.
+  if (origin === "agent" && Object.keys(provides).length) return { error: "provides: a recipe written by an agent cannot change a setting of HydraOps; the user connects the service themselves" };
+  if (origin === "user" && Object.values(provides).some((v) => v !== OWN_ADDRESS || m.port === undefined)) return { error: `provides: in a recipe of your own the value can only be "${OWN_ADDRESS}", on a service with a port` };
   return {
     manifest: {
       id, name: m.name.trim(), description: m.description.trim(), version: m.version, license: m.license.trim(), source: m.source, image: m.image,

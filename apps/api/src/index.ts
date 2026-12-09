@@ -4777,7 +4777,7 @@ const myRecipeView = (r: Awaited<ReturnType<typeof myRecipes>>[number]) => {
   return {
     id: m.id, savedAt: r.savedAt, by: r.by ?? "user", recipe: r.raw ?? null, name: m.name, description: m.description, image: m.image, pinned: /@sha256:[0-9a-f]{64}$/.test(m.image), sizeMB: m.sizeMB,
     port: m.port ?? null, internet: m.internet, gpu: m.gpu, volumes: Object.keys(m.volumes), memoryMB: m.limits.memoryMB, cpus: m.limits.cpus,
-    user: m.user ?? null, writableRoot: m.writableRoot, capAdd: m.capAdd,
+    user: m.user ?? null, writableRoot: m.writableRoot, capAdd: m.capAdd, provides: Object.keys(m.provides),
   };
 };
 
@@ -4838,6 +4838,9 @@ const recipeAsks = (m: ServiceManifest) => ({
   id: m.id, name: m.name, description: m.description, version: m.version, license: m.license, source: m.source, image: m.image, pinned: /@sha256:[0-9a-f]{64}$/.test(m.image), sizeMB: m.sizeMB,
   port: m.port ?? null, internet: m.internet, volumes: Object.keys(m.volumes), memoryMB: m.limits.memoryMB, provides: Object.keys(m.provides),
   gpu: m.gpu, looser: m.writableRoot || m.capAdd.length > 0 || !m.user,
+  // Everything else that decides what runs, as written: the card of a recipe nobody reviewed shows it.
+  args: m.args, env: Object.entries(m.env).map(([k, v]) => `${k}=${v}`), secrets: m.secrets, tmpfs: m.tmpfs, health: m.health ?? null, cpus: m.limits.cpus,
+  user: m.user ?? null, writableRoot: m.writableRoot, capAdd: m.capAdd, mounts: Object.entries(m.volumes).map(([k, v]) => `${k} → ${v}`),
 });
 
 // Nothing is installed here: the agent learns what is wrong with its recipe before it proposes it.

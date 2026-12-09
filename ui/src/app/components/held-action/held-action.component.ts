@@ -286,6 +286,12 @@ import { IconComponent } from '../icon/icon.component';
               @if (m.port) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.service.port' | translate }}</span><span>{{ 'herramientas.docker.portLong' | translate }}</span></div> }
               @if (m.volumes.length) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.service.data' | translate }}</span><span>{{ 'chat.held.service.volumes' | translate:{ names: m.volumes.join(', ') } }}</span></div> }
               @if (m.gpu) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.service.gpu' | translate }}</span><span>{{ 'herramientas.docker.mine.gpuLong' | translate }}</span></div> }
+              @if (p.written) {
+                <div class="cal-row"><span class="cal-label">{{ 'chat.held.service.runsAs' | translate }}</span><span data-service="runs-as">{{ m.user ? ('chat.held.service.asUser' | translate:{ user: m.user }) : ('chat.held.service.asRoot' | translate) }} · {{ (m.writableRoot ? 'chat.held.service.writable' : 'chat.held.service.readOnly') | translate }}@if (m.capAdd?.length) { · {{ 'chat.held.service.keeps' | translate:{ caps: m.capAdd!.join(', ') } }}}</span></div>
+                @if (m.args?.length) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.service.command' | translate }}</span><code class="browser-url" data-service="args">{{ m.args!.join(' ') }}</code></div> }
+                @if (m.env?.length) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.service.env' | translate }}</span><code class="browser-url" data-service="env" style="white-space: pre-wrap">{{ m.env!.join('\n') }}</code></div> }
+                @if (m.mounts?.length || m.tmpfs?.length) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.service.writes' | translate }}</span><code class="browser-url">{{ (m.mounts ?? []).concat(m.tmpfs ?? []).join(', ') }}</code></div> }
+              }
               @if (m.looser) { <p class="post-warn">{{ 'herramientas.docker.mine.looser' | translate }}</p> }
               @if (m.license || m.source) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.service.license' | translate }}</span><span>{{ m.license }}@if (m.source) { · <a [href]="m.source" target="_blank" rel="noopener noreferrer">{{ 'chat.held.service.source' | translate }}</a>}</span></div> }
               @if (p.already) { <p class="post-warn">{{ 'chat.held.service.installed' | translate:{ name: m.name } }}</p> }
