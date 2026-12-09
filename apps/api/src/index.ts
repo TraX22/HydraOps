@@ -4827,7 +4827,7 @@ async function linkServiceConnection(id: string): Promise<{ server: string } | {
     // A connection of that name the user set up, or another source brought: it is left alone.
     if (taken && serviceMarkerOf(config.mcpServers[taken]) !== id) return { problem: "name_taken" };
     if (taken && taken !== c.name) delete config.mcpServers[taken];
-    const entry = { url: c.url, ...(Object.keys(c.headers).length ? { headers: { ...c.headers } } : {}), switch: "on", toolRisk: { ...c.toolRisk }, service: { id } };
+    const entry = { url: c.url, ...(Object.keys(c.headers).length ? { headers: { ...c.headers } } : {}), ...(c.transport ? { transport: c.transport } : {}), switch: "on", toolRisk: { ...c.toolRisk }, service: { id } };
     await oneConfigChangeAtATime(async () => {
       const store = await loadKeyStore();
       for (const [name, value] of Object.entries(c.secrets)) if (value) store[connectionKeyName(c.name, connectionBinding(entry), name)] = value;

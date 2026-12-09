@@ -251,7 +251,7 @@ export const RECIPE_FEATURES: Record<string, { origins: RecipeOrigin[] }> = {
 /** The classes a connection's tools can have (the ones a connection's entry takes in toolRisk). */
 const TOOL_CLASSES = new Set(["neutral", "read", "acts", "both", "approve"]);
 /** How the service is reached as a connection: a path on its port, headers that may name its secrets, and its tools' classes. */
-export interface ServiceConnection { path: string; headers: Record<string, string>; toolRisk: Record<string, string> }
+export interface ServiceConnection { path: string; headers: Record<string, string>; toolRisk: Record<string, string>; /** "sse" for a server that only speaks the older MCP transport. */ transport?: "sse" }
 /** The one value `provides` takes outside the catalog: the service's own port on this computer. */
 const OWN_ADDRESS = "http://127.0.0.1:{{port}}";
 /** Ids a recipe cannot take: they are words of the API's paths. */
@@ -332,7 +332,8 @@ export function parseServiceManifest(raw: unknown, folder?: string, origin: Reci
   if (m.connection !== undefined) {
     const c = m.connection;
     if (!requires.includes("connection")) return { error: 'connection: a recipe that uses it lists "connection" in requires' };
-    if (!c || typeof c !== "object" || Array.isArray(c) || Object.keys(c).some((k) => !["path", "headers", "toolRisk"].includes(k))) return { error: "connection takes path, headers and toolRisk" };
+    if (!c || typeof c !== "object" || Array.isArray(c) || Object.keys(c).some((k) => !["path", "headers", "toolRisk", "transport"].includes(k))) return { error: "connection takes path, headers, toolRisk and transport" };
+    if (c.transport !== undefined && c.transport !== "sse" && c.transport !== "http") return { error: 'connection.transport is "http" (the default) or "sse"' };
     if (m.port === undefined) return { error: "connection: the service needs a port" };
     if (typeof c.path !== "string" || c.path.length > 200 || !/^\/[A-Za-z0-9._~\/-]*$/.test(c.path) || c.path.includes("..") || c.path.includes("//")) return { error: "connection.path must be a path on the service's port, like /mcp" };
     const headers = c.headers ?? {};
@@ -341,7 +342,7 @@ export function parseServiceManifest(raw: unknown, folder?: string, origin: Reci
     if (Object.values(headers).flatMap((v) => secretRefsIn(v)).some((s) => !declared.includes(s))) return { error: "connection.headers names a secret the recipe does not list in secrets" };
     const toolRisk = c.toolRisk ?? {};
     if (typeof toolRisk !== "object" || Array.isArray(toolRisk) || Object.keys(toolRisk).length > 300 || Object.entries(toolRisk).some(([k, v]) => !/^[A-Za-z0-9_.-]{1,80}$/.test(k) || typeof v !== "string" || !TOOL_CLASSES.has(v))) return { error: `connection.toolRisk must map tool names to one of: ${[...TOOL_CLASSES].join(", ")}` };
-    connection = { path: c.path, headers: headers as Record<string, string>, toolRisk: toolRisk as Record<string, string> };
+    connection = { path: c.path, headers: headers as Record<string, string>, toolRisk: toolRisk as Record<string, string>, ...(c.transport === "sse" ? { transport: "sse" as const } : {}) };
   }
   if (m.port !== undefined && (!Number.isInteger(m.port) || m.port < 1 || m.port > 65535)) return { error: "port must be a port number" };
   if (m.health !== undefined && (typeof m.health !== "string" || !/^\/[\w\/.?=&-]{0,200}$/.test(m.health) || m.port === undefined)) return { error: "health must be a path like /healthz, on a service with a port" };
@@ -736,12 +737,12 @@ export async function managedContainers(): Promise<{ name: string; state: string
  * its headers as the recipe wrote them (they name the secrets) and the values of those secrets,
  * for the key store. Null for a service that offers none.
  */
-export async function serviceConnection(id: string): Promise<{ name: string; url: string; headers: Record<string, string>; toolRisk: Record<string, string>; secrets: Record<string, string> } | null> {
+export async function serviceConnection(id: string): Promise<{ name: string; url: string; headers: Record<string, string>; toolRisk: Record<string, string>; transport?: "sse"; secrets: Record<string, string> } | null> {
   const s = (await loadState()).services[id];
   if (!s?.connection || s.hostPort === undefined) return null;
   const named = [...new Set(Object.values(s.connection.headers).flatMap((v) => secretRefsIn(v)))];
   return {
-    name: s.name, url: `http://127.0.0.1:${s.hostPort}${s.connection.path}`, headers: s.connection.headers, toolRisk: s.connection.toolRisk,
+    name: s.name, url: `http://127.0.0.1:${s.hostPort}${s.connection.path}`, headers: s.connection.headers, toolRisk: s.connection.toolRisk, ...(s.connection.transport ? { transport: s.connection.transport } : {}),
     secrets: Object.fromEntries(named.map((n) => [n, s.secrets?.[n] ?? ""])),
   };
 }
