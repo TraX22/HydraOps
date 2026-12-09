@@ -1070,6 +1070,8 @@
         "other": "altro"
       },
       "loading": "Caricamento…",
+      "connectionTaken": "{{name}} è installato, ma la sua connessione non è stata aggiunta: hai già una connessione con quel nome. Rinomina o rimuovi la tua e installa di nuovo il servizio.",
+      "connectionFailed": "{{name}} è installato, ma non è stato possibile aggiungere la sua connessione. Rimuovi il servizio e installalo di nuovo.",
       "mine": {
         "title": "I miei servizi",
         "add": "Nuova ricetta",
@@ -1081,6 +1083,7 @@
         "yours": "ricetta tua",
         "writtenBy": "scritta da {{agent}}",
         "provides": "Una volta installato, HydraOps lo usa per: {{settings}}.",
+        "connection": "Una volta installato, viene aggiunto alle Connessioni come “{{name}}”, con la chiave che HydraOps gli genera. Assegnala agli agenti che devono usarla.",
         "gpu": "usa la scheda grafica",
         "installConfirm": "Installare {{name}}? Questa ricetta è tua: nessuno di HydraOps l'ha rivista, né la sua immagine.",
         "image": "Immagine:",
@@ -1565,6 +1568,8 @@
       "reconnectError": "Non è stato possibile chiedere la riconnessione di «{{name}}».",
       "modified": "modificata a mano",
       "fromCatalog": "dal catalogo · {{v}}",
+      "fromService": "dal servizio {{name}}",
+      "fromServiceHint": "È stata aggiunta installando quel servizio Docker, e se ne va con lui (Strumenti → Docker).",
       "newVersion": "nuova versione {{v}}",
       "manual": "configurata da te",
       "usedBy": "la usano: {{agents}}",

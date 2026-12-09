@@ -1070,6 +1070,8 @@
         "other": "otro"
       },
       "loading": "Cargando…",
+      "connectionTaken": "{{name}} quedó instalado, pero su conexión no se sumó: ya tenés una conexión con ese nombre. Renombrá o quitá la tuya y volvé a instalar el servicio.",
+      "connectionFailed": "{{name}} quedó instalado, pero su conexión no se pudo sumar. Quitá el servicio y volvé a instalarlo.",
       "mine": {
         "title": "Mis servicios",
         "add": "Nueva receta",
@@ -1081,6 +1083,7 @@
         "yours": "receta tuya",
         "writtenBy": "escrita por {{agent}}",
         "provides": "Una vez instalado, HydraOps lo usa para: {{settings}}.",
+        "connection": "Una vez instalado, se suma a Conexiones como “{{name}}”, con la clave que HydraOps le genera. Dásela a los agentes que la tengan que usar.",
         "gpu": "usa la placa de video",
         "installConfirm": "¿Instalar {{name}}? Esta receta es tuya: nadie de HydraOps la revisó, ni a su imagen.",
         "image": "Imagen:",
@@ -1565,6 +1568,8 @@
       "reconnectError": "No se pudo pedir la reconexión de «{{name}}».",
       "modified": "modificada a mano",
       "fromCatalog": "del catálogo · {{v}}",
+      "fromService": "del servicio {{name}}",
+      "fromServiceHint": "Se sumó al instalar ese servicio de Docker, y se va con él (Herramientas → Docker).",
       "newVersion": "nueva versión {{v}}",
       "manual": "configurada por vos",
       "usedBy": "la usan: {{agents}}",

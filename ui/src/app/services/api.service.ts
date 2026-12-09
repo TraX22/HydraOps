@@ -583,12 +583,14 @@ export interface InstalledService { id: string; name: string; version: string; i
 export interface MyServiceRecipe {
   id: string; savedAt: string; by?: string; recipe: unknown; problem?: string; needsNewer?: boolean;
   name?: string; description?: string; image?: string; pinned?: boolean; sizeMB?: number; port?: number | null; internet?: 'web' | 'none'; gpu?: boolean;
-  volumes?: string[]; memoryMB?: number; cpus?: number; user?: string | null; writableRoot?: boolean; capAdd?: string[]; provides?: string[];
+  volumes?: string[]; memoryMB?: number; cpus?: number; user?: string | null; writableRoot?: boolean; capAdd?: string[]; provides?: string[]; connection?: boolean;
 }
 export interface ServicesOverview { engine: DockerEngine; source: string; catalog: ServiceCatalogEntry[]; catalogError: string | null; installed: InstalledService[]; mine?: MyServiceRecipe[] }
 export interface DockerContainer { name: string; state: string; status: string; role: string; image: string }
 /** services_install: the recipe an agent proposes, as the catalog has it. */
-export interface ServiceProposal { id: string; name: string; description: string; version: string; license: string; source: string; image: string; sizeMB: number; port: number | null; internet: 'web' | 'none'; volumes: string[]; memoryMB: number; provides: string[]; pinned?: boolean; gpu?: boolean; looser?: boolean; args?: string[]; env?: string[]; secrets?: string[]; tmpfs?: string[]; health?: string | null; cpus?: number; user?: string | null; writableRoot?: boolean; capAdd?: string[]; mounts?: string[] }
+/** What installing a service answers. `connection` is there when its recipe offers one: the name it was added under, or why it was not. */
+export interface ServiceInstallResult { success: boolean; service: InstalledService; connection?: { server?: string; problem?: 'name_taken' | 'failed' } }
+export interface ServiceProposal { id: string; name: string; description: string; version: string; license: string; source: string; image: string; sizeMB: number; port: number | null; internet: 'web' | 'none'; volumes: string[]; memoryMB: number; provides: string[]; connection?: boolean; pinned?: boolean; gpu?: boolean; looser?: boolean; args?: string[]; env?: string[]; secrets?: string[]; tmpfs?: string[]; health?: string | null; cpus?: number; user?: string | null; writableRoot?: boolean; capAdd?: string[]; mounts?: string[] }
 export interface HeldPreview {
   kind: 'gmail_messages' | 'git_push' | 'calendar' | 'addon' | 'service' | null;
   /** service: the recipe was written by the agent (services_recipe_install), not taken from the catalog. */
@@ -886,6 +888,8 @@ export interface ConnectionServer {
   preset: { name: string; version: string; modified: boolean } | null;
   /** Set when an add-on of the user brought it: it is updated and removed with that add-on. */
   addon?: string;
+  /** The Docker service this connection came with (its id): it is added and removed with that service. */
+  service?: string;
   classified: boolean;
   launcher: string;
   agents: string[];
@@ -1306,7 +1310,7 @@ export class ApiService {
   getServices(refresh = false): Observable<ServicesOverview> {
     return this.http.get<ServicesOverview>(`${this.base}/services${refresh ? '?refresh=1' : ''}`);
   }
-  installService(id: string): Observable<{ success: boolean; service: InstalledService }> {
+  installService(id: string): Observable<ServiceInstallResult> {
     return this.http.post<{ success: boolean; service: InstalledService }>(`${this.base}/services/${encodeURIComponent(id)}/install`, {});
   }
   saveMyRecipe(recipe: string): Observable<{ success: boolean; recipe: MyServiceRecipe }> {
@@ -1315,7 +1319,7 @@ export class ApiService {
   deleteMyRecipe(id: string): Observable<{ success: boolean }> {
     return this.http.delete<{ success: boolean }>(`${this.base}/services/mine/${encodeURIComponent(id)}`);
   }
-  installMyRecipe(id: string): Observable<{ success: boolean; service: InstalledService }> {
+  installMyRecipe(id: string): Observable<ServiceInstallResult> {
     return this.http.post<{ success: boolean; service: InstalledService }>(`${this.base}/services/mine/${encodeURIComponent(id)}/install`, {});
   }
   serviceAction(id: string, action: 'start' | 'stop'): Observable<{ success: boolean }> {

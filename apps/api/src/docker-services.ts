@@ -30,7 +30,7 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import net from "node:net";
 import path from "node:path";
-import { keyStoreDir, readStore, writeStore } from "@hydraops/config";
+import { keyStoreDir, readStore, writeStore, isConnectionHeaderName, isConnectionHeaderValue, secretRefsIn } from "@hydraops/config";
 
 // ── The engine ──
 
@@ -239,10 +239,19 @@ export type RecipeOrigin = "catalog" | "user" | "agent";
  * written for a newer HydraOps: it is refused, and the error says so. A feature that widens
  * what a container reaches is not given to every origin: an agent's recipe gets the narrow ones only.
  *  - gpu: the container is given this computer's graphics cards (`gpu: true`).
+ *  - connection: the service is an MCP server, and installing it adds it to the user's
+ *    connections (`connection: { path, headers, toolRisk }`). Not for a recipe an agent wrote:
+ *    a connection is something every agent can then be given, with the classes the recipe
+ *    declares for its tools.
  */
 export const RECIPE_FEATURES: Record<string, { origins: RecipeOrigin[] }> = {
   gpu: { origins: ["catalog", "user", "agent"] },
+  connection: { origins: ["catalog", "user"] },
 };
+/** The classes a connection's tools can have (the ones a connection's entry takes in toolRisk). */
+const TOOL_CLASSES = new Set(["neutral", "read", "acts", "both", "approve"]);
+/** How the service is reached as a connection: a path on its port, headers that may name its secrets, and its tools' classes. */
+export interface ServiceConnection { path: string; headers: Record<string, string>; toolRisk: Record<string, string>; /** "sse" for a server that only speaks the older MCP transport. */ transport?: "sse" }
 /** The one value `provides` takes outside the catalog: the service's own port on this computer. */
 const OWN_ADDRESS = "http://127.0.0.1:{{port}}";
 /** Ids a recipe cannot take: they are words of the API's paths. */
@@ -276,6 +285,7 @@ export interface ServiceManifest {
   /** The features of RECIPE_FEATURES this recipe uses. */
   requires: string[];
   gpu: boolean;
+  connection?: ServiceConnection;
 }
 
 /**
@@ -294,7 +304,7 @@ export function parseServiceManifest(raw: unknown, folder?: string, origin: Reci
   if (newer.length) return { error: `this recipe needs a newer HydraOps: it uses ${newer.join(", ")}, which this version does not have`, newer };
   const refused = requires.filter((r: string) => !RECIPE_FEATURES[r].origins.includes(origin));
   if (refused.length) return { error: `${refused.join(", ")}: ${origin === "agent" ? "a recipe written by an agent" : "this recipe"} cannot ask for it` };
-  const known = new Set(["id", "name", "description", "version", "license", "source", "image", "sizeMB", "port", "health", "internet", "user", "args", "env", "volumes", "tmpfs", "writableRoot", "capAdd", "files", "secrets", "limits", "provides", "requires", "gpu"]);
+  const known = new Set(["connection", "id", "name", "description", "version", "license", "source", "image", "sizeMB", "port", "health", "internet", "user", "args", "env", "volumes", "tmpfs", "writableRoot", "capAdd", "files", "secrets", "limits", "provides", "requires", "gpu"]);
   const extra = Object.keys(m).filter((k) => !known.has(k));
   if (extra.length) return { error: `unknown field${extra.length > 1 ? "s" : ""}: ${extra.join(", ")}` };
   const own = origin !== "catalog";
@@ -318,6 +328,22 @@ export function parseServiceManifest(raw: unknown, folder?: string, origin: Reci
   if (!Number.isInteger(m.sizeMB) || m.sizeMB < (own ? 0 : 1) || m.sizeMB > 50_000) return { error: "sizeMB must be the image's size in MB" };
   if (m.gpu !== undefined && typeof m.gpu !== "boolean") return { error: "gpu must be true or false" };
   if (m.gpu === true && !requires.includes("gpu")) return { error: 'gpu: a recipe that uses it lists "gpu" in requires' };
+  let connection: ServiceConnection | undefined;
+  if (m.connection !== undefined) {
+    const c = m.connection;
+    if (!requires.includes("connection")) return { error: 'connection: a recipe that uses it lists "connection" in requires' };
+    if (!c || typeof c !== "object" || Array.isArray(c) || Object.keys(c).some((k) => !["path", "headers", "toolRisk", "transport"].includes(k))) return { error: "connection takes path, headers, toolRisk and transport" };
+    if (c.transport !== undefined && c.transport !== "sse" && c.transport !== "http") return { error: 'connection.transport is "http" (the default) or "sse"' };
+    if (m.port === undefined) return { error: "connection: the service needs a port" };
+    if (typeof c.path !== "string" || c.path.length > 200 || !/^\/[A-Za-z0-9._~\/-]*$/.test(c.path) || c.path.includes("..") || c.path.includes("//")) return { error: "connection.path must be a path on the service's port, like /mcp" };
+    const headers = c.headers ?? {};
+    if (typeof headers !== "object" || Array.isArray(headers) || Object.keys(headers).length > 5 || Object.entries(headers).some(([k, v]) => !isConnectionHeaderName(k) || !isConnectionHeaderValue(v))) return { error: "connection.headers must map header names to values" };
+    const declared: unknown[] = Array.isArray(m.secrets) ? m.secrets : [];
+    if (Object.values(headers).flatMap((v) => secretRefsIn(v)).some((s) => !declared.includes(s))) return { error: "connection.headers names a secret the recipe does not list in secrets" };
+    const toolRisk = c.toolRisk ?? {};
+    if (typeof toolRisk !== "object" || Array.isArray(toolRisk) || Object.keys(toolRisk).length > 300 || Object.entries(toolRisk).some(([k, v]) => !/^[A-Za-z0-9_.-]{1,80}$/.test(k) || typeof v !== "string" || !TOOL_CLASSES.has(v))) return { error: `connection.toolRisk must map tool names to one of: ${[...TOOL_CLASSES].join(", ")}` };
+    connection = { path: c.path, headers: headers as Record<string, string>, toolRisk: toolRisk as Record<string, string>, ...(c.transport === "sse" ? { transport: "sse" as const } : {}) };
+  }
   if (m.port !== undefined && (!Number.isInteger(m.port) || m.port < 1 || m.port > 65535)) return { error: "port must be a port number" };
   if (m.health !== undefined && (typeof m.health !== "string" || !/^\/[\w\/.?=&-]{0,200}$/.test(m.health) || m.port === undefined)) return { error: "health must be a path like /healthz, on a service with a port" };
   if (m.internet !== "web" && m.internet !== "none") return { error: 'internet must be "web" or "none"' };
@@ -361,7 +387,7 @@ export function parseServiceManifest(raw: unknown, folder?: string, origin: Reci
     manifest: {
       id, name: m.name.trim(), description: m.description.trim(), version: m.version, license: m.license.trim(), source: m.source, image: m.image,
       sizeMB: m.sizeMB, port: m.port, health: m.health, internet: m.internet, user: m.user, args, env, volumes, tmpfs,
-      writableRoot: m.writableRoot === true, capAdd, files, secrets, limits: { memoryMB, cpus }, provides, requires, gpu: m.gpu === true,
+      writableRoot: m.writableRoot === true, capAdd, files, secrets, limits: { memoryMB, cpus }, provides, requires, gpu: m.gpu === true, ...(connection ? { connection } : {}),
     },
   };
 }
@@ -383,6 +409,8 @@ export interface InstalledService {
   /** Whose recipe it was installed from; none on a record older than the user's own recipes, which is the catalog's. */
   origin?: RecipeOrigin;
   gpu?: boolean;
+  /** Set when the recipe offers the service as a connection. */
+  connection?: ServiceConnection;
 }
 interface ServicesState {
   services: Record<string, InstalledService & { secrets: Record<string, string> }>;
@@ -561,7 +589,7 @@ export function installService(m: ServiceManifest, contents: Map<string, Buffer>
       throw e;
     }
     const provides = Object.fromEntries(Object.entries(m.provides).map(([k, v]) => [k, fill(v, values)]));
-    const rec: InstalledService = { id: m.id, version: m.version, image, name: m.name, hostPort, internet: m.internet, volumes, provides, installedAt: new Date().toISOString(), by, origin, ...(m.gpu ? { gpu: true } : {}) };
+    const rec: InstalledService = { id: m.id, version: m.version, image, name: m.name, hostPort, internet: m.internet, volumes, provides, installedAt: new Date().toISOString(), by, origin, ...(m.connection ? { connection: m.connection } : {}), ...(m.gpu ? { gpu: true } : {}) };
     state.services[m.id] = { ...rec, secrets };
     await saveState(state);
     return rec;
@@ -702,6 +730,21 @@ export async function managedContainers(): Promise<{ name: string; state: string
     name: String(c.Names ?? ""), state: String(c.State ?? ""), status: String(c.Status ?? ""),
     role: String(c.Labels ?? "").match(/org\.hydraops\.role=([a-z]+)/)?.[1] ?? "", image: String(c.Image ?? "").replace(/@sha256:[0-9a-f]{64}$/, "@sha256:…"),
   }));
+}
+
+/**
+ * What it takes to reach an installed service as a connection: its address on this computer,
+ * its headers as the recipe wrote them (they name the secrets) and the values of those secrets,
+ * for the key store. Null for a service that offers none.
+ */
+export async function serviceConnection(id: string): Promise<{ name: string; url: string; headers: Record<string, string>; toolRisk: Record<string, string>; transport?: "sse"; secrets: Record<string, string> } | null> {
+  const s = (await loadState()).services[id];
+  if (!s?.connection || s.hostPort === undefined) return null;
+  const named = [...new Set(Object.values(s.connection.headers).flatMap((v) => secretRefsIn(v)))];
+  return {
+    name: s.name, url: `http://127.0.0.1:${s.hostPort}${s.connection.path}`, headers: s.connection.headers, toolRisk: s.connection.toolRisk, ...(s.connection.transport ? { transport: s.connection.transport } : {}),
+    secrets: Object.fromEntries(named.map((n) => [n, s.secrets?.[n] ?? ""])),
+  };
 }
 
 /** What an installed service gives the rest of HydraOps (provides), by setting. */

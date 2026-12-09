@@ -27,7 +27,7 @@ import path from "node:path";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { stat } from "node:fs/promises";
 import {
-  CONNECTIONS_REGISTRY_FILE, KeystoreError, PROXY_TOKEN_FILE, PROXY_TOKEN_HEADER, keyStoreDir, parseConnectionRegistry, parseLocalConnectionRegistry,
+  CONNECTIONS_REGISTRY_FILE, CONNECTION_ROUTE, KeystoreError, PROXY_TOKEN_FILE, PROXY_TOKEN_HEADER, keyStoreDir, parseConnectionRegistry, parseLocalConnectionRegistry,
   readStore, resolveConnectionHeaders, resolveLocalSecrets, writePrivateFile, type ConnectionRegistry, type LocalConnectionRegistry,
 } from "@hydraops/config";
 import { fetchForCaller, relayBody } from "./upstream.js";
@@ -64,6 +64,67 @@ async function loadRegistries(): Promise<{ registry: ConnectionRegistry; local: 
   return cache;
 }
 const loadRegistry = async (): Promise<ConnectionRegistry> => (await loadRegistries()).registry;
+
+// The older MCP transport (SSE). The client opens a stream at the connection's address, and the
+// server's first event, `endpoint`, names another path of the same server where the client must
+// post its messages. That path needs the key too, so it is reached here as
+// `/connection/<server>/~<path>`: only a path that server announced on its own stream, only on
+// the origin the entry gives, and only for as long as this process runs. Nothing else under a
+// connection's address is forwarded.
+const SUBPATH_MARK = "/~";
+const MAX_ANNOUNCED = 64;
+const announced = new Map<string, Set<string>>();
+/** Notes the path a server announced; null for one that is not on the connection's own origin. */
+function announce(name: string, connectionUrl: string, data: string): URL | null {
+  let u: URL;
+  try { u = new URL(data, connectionUrl); } catch { return null; }
+  if (u.origin !== new URL(connectionUrl).origin) return null;
+  const set = announced.get(name) ?? new Set<string>();
+  // The newest are the ones in use: when there are too many, the oldest go.
+  set.delete(u.pathname); set.add(u.pathname);
+  while (set.size > MAX_ANNOUNCED) set.delete(set.values().next().value as string);
+  announced.set(name, set);
+  return u;
+}
+/**
+ * Relays an SSE stream, with each `endpoint` event's address rewritten to this proxy's route
+ * for it. Events are small text lines; a line is rewritten whole or not at all.
+ */
+function relayEventStream(res: http.ServerResponse, upstream: Response, name: string, connectionUrl: string): void {
+  if (!upstream.body) { res.end(); return; }
+  const reader = (upstream.body as any).getReader() as { read(): Promise<{ done: boolean; value?: Uint8Array }>; cancel(): Promise<void> };
+  const decoder = new TextDecoder();
+  let carry = "";
+  let event = "";
+  const line = (text: string): string => {
+    const bare = text.replace(/\r$/, "");
+    if (!bare) { event = ""; return text; }
+    if (bare.startsWith("event:")) { event = bare.slice(6).trim(); return text; }
+    if (event === "endpoint" && bare.startsWith("data:")) {
+      const u = announce(name, connectionUrl, bare.slice(5).trim());
+      // An address elsewhere is not passed on: the client would send its messages there.
+      return u ? `data: ${CONNECTION_ROUTE}${encodeURIComponent(name)}${SUBPATH_MARK}${u.pathname}${u.search}` : "data: ";
+    }
+    return text;
+  };
+  res.on("close", () => { reader.cancel().catch(() => {}); });
+  (async () => {
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        carry += decoder.decode(value, { stream: true });
+        if (carry.length > 1024 * 1024) { carry = ""; break; }
+        const at = carry.lastIndexOf("\n");
+        if (at < 0) continue;
+        const whole = carry.slice(0, at).split("\n").map(line).join("\n") + "\n";
+        carry = carry.slice(at + 1);
+        res.write(whole);
+      }
+    } catch { /* either side ended early */ }
+    res.end();
+  })();
+}
 
 // ─── The token that asking for a program's key takes ──────────────────────────
 
@@ -103,9 +164,13 @@ function sendJson(res: http.ServerResponse, status: number, body: unknown) {
  */
 export async function proxyConnection(req: http.IncomingMessage, res: http.ServerResponse, rest: string, keys: Record<string, string>): Promise<void> {
   const q = rest.indexOf("?");
-  const namePart = q >= 0 ? rest.slice(0, q) : rest;
+  const whole = q >= 0 ? rest.slice(0, q) : rest;
   const query = q >= 0 ? rest.slice(q + 1) : "";
-  // The connection's own address and nothing under it: a name with a slash is not a name.
+  // The connection's own address, or a path its server announced for its messages (the older
+  // transport): `<server>/~<path>`. Nothing else under it: a name with a slash is not a name.
+  const mark = whole.indexOf(SUBPATH_MARK + "/");
+  const namePart = mark >= 0 ? whole.slice(0, mark) : whole;
+  const subPath = mark >= 0 ? whole.slice(mark + SUBPATH_MARK.length) : "";
   if (!namePart || namePart.includes("/")) return sendJson(res, 404, { error: "Unknown connection path" });
   let name: string;
   try { name = decodeURIComponent(namePart); } catch { return sendJson(res, 400, { error: "Invalid connection name" }); }
@@ -118,10 +183,18 @@ export async function proxyConnection(req: http.IncomingMessage, res: http.Serve
     return sendJson(res, 401, { error: `The connection '${name}' has no key stored (${resolved.missing}). Add it in HydraOps, in Add-ons, on the connection's card.` });
   }
 
+  if (subPath) {
+    if (!announced.get(name)?.has(subPath)) return sendJson(res, 404, { error: "Unknown connection path" });
+    const sub = new URL(connection.url);
+    sub.pathname = subPath; sub.search = query; sub.hash = "";
+    // Said again where the key is about to go: the same origin as the entry, the path as announced.
+    if (sub.origin !== new URL(connection.url).origin || sub.pathname !== subPath) return sendJson(res, 404, { error: "Unknown connection path" });
+    return forwardWithKey(req, res, sub.href, resolved.headers);
+  }
   const target = new URL(connection.url);
   // The caller's query is kept only when the entry's address has none of its own.
   if (query && !target.search) target.search = query;
-  await forwardWithKey(req, res, target.href, resolved.headers);
+  await forwardWithKey(req, res, target.href, resolved.headers, { name, url: connection.url });
 }
 
 /**
@@ -129,7 +202,7 @@ export async function proxyConnection(req: http.IncomingMessage, res: http.Serve
  * in it, and the answer back. What the caller sent to authenticate is dropped, and a
  * redirect is handed back, never followed: the key goes to `target` and nowhere else.
  */
-export async function forwardWithKey(req: http.IncomingMessage, res: http.ServerResponse, target: string, keyed: Record<string, string>): Promise<void> {
+export async function forwardWithKey(req: http.IncomingMessage, res: http.ServerResponse, target: string, keyed: Record<string, string>, stream?: { name: string; url: string }): Promise<void> {
   const resolved = { headers: keyed };
   const headers: Record<string, string> = {};
   for (const [h, value] of Object.entries(req.headers)) {
@@ -158,6 +231,8 @@ export async function forwardWithKey(req: http.IncomingMessage, res: http.Server
     if (!DROPPED_RESPONSE_HEADERS.has(h.toLowerCase())) out[h] = value;
   });
   res.writeHead(upstream.status, out);
+  // The stream a client opens with GET may be the older transport's: its `endpoint` event is rewritten.
+  if (stream && req.method === "GET" && upstream.ok && /^text\/event-stream\b/i.test(upstream.headers.get("content-type") ?? "")) return relayEventStream(res, upstream, stream.name, stream.url);
   relayBody(res, upstream);
 }
 

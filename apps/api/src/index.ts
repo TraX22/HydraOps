@@ -31,7 +31,7 @@ import { createRequire } from "node:module";
 import { resolveLatestRelease, type LatestFailure } from "./latest-release.js";
 import { changedAppFiles, STATUS_ARGS } from "./update-check.js";
 import { LmStudioError, lmStudioBase, listLmStudioModels, switchLmStudioModel, parseLmStudioContext } from "./lmstudio.js";
-import { engineStatus, managedContainers, installedServices, providedSettings, installService, myRecipes, saveMyRecipe, deleteMyRecipe, installMyRecipe, installAgentRecipe, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus } from "./docker-services.js";
+import { engineStatus, managedContainers, installedServices, providedSettings, installService, myRecipes, saveMyRecipe, deleteMyRecipe, installMyRecipe, installAgentRecipe, serviceConnection, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus } from "./docker-services.js";
 // Copies of the installation and their restore requests: one module shared with both
 // supervisors (tools/serve.mjs and the desktop's main.js), plain CommonJS so the packaged
 // build ships it next to the services (see tools/build-backend.mjs). The .cjs extension is
@@ -4777,7 +4777,7 @@ const myRecipeView = (r: Awaited<ReturnType<typeof myRecipes>>[number]) => {
   return {
     id: m.id, savedAt: r.savedAt, by: r.by ?? "user", recipe: r.raw ?? null, name: m.name, description: m.description, image: m.image, pinned: /@sha256:[0-9a-f]{64}$/.test(m.image), sizeMB: m.sizeMB,
     port: m.port ?? null, internet: m.internet, gpu: m.gpu, volumes: Object.keys(m.volumes), memoryMB: m.limits.memoryMB, cpus: m.limits.cpus,
-    user: m.user ?? null, writableRoot: m.writableRoot, capAdd: m.capAdd, provides: Object.keys(m.provides),
+    user: m.user ?? null, writableRoot: m.writableRoot, capAdd: m.capAdd, provides: Object.keys(m.provides), connection: !!m.connection,
   };
 };
 
@@ -4808,15 +4808,58 @@ api.delete("/services/mine/:id", servicesLimiter, async (req, res) => {
 api.post("/services/mine/:id/install", servicesLimiter, async (req, res) => {
   const id = String(req.params.id ?? "");
   if (!SERVICE_ID_RE.test(id)) return res.status(400).json({ error: "invalid_id" });
-  try { res.json({ success: true, service: await installMyRecipe(id, "user") }); }
+  try { res.json(await installed(await installMyRecipe(id, "user"))); }
   catch (e: any) { sendServiceError(res, e, `installing recipe ${id}`); }
 });
+
+// A service whose recipe offers a connection (an MCP server on its port) is added to the user's
+// connections when it is installed, and leaves them with it. The entry points at the service's
+// port on this computer and names its secrets; their values, which HydraOps generated, go to the
+// key store under that connection's name and address, as a key the user typed would. The entry
+// is marked with the service's id: only that service's install and removal touch it.
+const serviceMarkerOf = (entry: any): string | null => (typeof entry?.service?.id === "string" ? entry.service.id : null);
+async function linkServiceConnection(id: string): Promise<{ server: string } | { problem: string } | null> {
+  try {
+    const c = await serviceConnection(id);
+    if (!c) return null;
+    const config = await readMcpConfig();
+    const taken = Object.keys(config.mcpServers).find((k) => normServerName(k) === normServerName(c.name));
+    // A connection of that name the user set up, or another source brought: it is left alone.
+    if (taken && serviceMarkerOf(config.mcpServers[taken]) !== id) return { problem: "name_taken" };
+    if (taken && taken !== c.name) delete config.mcpServers[taken];
+    const entry = { url: c.url, ...(Object.keys(c.headers).length ? { headers: { ...c.headers } } : {}), ...(c.transport ? { transport: c.transport } : {}), switch: "on", toolRisk: { ...c.toolRisk }, service: { id } };
+    await oneConfigChangeAtATime(async () => {
+      const store = await loadKeyStore();
+      for (const [name, value] of Object.entries(c.secrets)) if (value) store[connectionKeyName(c.name, connectionBinding(entry), name)] = value;
+      await saveKeyStore(store);
+    });
+    config.mcpServers[c.name] = entry;
+    await writeMcpConfig(config);
+    return { server: c.name };
+  } catch (e: any) {
+    console.error(`[api] service ${id}: its connection could not be added:`, e?.message ?? e);
+    return { problem: "failed" };
+  }
+}
+async function unlinkServiceConnection(id: string): Promise<void> {
+  const config = await readMcpConfig();
+  const names = Object.keys(config.mcpServers).filter((k) => serviceMarkerOf(config.mcpServers[k]) === id);
+  if (!names.length) return;
+  for (const k of names) delete config.mcpServers[k];
+  // Writing the configuration also forgets the keys of the connections that are gone.
+  await writeMcpConfig(config);
+}
+/** The answer to an install: the service, and its connection when its recipe offers one. */
+async function installed(service: Awaited<ReturnType<typeof installService>>): Promise<any> {
+  const connection = await linkServiceConnection(service.id);
+  return { success: true, service, ...(connection ? { connection } : {}) };
+}
 
 async function installFromCatalog(id: string, by: string): Promise<{ status: number; body: any }> {
   const recipe = await fetchServiceRecipe(id);
   if ("error" in recipe) return { status: recipe.status, body: { error: recipe.status === 404 ? "not_in_catalog" : "invalid_recipe", detail: recipe.error } };
   const done = await installService(recipe.manifest, recipe.contents, by);
-  return { status: 200, body: { success: true, service: done } };
+  return { status: 200, body: await installed(done) };
 }
 
 // A recipe an agent wrote (services_recipe_check, services_recipe_install). It is read by the
@@ -4900,7 +4943,7 @@ api.get("/services/:id/logs", servicesLimiter, async (req, res) => {
 api.delete("/services/:id", servicesLimiter, async (req, res) => {
   const id = String(req.params.id ?? "");
   if (!SERVICE_ID_RE.test(id)) return res.status(400).json({ error: "invalid_id" });
-  try { await uninstallService(id, req.query.data === "1"); res.json({ success: true }); }
+  try { await uninstallService(id, req.query.data === "1"); await unlinkServiceConnection(id).catch((e) => console.error(`[api] service ${id}: its connection could not be removed:`, e?.message ?? e)); res.json({ success: true }); }
   catch (e: any) { sendServiceError(res, e, `removing service ${id}`); }
 });
 
@@ -4924,7 +4967,7 @@ async function proposedServicePreview(args: any): Promise<any> {
   const installed = engine.available ? (await installedServices()).some((s) => s.id === id) : false;
   return {
     kind: "service", engine, already: installed,
-    service: { id: m.id, name: m.name, description: m.description, version: m.version, license: m.license, source: m.source, image: m.image, sizeMB: m.sizeMB, port: m.port ?? null, internet: m.internet, volumes: Object.keys(m.volumes), memoryMB: m.limits.memoryMB, provides: Object.keys(m.provides) },
+    service: { id: m.id, name: m.name, description: m.description, version: m.version, license: m.license, source: m.source, image: m.image, sizeMB: m.sizeMB, port: m.port ?? null, internet: m.internet, volumes: Object.keys(m.volumes), memoryMB: m.limits.memoryMB, provides: Object.keys(m.provides), connection: !!m.connection },
   };
 }
 
@@ -7696,6 +7739,7 @@ api.get("/connections", connectionsLimiter, async (_req, res) => {
         preset: marker ? { name: marker.name, version: marker.version, modified: isPresetEntryModified(cfg) } : null,
         // It came with an add-on of the user: it is updated and removed with that add-on.
         ...(addonMarkerOf(cfg) ? { addon: addonMarkerOf(cfg)!.name } : {}),
+        ...(serviceMarkerOf(cfg) ? { service: serviceMarkerOf(cfg)! } : {}),
         classified: !!(cfg?.toolRisk && typeof cfg.toolRisk === "object" && Object.keys(cfg.toolRisk).length),
         launcher: typeof cfg?.command === "string" ? cfg.command : cfg?.url ? "url" : "",
         secrets: connectionSecretsStatus(name, cfg, keyStore),
@@ -8117,6 +8161,7 @@ api.get("/system/mcp/status", async (_req, res) => {
         // The keys this connection takes (names and whether each is stored, never a value).
         secrets: connectionSecretsStatus(name, cfg, keyStore),
         ...(addonMarkerOf(cfg) ? { addon: addonMarkerOf(cfg)!.name } : {}),
+        ...(serviceMarkerOf(cfg) ? { service: serviceMarkerOf(cfg)! } : {}),
         // The connection is a program started here: its key is handed to that program when it starts.
         ...(isSecretLocal(cfg) ? { localProgram: true } : {}),
         // A key named in a connection whose address would carry it in the clear: it is not kept.

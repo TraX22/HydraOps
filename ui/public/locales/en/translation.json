@@ -1070,6 +1070,8 @@
         "other": "other"
       },
       "loading": "Loading…",
+      "connectionTaken": "{{name}} is installed, but its connection was not added: you already have a connection of that name. Rename or remove yours and install the service again.",
+      "connectionFailed": "{{name}} is installed, but its connection could not be added. Remove the service and install it again.",
       "mine": {
         "title": "My services",
         "add": "New recipe",
@@ -1081,6 +1083,7 @@
         "yours": "your recipe",
         "writtenBy": "written by {{agent}}",
         "provides": "Once installed, HydraOps uses it for: {{settings}}.",
+        "connection": "Once installed, it is added to Connections as “{{name}}”, with the key HydraOps generates for it. Give it to the agents that should use it.",
         "gpu": "uses the graphics card",
         "installConfirm": "Install {{name}}? This recipe is yours: nobody at HydraOps has reviewed it or its image.",
         "image": "Image:",
@@ -1565,6 +1568,8 @@
       "reconnectError": "Could not ask “{{name}}” to reconnect.",
       "modified": "edited by hand",
       "fromCatalog": "from the catalog · {{v}}",
+      "fromService": "from the service {{name}}",
+      "fromServiceHint": "It was added when that Docker service was installed, and leaves with it (Tools → Docker).",
       "newVersion": "new version {{v}}",
       "manual": "set up by you",
       "usedBy": "used by: {{agents}}",

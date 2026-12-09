@@ -701,6 +701,10 @@ export class McpClientManager {
             const sentHeaders = viaProxy ? viaProxy.headers : config.headers;
             const httpOpts = sentHeaders && Object.keys(sentHeaders).length ? { requestInit: { headers: sentHeaders } } : undefined;
             try {
+              // A server that only speaks the older transport may answer the newer one's first request
+              // with a stream that never says anything, and the wait for it uses up the time to
+              // connect. An entry that says `"transport": "sse"` goes straight to the older one.
+              if (config.transport === "sse") throw new Error("the entry says sse");
               console.log(`[MCP] Connecting to ${serverName} via Streamable HTTP (${config.url}${viaProxy ? ", through the key-proxy" : ""})...`);
               transport = new StreamableHTTPClientTransport(new URL(target), httpOpts);
               client = new Client({ name: "hydraops", version: "1.0.0" }, { capabilities: {} });
@@ -717,7 +721,7 @@ export class McpClientManager {
                 try { refusal = String(JSON.parse(said.slice(from, said.lastIndexOf("}") + 1))?.error ?? ""); } catch { /* not the key-proxy's answer */ }
                 if (/has no key stored|has a key in HydraOps/.test(refusal)) throw new Error(refusal);
               }
-              console.log(`[MCP] ${serverName}: Streamable HTTP failed (${httpErr?.message}) — falling back to SSE...`);
+              console.log(config.transport === "sse" ? `[MCP] Connecting to ${serverName} via SSE (${config.url}${viaProxy ? ", through the key-proxy" : ""})...` : `[MCP] ${serverName}: Streamable HTTP failed (${httpErr?.message}) — falling back to SSE...`);
               transport = new SSEClientTransport(new URL(target), httpOpts as any);
               client = new Client({ name: "hydraops", version: "1.0.0" }, { capabilities: {} });
               await client.connect(transport);
