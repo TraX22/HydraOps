@@ -7739,6 +7739,7 @@ api.get("/connections", connectionsLimiter, async (_req, res) => {
         preset: marker ? { name: marker.name, version: marker.version, modified: isPresetEntryModified(cfg) } : null,
         // It came with an add-on of the user: it is updated and removed with that add-on.
         ...(addonMarkerOf(cfg) ? { addon: addonMarkerOf(cfg)!.name } : {}),
+        ...(serviceMarkerOf(cfg) ? { service: serviceMarkerOf(cfg)! } : {}),
         classified: !!(cfg?.toolRisk && typeof cfg.toolRisk === "object" && Object.keys(cfg.toolRisk).length),
         launcher: typeof cfg?.command === "string" ? cfg.command : cfg?.url ? "url" : "",
         secrets: connectionSecretsStatus(name, cfg, keyStore),
@@ -8160,6 +8161,7 @@ api.get("/system/mcp/status", async (_req, res) => {
         // The keys this connection takes (names and whether each is stored, never a value).
         secrets: connectionSecretsStatus(name, cfg, keyStore),
         ...(addonMarkerOf(cfg) ? { addon: addonMarkerOf(cfg)!.name } : {}),
+        ...(serviceMarkerOf(cfg) ? { service: serviceMarkerOf(cfg)! } : {}),
         // The connection is a program started here: its key is handed to that program when it starts.
         ...(isSecretLocal(cfg) ? { localProgram: true } : {}),
         // A key named in a connection whose address would carry it in the clear: it is not kept.

@@ -1566,6 +1566,8 @@
       "reconnectError": "Não foi possível pedir a reconexão de “{{name}}”.",
       "modified": "modificada à mão",
       "fromCatalog": "do catálogo · {{v}}",
+      "fromService": "do serviço {{name}}",
+      "fromServiceHint": "Foi adicionada ao instalar esse serviço do Docker, e sai junto com ele (Ferramentas → Docker).",
       "newVersion": "nova versão {{v}}",
       "manual": "configurada por você",
       "usedBy": "usada por: {{agents}}",

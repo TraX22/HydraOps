@@ -1566,6 +1566,8 @@
       "reconnectError": "Could not ask “{{name}}” to reconnect.",
       "modified": "edited by hand",
       "fromCatalog": "from the catalog · {{v}}",
+      "fromService": "from the service {{name}}",
+      "fromServiceHint": "It was added when that Docker service was installed, and leaves with it (Tools → Docker).",
       "newVersion": "new version {{v}}",
       "manual": "set up by you",
       "usedBy": "used by: {{agents}}",

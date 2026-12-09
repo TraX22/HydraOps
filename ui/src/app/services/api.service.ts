@@ -886,6 +886,8 @@ export interface ConnectionServer {
   preset: { name: string; version: string; modified: boolean } | null;
   /** Set when an add-on of the user brought it: it is updated and removed with that add-on. */
   addon?: string;
+  /** The Docker service this connection came with (its id): it is added and removed with that service. */
+  service?: string;
   classified: boolean;
   launcher: string;
   agents: string[];
