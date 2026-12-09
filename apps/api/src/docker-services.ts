@@ -6,10 +6,12 @@
  * any privilege asked for). An agent can only propose a service of the catalog, and the user
  * approves it on a card.
  *
- * A service is a recipe of the catalog (services/<id>/service.json): an image pinned by its
- * digest, the port it answers on, the files it needs, whether it goes out to the web. The
- * recipe has no field for a privilege, a folder of this computer, the engine's socket or the
- * host's network: a service cannot ask for them.
+ * A service is a recipe: one of the catalog (services/<id>/service.json) or one of the user's
+ * own, kept here ("My services"). It names an image, the port it answers on, the files it
+ * needs, whether it goes out to the web. The format has no field for a privilege, a folder of
+ * this computer, the engine's socket or the host's network: a service cannot ask for them,
+ * whoever wrote its recipe. What the format gains later is a named feature (`requires`), so a
+ * version of HydraOps that does not have it refuses the recipe instead of half-installing it.
  *
  * Where a service lives:
  *   - on `hydraops-internal`, a Docker network made with --internal: nothing on it reaches
@@ -189,6 +191,23 @@ const CAP_ALLOWED = new Set(["CHOWN", "SETUID", "SETGID", "DAC_OVERRIDE", "FOWNE
  */
 export const PROVIDES_KEYS = new Set<string>(["web_search.searxng_url"]);
 
+/** Who wrote a recipe: the catalog (reviewed), the user by hand, or an agent (approved by the user on a card). */
+export type RecipeOrigin = "catalog" | "user" | "agent";
+/**
+ * What a recipe may ask for beyond the base format, by name, and who may ask for it. A recipe
+ * lists the ones it uses in `requires`. A name this version does not know means the recipe was
+ * written for a newer HydraOps: it is refused, and the error says so. A feature that widens
+ * what a container reaches is not given to every origin: an agent's recipe gets the narrow ones only.
+ *  - gpu: the container is given this computer's graphics cards (`gpu: true`).
+ */
+export const RECIPE_FEATURES: Record<string, { origins: RecipeOrigin[] }> = {
+  gpu: { origins: ["catalog", "user", "agent"] },
+};
+/** Ids a recipe cannot take: they are words of the API's paths. */
+const RESERVED_IDS = new Set(["mine", "proposed"]);
+/** A recipe of the user's own may name its image by tag: the digest is read when it is downloaded, and recorded. */
+const IMAGE_TAG_RE = /^[a-z0-9][a-z0-9._\/-]{0,200}(:\w[\w.-]{0,127})?(@sha256:[0-9a-f]{64})?$/;
+
 export interface ServiceManifest {
   id: string;
   name: string;
@@ -212,24 +231,51 @@ export interface ServiceManifest {
   secrets: string[];
   limits: { memoryMB: number; cpus: number };
   provides: Record<string, string>;
+  /** The features of RECIPE_FEATURES this recipe uses. */
+  requires: string[];
+  gpu: boolean;
 }
 
-/** The recipe in service.json, checked; or why it cannot be one. Unknown fields are refused: the format grows on purpose only. */
-export function parseServiceManifest(raw: unknown, folder?: string): { manifest: ServiceManifest } | { error: string } {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { error: "service.json is not an object" };
+/**
+ * A recipe, checked; or why it cannot be one. Unknown fields are refused: the format grows on
+ * purpose only. `newer` names the features this version does not have, when that is the reason.
+ * A recipe of the catalog says everything; one written by the user or an agent may leave out
+ * what only a catalog needs (version, license, source, size) and name its image by tag.
+ */
+export function parseServiceManifest(raw: unknown, folder?: string, origin: RecipeOrigin = "catalog"): { manifest: ServiceManifest } | { error: string; newer?: string[] } {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { error: "the recipe is not an object" };
   const m = raw as Record<string, any>;
-  const known = new Set(["id", "name", "description", "version", "license", "source", "image", "sizeMB", "port", "health", "internet", "user", "args", "env", "volumes", "tmpfs", "writableRoot", "capAdd", "files", "secrets", "limits", "provides"]);
+  // First what it needs: a recipe for a newer HydraOps has fields this one would call unknown.
+  const requires = m.requires ?? [];
+  if (!Array.isArray(requires) || requires.length > 20 || requires.some((r: unknown) => typeof r !== "string" || !/^[a-z][a-z0-9-]{0,30}$/.test(r))) return { error: "requires must be a list of feature names" };
+  const newer = requires.filter((r: string) => !Object.hasOwn(RECIPE_FEATURES, r));
+  if (newer.length) return { error: `this recipe needs a newer HydraOps: it uses ${newer.join(", ")}, which this version does not have`, newer };
+  const refused = requires.filter((r: string) => !RECIPE_FEATURES[r].origins.includes(origin));
+  if (refused.length) return { error: `${refused.join(", ")}: ${origin === "agent" ? "a recipe written by an agent" : "this recipe"} cannot ask for it` };
+  const known = new Set(["id", "name", "description", "version", "license", "source", "image", "sizeMB", "port", "health", "internet", "user", "args", "env", "volumes", "tmpfs", "writableRoot", "capAdd", "files", "secrets", "limits", "provides", "requires", "gpu"]);
   const extra = Object.keys(m).filter((k) => !known.has(k));
   if (extra.length) return { error: `unknown field${extra.length > 1 ? "s" : ""}: ${extra.join(", ")}` };
+  const own = origin !== "catalog";
   const str = (k: string, max: number) => (typeof m[k] === "string" && m[k].trim() && m[k].length <= max ? m[k].trim() : null);
   const id = str("id", 40);
-  if (!id || !SERVICE_ID_RE.test(id)) return { error: "id must be lower case letters, digits and -" };
+  if (!id || !SERVICE_ID_RE.test(id) || RESERVED_IDS.has(id)) return { error: "id must be lower case letters, digits and -" };
   if (folder !== undefined && id !== folder) return { error: `id "${id}" does not match its folder` };
-  for (const [k, max] of [["name", 60], ["description", 400], ["version", 30], ["license", 60], ["source", 300], ["image", 300]] as const) if (!str(k, max)) return { error: `${k} is missing or too long` };
+  if (own) {
+    m.version ??= "1.0.0";
+    for (const k of ["description", "license", "source"]) if (m[k] !== undefined && m[k] !== "" && typeof m[k] !== "string") return { error: `${k} must be text` };
+    m.sizeMB ??= 0;
+  }
+  const optional = own ? new Set(["description", "license", "source"]) : new Set<string>();
+  for (const [k, max] of [["name", 60], ["description", 400], ["version", 30], ["license", 60], ["source", 300], ["image", 300]] as const) {
+    if (optional.has(k) && (m[k] === undefined || m[k] === "")) { m[k] = ""; continue; }
+    if (!str(k, max)) return { error: `${k} is missing or too long` };
+  }
   if (!/^\d+\.\d+\.\d+$/.test(m.version)) return { error: "version must be like 1.0.0" };
-  if (!/^https:\/\/[^\s]+$/.test(m.source)) return { error: "source must be an https address" };
-  if (!IMAGE_RE.test(m.image)) return { error: "image must be pinned by its digest: name@sha256:<64 hex>" };
-  if (!Number.isInteger(m.sizeMB) || m.sizeMB < 1 || m.sizeMB > 50_000) return { error: "sizeMB must be the image's size in MB" };
+  if (m.source && !/^https:\/\/[^\s]+$/.test(m.source)) return { error: "source must be an https address" };
+  if (own ? !IMAGE_TAG_RE.test(m.image) : !IMAGE_RE.test(m.image)) return { error: own ? "image must be a name with a tag or a digest, like ollama/ollama:0.5.4" : "image must be pinned by its digest: name@sha256:<64 hex>" };
+  if (!Number.isInteger(m.sizeMB) || m.sizeMB < (own ? 0 : 1) || m.sizeMB > 50_000) return { error: "sizeMB must be the image's size in MB" };
+  if (m.gpu !== undefined && typeof m.gpu !== "boolean") return { error: "gpu must be true or false" };
+  if (m.gpu === true && !requires.includes("gpu")) return { error: 'gpu: a recipe that uses it lists "gpu" in requires' };
   if (m.port !== undefined && (!Number.isInteger(m.port) || m.port < 1 || m.port > 65535)) return { error: "port must be a port number" };
   if (m.health !== undefined && (typeof m.health !== "string" || !/^\/[\w\/.?=&-]{0,200}$/.test(m.health) || m.port === undefined)) return { error: "health must be a path like /healthz, on a service with a port" };
   if (m.internet !== "web" && m.internet !== "none") return { error: 'internet must be "web" or "none"' };
@@ -249,6 +295,7 @@ export function parseServiceManifest(raw: unknown, folder?: string): { manifest:
   if (!Array.isArray(capAdd) || capAdd.some((c: unknown) => typeof c !== "string" || !CAP_ALLOWED.has(c))) return { error: `capAdd may only name ${[...CAP_ALLOWED].join(", ")}` };
   const files = m.files ?? {};
   if (typeof files !== "object" || Array.isArray(files) || Object.keys(files).length > 20) return { error: "files must map volume/path to a file of the recipe" };
+  if (own && Object.keys(files).length) return { error: "files: only a recipe of the catalog has a folder of files" };
   for (const [dest, src] of Object.entries(files)) {
     const [vol, ...rest] = dest.split("/");
     if (!(vol in volumes) || !rest.length || rest.some((p) => !p || p === "." || p === "..") || !/^[\w.\/-]{1,200}$/.test(dest)) return { error: `files: "${dest}" must be <volume>/<path> of a declared volume` };
@@ -266,7 +313,7 @@ export function parseServiceManifest(raw: unknown, folder?: string): { manifest:
     manifest: {
       id, name: m.name.trim(), description: m.description.trim(), version: m.version, license: m.license.trim(), source: m.source, image: m.image,
       sizeMB: m.sizeMB, port: m.port, health: m.health, internet: m.internet, user: m.user, args, env, volumes, tmpfs,
-      writableRoot: m.writableRoot === true, capAdd, files, secrets, limits: { memoryMB, cpus }, provides,
+      writableRoot: m.writableRoot === true, capAdd, files, secrets, limits: { memoryMB, cpus }, provides, requires, gpu: m.gpu === true,
     },
   };
 }
@@ -285,8 +332,15 @@ export interface InstalledService {
   installedAt: string;
   /** "user", or "agent:<id>" when an agent proposed it and the user approved. */
   by: string;
+  /** Whose recipe it was installed from; none on a record older than the user's own recipes, which is the catalog's. */
+  origin?: RecipeOrigin;
+  gpu?: boolean;
 }
-interface ServicesState { services: Record<string, InstalledService & { secrets: Record<string, string> }> }
+interface ServicesState {
+  services: Record<string, InstalledService & { secrets: Record<string, string> }>;
+  /** The user's own recipes, as written: they are parsed again on every read, by this version's rules. */
+  recipes?: Record<string, { raw: unknown; savedAt: string }>;
+}
 
 async function loadState(): Promise<ServicesState> {
   const s = await readStore<ServicesState>(STATE_FILE).catch(() => null);
@@ -378,20 +432,40 @@ async function startContainers(m: { id: string; internet: string; hostPort?: num
   if (m.hostPort !== undefined) await must(["start", relayOf(m.id)], { timeoutMs: 60_000 });
 }
 
+/** Whether the engine can give a container the graphics cards: asked by starting one that does nothing, with no network. */
+async function needGpu(): Promise<void> {
+  await ensureImage(HELPER_IMAGE);
+  const r = await engine(["run", "--rm", "--network", "none", "--gpus", "all", ...HARDENED, "--read-only", "--user", "1000:1000", HELPER_IMAGE, "node", "-e", "0"], { timeoutMs: 90_000 });
+  if (r.code !== 0) throw new ServiceError("no_gpu", `This computer's Docker cannot give a container the graphics card (on Linux it needs the NVIDIA Container Toolkit; Docker Desktop needs an NVIDIA card and WSL 2): ${why(r).slice(0, 240)}`);
+}
+
+/** The image by its digest: as the recipe pins it, or the digest of the tag that was just downloaded. */
+async function pinnedImage(image: string): Promise<string> {
+  if (/@sha256:[0-9a-f]{64}$/.test(image)) return image;
+  const digests: string[] = (await inspect(image, "image"))?.RepoDigests ?? [];
+  const repo = image.replace(/:[^/:]+$/, "");
+  const d = digests.find((x) => x.startsWith(`${repo}@sha256:`)) ?? digests.find((x) => /@sha256:[0-9a-f]{64}$/.test(x));
+  if (!d) throw new ServiceError("no_digest", `${image} has no digest of a registry: HydraOps installs only images it can name exactly.`);
+  return d;
+}
+
 /**
  * Installs a recipe: its image, its volumes and files, its container on the internal network,
  * its relay. `contents` holds the recipe's files, already checked against the catalog.
  * On a failure nothing of it is left behind.
  */
-export function installService(m: ServiceManifest, contents: Map<string, Buffer>, by: string): Promise<InstalledService> {
+export function installService(m: ServiceManifest, contents: Map<string, Buffer>, by: string, origin: RecipeOrigin = "catalog"): Promise<InstalledService> {
   return inTurn(async () => {
     await needEngine();
     const state = await loadState();
     if (state.services[m.id]) throw new ServiceError("installed", `${m.name} is already installed.`);
     for (const name of [containerOf(m.id), relayOf(m.id)]) if (await inspect(name, "container")) throw new ServiceError("name_taken", `A container named ${name} already exists.`);
+    // Before anything is downloaded: a large image for a card this computer cannot hand over is wasted.
+    if (m.gpu) await needGpu();
     await ensureNetwork();
     if (m.internet === "web") await ensureEgress();
     await ensureImage(m.image);
+    const image = await pinnedImage(m.image);
     if (m.port !== undefined) await ensureImage(HELPER_IMAGE);
     const secrets: Record<string, string> = {};
     for (const s of m.secrets) secrets[s] = randomBytes(32).toString("hex");
@@ -412,10 +486,11 @@ export function installService(m: ServiceManifest, contents: Map<string, Buffer>
         ...m.capAdd.flatMap((c) => ["--cap-add", c]),
         ...(m.writableRoot ? [] : ["--read-only"]), ...(m.user ? ["--user", m.user] : []),
         "--memory", `${m.limits.memoryMB}m`, "--cpus", String(m.limits.cpus), "--pids-limit", "512",
+        ...(m.gpu ? ["--gpus", "all"] : []),
         ...m.tmpfs.flatMap((p) => ["--tmpfs", `${p}:rw,nosuid,nodev,size=256m`]),
         ...Object.entries(m.volumes).flatMap(([v, p]) => ["-v", `${volumeOf(m.id, v)}:${p}`]),
         ...env.flatMap((e) => ["-e", e]),
-        m.image, ...m.args.map((a) => fill(a, values))], { timeoutMs: 60_000 });
+        image, ...m.args.map((a) => fill(a, values))], { timeoutMs: 60_000 });
       if (hostPort !== undefined) {
         await must(["create", "--name", relayOf(m.id), "--restart", "unless-stopped", ...HARDENED, "--label", "org.hydraops.role=relay", "--label", `org.hydraops.service=${m.id}`,
           "--read-only", "--user", "1000:1000", "--memory", "64m", "--pids-limit", "64", "-p", `127.0.0.1:${hostPort}:${RELAY_PORT}`,
@@ -431,11 +506,61 @@ export function installService(m: ServiceManifest, contents: Map<string, Buffer>
       throw e;
     }
     const provides = Object.fromEntries(Object.entries(m.provides).map(([k, v]) => [k, fill(v, values)]));
-    const rec: InstalledService = { id: m.id, version: m.version, image: m.image, name: m.name, hostPort, internet: m.internet, volumes, provides, installedAt: new Date().toISOString(), by };
+    const rec: InstalledService = { id: m.id, version: m.version, image, name: m.name, hostPort, internet: m.internet, volumes, provides, installedAt: new Date().toISOString(), by, origin, ...(m.gpu ? { gpu: true } : {}) };
     state.services[m.id] = { ...rec, secrets };
     await saveState(state);
     return rec;
   });
+}
+
+// ── The user's own recipes ("My services") ──
+// Same format, same checks, same container as a recipe of the catalog; what differs is that
+// nobody at HydraOps read it, and every place that shows one says so.
+
+const MAX_MY_RECIPES = 50;
+export interface MyRecipe { id: string; savedAt: string; raw?: unknown; manifest?: ServiceManifest; problem?: string; newer?: string[] }
+
+/** The user's recipes, each parsed by this version's rules: one that no longer passes is listed with why. */
+export async function myRecipes(): Promise<MyRecipe[]> {
+  const recipes = (await loadState()).recipes ?? {};
+  return Object.entries(recipes).map(([id, r]) => {
+    const parsed = parseServiceManifest(structuredClone(r.raw), id, "user");
+    return "error" in parsed ? { id, savedAt: r.savedAt, raw: r.raw, problem: parsed.error, ...(parsed.newer ? { newer: parsed.newer } : {}) } : { id, savedAt: r.savedAt, raw: r.raw, manifest: parsed.manifest };
+  }).sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/** Keeps a recipe the user wrote (new, or in place of the one with its id). Nothing is installed. */
+export function saveMyRecipe(raw: unknown): Promise<ServiceManifest> {
+  return inTurn(async () => {
+    const parsed = parseServiceManifest(structuredClone(raw), undefined, "user");
+    if ("error" in parsed) throw new ServiceError(parsed.newer ? "needs_newer" : "invalid_recipe", parsed.error);
+    const state = await loadState();
+    const recipes = (state.recipes ??= {});
+    const id = parsed.manifest.id;
+    if (state.services[id]) throw new ServiceError("installed", `A service with the id ${id} is installed: remove it before changing its recipe, or give this one another id.`);
+    if (!recipes[id] && Object.keys(recipes).length >= MAX_MY_RECIPES) throw new ServiceError("too_many", `There are already ${MAX_MY_RECIPES} recipes: delete one first.`);
+    recipes[id] = { raw, savedAt: new Date().toISOString() };
+    await saveState(state);
+    return parsed.manifest;
+  });
+}
+
+/** Forgets a recipe of the user's. A service installed from it stays as it is. */
+export function deleteMyRecipe(id: string): Promise<void> {
+  return inTurn(async () => {
+    const state = await loadState();
+    if (!state.recipes?.[id]) throw new ServiceError("not_found", "There is no recipe with that id.");
+    delete state.recipes[id];
+    await saveState(state);
+  });
+}
+
+/** Installs one of the user's recipes, as it is kept. */
+export async function installMyRecipe(id: string, by: string): Promise<InstalledService> {
+  const r = (await myRecipes()).find((x) => x.id === id);
+  if (!r) throw new ServiceError("not_found", "There is no recipe with that id.");
+  if (!r.manifest) throw new ServiceError(r.newer ? "needs_newer" : "invalid_recipe", r.problem ?? "the recipe is not valid");
+  return installService(r.manifest, new Map(), by, "user");
 }
 
 export function serviceStartStop(id: string, action: "start" | "stop"): Promise<void> {

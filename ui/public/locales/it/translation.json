@@ -1054,7 +1054,27 @@
         "relay": "porta",
         "other": "altro"
       },
-      "loading": "Caricamento…"
+      "loading": "Caricamento…",
+      "mine": {
+        "title": "I miei servizi",
+        "add": "Nuova ricetta",
+        "save": "Controlla e salva",
+        "edit": "Modifica",
+        "delete": "Elimina",
+        "hint": "Una ricetta tua, per un'immagine che il catalogo non ha. Gira con gli stessi limiti di un servizio del catalogo; nessuno di HydraOps l'ha rivista.",
+        "format": "Il formato della ricetta",
+        "yours": "ricetta tua",
+        "gpu": "usa la scheda grafica",
+        "installConfirm": "Installare {{name}}? Questa ricetta è tua: nessuno di HydraOps l'ha rivista, né la sua immagine.",
+        "image": "Immagine:",
+        "byTag": "indicata per etichetta; la versione esatta viene annotata quando si scarica",
+        "gpuLong": "Usa la scheda grafica di questo computer.",
+        "limits": "Fino a {{memory}} MB di memoria e {{cpus}} CPU.",
+        "looser": "Chiede meno protezione nel suo contenitore del solito (gira come root, scrive nel proprio sistema o conserva qualche privilegio). Non raggiunge comunque i tuoi file né la tua rete.",
+        "deleteConfirm": "Eliminare la ricetta {{name}}? Un servizio già installato con essa resta com'è.",
+        "invalid": "Questa ricetta non è valida: {{detail}}",
+        "needsNewer": "Questa ricetta è per un HydraOps più recente. Aggiorna HydraOps per usarla. ({{detail}})"
+      }
     },
     "title": "Strumenti",
     "description": "Skill per i tuoi agenti e connessioni a servizi esterni come Telegram e GitHub.",

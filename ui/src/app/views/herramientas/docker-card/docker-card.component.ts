@@ -1,14 +1,15 @@
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
-import { ApiService, DockerContainer, InstalledService, ServiceCatalogEntry, ServicesOverview } from '../../../services/api.service';
+import { ApiService, DockerContainer, InstalledService, MyServiceRecipe, ServiceCatalogEntry, ServicesOverview } from '../../../services/api.service';
 import { FoldCardDirective } from '../../../shared/fold-card.directive';
 
 /**
  * Herramientas → Docker. Whether this computer has Docker (or Podman) running, the services
  * of HydraOps' catalog that it can install there, the ones installed (start, stop, logs,
  * remove), and every container HydraOps made. HydraOps drives the engine itself; an agent can
- * only propose a catalog service, on a card the user approves.
+ * only propose a catalog service, on a card the user approves. "My services" holds recipes the
+ * user writes: the same format and the same container, not reviewed by anyone at HydraOps.
  */
 @Component({
   selector: 'app-docker-card',
@@ -33,6 +34,14 @@ export class DockerCardComponent implements OnInit {
   dropData = signal(false);
   logs = signal<{ id: string; text: string } | null>(null);
   showContainers = signal(false);
+  /** The recipe being written or edited ("My services"): its text, or null when the editor is closed. */
+  draft = signal<string | null>(null);
+  draftError = signal('');
+  saving = signal(false);
+  /** The recipe of the user's whose install, or whose deletion, is being confirmed. */
+  confirmingMine = signal<MyServiceRecipe | null>(null);
+  deletingMine = signal<MyServiceRecipe | null>(null);
+  readonly example = '{\n  "id": "my-service",\n  "name": "My service",\n  "image": "owner/image:1.0",\n  "port": 8080,\n  "internet": "none"\n}';
 
   ngOnInit(): void { this.load(); }
 
@@ -59,6 +68,54 @@ export class DockerCardComponent implements OnInit {
     this.api.installService(s.id).subscribe({
       next: () => { this.working.set(null); this.load(); },
       error: e => { this.working.set(null); this.error.set(`${s.name}: ${e?.error?.detail ?? e?.message ?? 'error'}`); this.load(); },
+    });
+  }
+
+  /** The user's recipes that are not installed. */
+  mine(): MyServiceRecipe[] {
+    const o = this.overview();
+    if (!o) return [];
+    const have = new Set(o.installed.map(s => s.id));
+    return (o.mine ?? []).filter(r => !have.has(r.id));
+  }
+
+  editRecipe(r?: MyServiceRecipe): void {
+    this.draftError.set('');
+    this.draft.set(r ? JSON.stringify(r.recipe, null, 2) : '');
+  }
+
+  saveRecipe(): void {
+    const text = (this.draft() ?? '').trim();
+    if (!text) return;
+    this.saving.set(true);
+    this.draftError.set('');
+    this.api.saveMyRecipe(text).subscribe({
+      next: () => { this.saving.set(false); this.draft.set(null); this.load(); },
+      error: e => {
+        this.saving.set(false);
+        const detail = e?.error?.detail ?? e?.message ?? 'error';
+        this.draftError.set(e?.error?.error === 'needs_newer' ? this.translate.instant('herramientas.docker.mine.needsNewer', { detail }) : detail);
+      },
+    });
+  }
+
+  installMine(r: MyServiceRecipe): void {
+    this.confirmingMine.set(null);
+    this.working.set(r.id);
+    this.error.set('');
+    this.api.installMyRecipe(r.id).subscribe({
+      next: () => { this.working.set(null); this.load(); },
+      error: e => { this.working.set(null); this.error.set(`${r.name ?? r.id}: ${e?.error?.detail ?? e?.message ?? 'error'}`); this.load(); },
+    });
+  }
+
+  deleteMine(): void {
+    const r = this.deletingMine();
+    if (!r) return;
+    this.deletingMine.set(null);
+    this.api.deleteMyRecipe(r.id).subscribe({
+      next: () => this.load(),
+      error: e => { this.error.set(`${r.name ?? r.id}: ${e?.error?.detail ?? e?.message ?? 'error'}`); this.load(); },
     });
   }
 
