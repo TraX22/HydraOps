@@ -13,6 +13,7 @@
   </div>
 
   @if (error()) { <p class="tool-error">{{ error() }}</p> }
+  @if (warning()) { <p class="tool-error" data-svc="connection-problem">{{ warning() }}</p> }
 
   @if (overview(); as o) {
     @if (!o.engine.available) {

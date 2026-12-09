@@ -1,7 +1,7 @@
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
-import { ApiService, DockerContainer, InstalledService, MyServiceRecipe, ServiceCatalogEntry, ServicesOverview } from '../../../services/api.service';
+import { ApiService, DockerContainer, InstalledService, MyServiceRecipe, ServiceCatalogEntry, ServicesOverview, ServiceInstallResult } from '../../../services/api.service';
 import { FoldCardDirective } from '../../../shared/fold-card.directive';
 
 /**
@@ -61,12 +61,15 @@ export class DockerCardComponent implements OnInit {
     return o.catalog.filter(s => !have.has(s.id));
   }
 
+  /** Something the user should know about an install that worked. `load` does not clear it. */
+  warning = signal('');
+
   install(s: ServiceCatalogEntry): void {
     this.confirming.set(null);
     this.working.set(s.id);
     this.error.set('');
     this.api.installService(s.id).subscribe({
-      next: () => { this.working.set(null); this.load(); },
+      next: res => { this.working.set(null); this.connectionProblem(s.name, res); this.load(); },
       error: e => { this.working.set(null); this.error.set(`${s.name}: ${e?.error?.detail ?? e?.message ?? 'error'}`); this.load(); },
     });
   }
@@ -99,12 +102,18 @@ export class DockerCardComponent implements OnInit {
     });
   }
 
+  /** The service runs, and the connection its recipe offers was not added: said, with the reason. */
+  private connectionProblem(name: string, r: ServiceInstallResult): void {
+    const problem = r?.connection?.problem;
+    this.warning.set(problem ? this.translate.instant(problem === 'name_taken' ? 'herramientas.docker.connectionTaken' : 'herramientas.docker.connectionFailed', { name }) : '');
+  }
+
   installMine(r: MyServiceRecipe): void {
     this.confirmingMine.set(null);
     this.working.set(r.id);
     this.error.set('');
     this.api.installMyRecipe(r.id).subscribe({
-      next: () => { this.working.set(null); this.load(); },
+      next: res => { this.working.set(null); this.connectionProblem(r.name ?? r.id, res); this.load(); },
       error: e => { this.working.set(null); this.error.set(`${r.name ?? r.id}: ${e?.error?.detail ?? e?.message ?? 'error'}`); this.load(); },
     });
   }

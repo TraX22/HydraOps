@@ -1070,6 +1070,8 @@
         "other": "other"
       },
       "loading": "Loading…",
+      "connectionTaken": "{{name}} is installed, but its connection was not added: you already have a connection of that name. Rename or remove yours and install the service again.",
+      "connectionFailed": "{{name}} is installed, but its connection could not be added. Remove the service and install it again.",
       "mine": {
         "title": "My services",
         "add": "New recipe",

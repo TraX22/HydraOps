@@ -1070,6 +1070,8 @@
         "other": "otro"
       },
       "loading": "Cargando…",
+      "connectionTaken": "{{name}} quedó instalado, pero su conexión no se sumó: ya tenés una conexión con ese nombre. Renombrá o quitá la tuya y volvé a instalar el servicio.",
+      "connectionFailed": "{{name}} quedó instalado, pero su conexión no se pudo sumar. Quitá el servicio y volvé a instalarlo.",
       "mine": {
         "title": "Mis servicios",
         "add": "Nueva receta",

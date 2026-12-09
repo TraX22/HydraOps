@@ -1070,6 +1070,8 @@
         "other": "autre"
       },
       "loading": "Chargement…",
+      "connectionTaken": "{{name}} est installé, mais sa connexion n'a pas été ajoutée : vous avez déjà une connexion de ce nom. Renommez ou retirez la vôtre et réinstallez le service.",
+      "connectionFailed": "{{name}} est installé, mais sa connexion n'a pas pu être ajoutée. Retirez le service et réinstallez-le.",
       "mine": {
         "title": "Mes services",
         "add": "Nouvelle recette",
