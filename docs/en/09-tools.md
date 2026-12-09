@@ -350,7 +350,7 @@ An agent can propose a service as well, if its tools include `services` (**Agent
 Each service runs:
 
 - on `hydraops-internal`, a Docker network with no way out: it reaches neither your computer (not even HydraOps itself) nor your local network;
-- going out to the web, when it needs to, only through `hydraops-egress`, a filter that lets it reach public sites on ports 80 and 443 and nothing else;
+- going out to the web, when it needs to, only through `hydraops-egress`, a filter that lets it reach public sites on ports 80 and 443 and nothing else. The filter also answers the names of public sites, for programs that look a site up before they go out; the names of your network and of this computer get no answer;
 - with its port open on this computer only (`127.0.0.1`), through a small relay of HydraOps', never on your network;
 - with no special privileges, a read-only system, limited memory, and no folder of your computer: its data lives in Docker volumes of its own.
 

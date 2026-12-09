@@ -38,6 +38,11 @@ import { keyStoreDir, readStore, writeStore } from "@hydraops/config";
 export const HELPER_IMAGE = "node@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54"; // node:24-alpine
 export const NETWORK = "hydraops-internal";
 export const EGRESS = "hydraops-egress";
+/** A second internal network, with addresses HydraOps chooses, where the proxy answers names at a fixed one. */
+export const DNS_NETWORK = "hydraops-dns";
+const DNS_SUBNETS = ["172.31.253.0/24", "10.253.53.0/24", "192.168.253.0/24"];
+/** Changes when the proxy's code does: a proxy made by an earlier version is replaced. */
+const EGRESS_VERSION = "2";
 const LABEL = "org.hydraops.managed=1";
 const PROXY_PORT = 3128;
 const RELAY_PORT = 8080;
@@ -128,7 +133,15 @@ export class ServiceError extends Error {
 // The hardening every container of ours gets; a service adds its own limits.
 const HARDENED = ["--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--label", LABEL];
 
-/** The proxy: CONNECT and plain HTTP, only to public IPv4 addresses on ports 80 and 443. */
+/**
+ * The proxy: CONNECT and plain HTTP, only to public IPv4 addresses on ports 80 and 443.
+ *
+ * It also answers names (DNS over UDP, A records), for the programs that resolve a site's name
+ * themselves before they go out through a proxy: a crawler that checks the address is public, a
+ * browser. A name is answered only when every address of it is public; the names of the user's
+ * network, of this computer and of the other containers are not. A service that goes out to the
+ * web could already reach any public site through the proxy, so this opens no other way out.
+ */
 export const EGRESS_SRC = `
 const http=require('http'),net=require('net'),dns=require('dns').promises;
 process.on('uncaughtException',()=>{});
@@ -136,7 +149,8 @@ const priv=ip=>{if(net.isIPv6(ip))return true;const p=ip.split('.').map(Number);
 const pick=async(host,port)=>{if(![80,443].includes(Number(port)))throw new Error('port');const a=net.isIP(host)?[{address:host}]:await dns.lookup(host,{all:true,family:4});if(!a.length||a.some(x=>priv(x.address)))throw new Error('private address');return a[0].address;};
 const s=http.createServer(async(req,res)=>{try{const u=new URL(req.url);const ip=await pick(u.hostname,u.port||80);const up=http.request({host:ip,port:u.port||80,method:req.method,path:u.pathname+u.search,headers:{...req.headers,host:u.host}},r=>{res.writeHead(r.statusCode,r.headers);r.pipe(res);});up.on('error',()=>{if(!res.headersSent)res.writeHead(502);res.end();});req.pipe(up);}catch(e){res.writeHead(403);res.end('blocked by HydraOps: '+e.message);}});
 s.on('connect',async(req,sock)=>{sock.on('error',()=>{});try{const i=req.url.lastIndexOf(':');const ip=await pick(req.url.slice(0,i),req.url.slice(i+1));const up=net.connect(Number(req.url.slice(i+1)),ip,()=>{sock.write('HTTP/1.1 200 OK\\r\\n\\r\\n');up.pipe(sock);sock.pipe(up);});up.on('error',()=>sock.destroy());sock.on('error',()=>up.destroy());}catch(e){sock.end('HTTP/1.1 403 Forbidden\\r\\n\\r\\nblocked by HydraOps: '+e.message);}});
-s.listen(${PROXY_PORT},'0.0.0.0');`;
+s.listen(${PROXY_PORT},'0.0.0.0');
+const dg=require('dgram').createSocket('udp4');dg.on('error',()=>{});dg.on('message',async(q,r)=>{try{if(q.length<17||q.length>512||(q[2]&0x80)||q.readUInt16BE(4)!==1)return;let o=12;const name=[];for(;;){const l=q[o];if(l===undefined||l>63)return;o++;if(!l)break;name.push(q.toString('latin1',o,o+l));o+=l;}if(o+4>q.length)return;const type=q.readUInt16BE(o),cls=q.readUInt16BE(o+2);o+=4;let ips=[],rcode=0;if(type===1&&cls===1){try{const a=await dns.lookup(name.join('.'),{all:true,family:4});if(!a.length||a.some(x=>priv(x.address)))rcode=3;else ips=a.map(x=>x.address).slice(0,8);}catch(e){rcode=e&&e.code==='ENOTFOUND'?3:2;}}const h=Buffer.alloc(12);h.writeUInt16BE(q.readUInt16BE(0),0);h.writeUInt16BE(0x8080|(q[2]&1?0x100:0)|rcode,2);h.writeUInt16BE(1,4);h.writeUInt16BE(ips.length,6);const parts=[h,q.subarray(12,o)];for(const ip of ips){const a=Buffer.alloc(16);a.writeUInt16BE(0xc00c,0);a.writeUInt16BE(1,2);a.writeUInt16BE(1,4);a.writeUInt32BE(30,6);a.writeUInt16BE(4,10);ip.split('.').forEach((n,i)=>{a[12+i]=Number(n);});parts.push(a);}dg.send(Buffer.concat(parts),r.port,r.address);}catch(e){}});dg.bind(53,'0.0.0.0');`;
 
 /** A relay: TCP from its own port to the service's. The target comes in its environment, so the code is fixed. */
 const RELAY_SRC = `const net=require('net');process.on('uncaughtException',()=>{});const h=process.env.RELAY_TARGET,p=Number(process.env.RELAY_TARGET_PORT);net.createServer(c=>{const u=net.connect(p,h);c.pipe(u);u.pipe(c);u.on('error',()=>c.destroy());c.on('error',()=>u.destroy());}).listen(${RELAY_PORT},'0.0.0.0');`;
@@ -162,17 +176,43 @@ async function ensureImage(image: string, timeoutMs = 20 * 60_000): Promise<void
   await must(["pull", "-q", image], { timeoutMs });
 }
 
-async function ensureEgress(): Promise<void> {
-  const c = await inspect(EGRESS, "container");
+/**
+ * The network where the proxy answers names, and the proxy's address on it. Null when it cannot
+ * be made (every range is taken on this computer): services then run as before, without names.
+ */
+async function ensureDnsNetwork(): Promise<string | null> {
+  let n = await inspect(DNS_NETWORK, "network");
+  if (n && (n.Internal !== true || !isOurs(n))) return null;
+  if (!n) {
+    for (const subnet of DNS_SUBNETS) {
+      const r = await engine(["network", "create", "--internal", "--subnet", subnet, "--label", LABEL, DNS_NETWORK], { timeoutMs: 30_000 });
+      if (r.code === 0) break;
+    }
+    n = await inspect(DNS_NETWORK, "network");
+    if (!n) return null;
+  }
+  const subnet = String(n.IPAM?.Config?.[0]?.Subnet ?? "");
+  const m = /^(\d+\.\d+\.\d+)\.0\/24$/.exec(subnet);
+  return m ? `${m[1]}.2` : null;
+}
+
+/** The proxy, running; and the address where it answers names, when it does. */
+async function ensureEgress(): Promise<string | null> {
+  let c = await inspect(EGRESS, "container");
   if (c && !isOurs(c)) throw new ServiceError("name_taken", `A container named ${EGRESS} exists and is not HydraOps'.`);
+  const dns = await ensureDnsNetwork();
+  // A proxy an earlier version made does not answer names: it is replaced. The services reach it by its name.
+  if (c && c.Config?.Labels?.["org.hydraops.egress"] !== EGRESS_VERSION) { await engine(["rm", "-f", EGRESS], { timeoutMs: 60_000 }); c = null; }
   if (c) {
     if (!c.State?.Running) await must(["start", EGRESS]);
-    return;
+    return dns && c.NetworkSettings?.Networks?.[DNS_NETWORK]?.IPAddress === dns ? dns : null;
   }
   await ensureImage(HELPER_IMAGE);
-  await must(["run", "-d", "--name", EGRESS, "--restart", "unless-stopped", ...HARDENED, "--label", "org.hydraops.role=egress",
+  await must(["run", "-d", "--name", EGRESS, "--restart", "unless-stopped", ...HARDENED, "--label", "org.hydraops.role=egress", "--label", `org.hydraops.egress=${EGRESS_VERSION}`,
     "--read-only", "--user", "1000:1000", "--memory", "128m", "--pids-limit", "128", HELPER_IMAGE, "node", "-e", EGRESS_SRC]);
   await must(["network", "connect", NETWORK, EGRESS]);
+  if (!dns) return null;
+  return (await engine(["network", "connect", "--ip", dns, DNS_NETWORK, EGRESS], { timeoutMs: 30_000 })).code === 0 ? dns : null;
 }
 
 // ── The catalog's recipes ──
@@ -422,7 +462,12 @@ async function waitHealthy(m: ServiceManifest, hostPort: number | undefined, tim
     }
     const ok = await fetch(`http://127.0.0.1:${hostPort}${m.health ?? "/"}`, { signal: AbortSignal.timeout(5000), redirect: "manual" }).then((r) => r.status < 500).catch(() => false);
     if (ok) return;
-    if (Date.now() > until) throw new ServiceError("not_healthy", `the service did not answer on its port within ${Math.round(timeoutMs / 1000)} s`);
+    if (Date.now() > until) {
+      // What it printed is the only way to tell a slow start from a program that cannot start under these limits.
+      const logs = await engine(["logs", "--tail", "40", containerOf(m.id)], { timeoutMs: 15_000 });
+      const last = (logs.out + "\n" + logs.err).trim().split("\n").map((l) => l.trim()).filter(Boolean).slice(-6).join(" | ").slice(-700);
+      throw new ServiceError("not_healthy", `the service did not answer on its port within ${Math.round(timeoutMs / 1000)} s${last ? `. The last it printed: ${last}` : ""}`);
+    }
     await new Promise((r) => setTimeout(r, 2000));
   }
 }
@@ -471,7 +516,7 @@ export function installService(m: ServiceManifest, contents: Map<string, Buffer>
     // Before anything is downloaded: a large image for a card this computer cannot hand over is wasted.
     if (m.gpu) await needGpu();
     await ensureNetwork();
-    if (m.internet === "web") await ensureEgress();
+    const dns = m.internet === "web" ? await ensureEgress() : null;
     await ensureImage(m.image);
     const image = await pinnedImage(m.image);
     if (m.port !== undefined) await ensureImage(HELPER_IMAGE);
@@ -495,10 +540,12 @@ export function installService(m: ServiceManifest, contents: Map<string, Buffer>
         ...(m.writableRoot ? [] : ["--read-only"]), ...(m.user ? ["--user", m.user] : []),
         "--memory", `${m.limits.memoryMB}m`, "--cpus", String(m.limits.cpus), "--pids-limit", "512",
         ...(m.gpu ? ["--gpus", "all"] : []),
+        ...(dns ? ["--dns", dns] : []),
         ...m.tmpfs.flatMap((p) => ["--tmpfs", `${p}:rw,nosuid,nodev,size=256m`]),
         ...Object.entries(m.volumes).flatMap(([v, p]) => ["-v", `${volumeOf(m.id, v)}:${p}`]),
         ...env.flatMap((e) => ["-e", e]),
         image, ...m.args.map((a) => fill(a, values))], { timeoutMs: 60_000 });
+      if (dns) await must(["network", "connect", DNS_NETWORK, containerOf(m.id)]);
       if (hostPort !== undefined) {
         await must(["create", "--name", relayOf(m.id), "--restart", "unless-stopped", ...HARDENED, "--label", "org.hydraops.role=relay", "--label", `org.hydraops.service=${m.id}`,
           "--read-only", "--user", "1000:1000", "--memory", "64m", "--pids-limit", "64", "-p", `127.0.0.1:${hostPort}:${RELAY_PORT}`,
@@ -626,6 +673,8 @@ export function uninstallService(id: string, dropData: boolean): Promise<void> {
     if (!Object.values(state.services).some((x) => x.internet === "web")) {
       const e = await inspect(EGRESS, "container");
       if (e && isOurs(e)) await engine(["rm", "-f", EGRESS], { timeoutMs: 60_000 });
+      const n = await inspect(DNS_NETWORK, "network");
+      if (n && isOurs(n)) await engine(["network", "rm", DNS_NETWORK], { timeoutMs: 30_000 });
     }
   });
 }
