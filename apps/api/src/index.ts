@@ -31,7 +31,7 @@ import { createRequire } from "node:module";
 import { resolveLatestRelease, type LatestFailure } from "./latest-release.js";
 import { changedAppFiles, STATUS_ARGS } from "./update-check.js";
 import { LmStudioError, lmStudioBase, listLmStudioModels, switchLmStudioModel, parseLmStudioContext } from "./lmstudio.js";
-import { engineStatus, managedContainers, installedServices, providedSettings, installService, myRecipes, saveMyRecipe, deleteMyRecipe, installMyRecipe, installAgentRecipe, serviceConnection, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus } from "./docker-services.js";
+import { engineStatus, managedContainers, installedServices, providedSettings, installService, myRecipes, saveMyRecipe, deleteMyRecipe, installMyRecipe, installAgentRecipe, serviceConnection, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus, installsInProgress } from "./docker-services.js";
 // Copies of the installation and their restore requests: one module shared with both
 // supervisors (tools/serve.mjs and the desktop's main.js), plain CommonJS so the packaged
 // build ships it next to the services (see tools/build-backend.mjs). The .cjs extension is
@@ -4707,7 +4707,7 @@ async function fetchServiceRecipe(id: string): Promise<{ manifest: ServiceManife
 
 function serviceErrorStatus(e: any): number {
   if (!(e instanceof ServiceError)) return 500;
-  return ({ no_engine: 503, installed: 409, name_taken: 409, network_taken: 409, not_installed: 404, not_found: 404, invalid_recipe: 422, needs_newer: 422, id_taken: 409, too_many: 409, no_gpu: 409, no_digest: 422 } as Record<string, number>)[e.code] ?? 500;
+  return ({ no_engine: 503, installed: 409, installing: 409, name_taken: 409, network_taken: 409, not_installed: 404, not_found: 404, invalid_recipe: 422, needs_newer: 422, id_taken: 409, too_many: 409, no_gpu: 409, no_digest: 422 } as Record<string, number>)[e.code] ?? 500;
 }
 const sendServiceError = (res: any, e: any, what: string) => {
   if (!(e instanceof ServiceError)) console.error("[api] %s failed:", what, e?.message ?? e);
@@ -4764,7 +4764,7 @@ api.get("/services", servicesLimiter, async (req, res) => {
     let catalog: CatalogService[] = [], catalogError: string | null = null;
     try { catalog = await loadServicesCatalog(req.query.refresh === "1"); } catch (e: any) { catalogError = String(e?.message ?? e).slice(0, 200); }
     const installed = engine.available ? await installedServices() : [];
-    res.json({ engine, source: SKILLS_CATALOG_URL, catalog: catalog.map(({ files: _f, ...c }) => c), catalogError, installed, mine: (await myRecipes()).map(myRecipeView) });
+    res.json({ engine, source: SKILLS_CATALOG_URL, catalog: catalog.map(({ files: _f, ...c }) => c), catalogError, installed, installing: installsInProgress(), mine: (await myRecipes()).map(myRecipeView) });
   } catch (e: any) { sendServiceError(res, e, "listing services"); }
 });
 

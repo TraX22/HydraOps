@@ -13,6 +13,7 @@
   </div>
 
   @if (error()) { <p class="tool-error">{{ error() }}</p> }
+  @for (i of otherInstalls(); track i.id) { <p class="tool-hint" data-svc="installing-other">{{ i.name }}: {{ 'herramientas.docker.installing' | translate }}</p> }
   @if (warning()) { <p class="tool-error" data-svc="connection-problem">{{ warning() }}</p> }
 
   @if (overview(); as o) {
@@ -74,8 +75,8 @@
           <span class="svc-meta">≈ {{ s.sizeMB }} MB · {{ (s.internet === 'web' ? 'herramientas.docker.web' : 'herramientas.docker.offline') | translate }} · {{ s.license }}</span>
         </div>
         <div class="svc-actions">
-          <button class="btn-primary" [disabled]="!o.engine.available || !!working()" (click)="confirming.set(s)">
-            {{ (working() === s.id ? 'herramientas.docker.installing' : 'herramientas.docker.install') | translate }}
+          <button class="btn-primary" [attr.data-installing]="isInstalling(s.id) ? s.id : null" [disabled]="!o.engine.available || anyInstalling()" (click)="confirming.set(s)">
+            {{ (isInstalling(s.id) ? 'herramientas.docker.installing' : 'herramientas.docker.install') | translate }}
           </button>
         </div>
         @if (confirming()?.id === s.id) {
@@ -124,8 +125,8 @@
         </div>
         <div class="svc-actions">
           @if (!r.problem) {
-            <button class="btn-primary" [disabled]="!o.engine.available || !!working()" (click)="confirmingMine.set(r)">
-              {{ (working() === r.id ? 'herramientas.docker.installing' : 'herramientas.docker.install') | translate }}
+            <button class="btn-primary" [attr.data-installing]="isInstalling(r.id) ? r.id : null" [disabled]="!o.engine.available || anyInstalling()" (click)="confirmingMine.set(r)">
+              {{ (isInstalling(r.id) ? 'herramientas.docker.installing' : 'herramientas.docker.install') | translate }}
             </button>
           }
           <button class="btn-secondary" (click)="editRecipe(r)">{{ 'herramientas.docker.mine.edit' | translate }}</button>
