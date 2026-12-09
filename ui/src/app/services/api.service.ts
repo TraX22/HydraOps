@@ -590,7 +590,7 @@ export interface DockerContainer { name: string; state: string; status: string; 
 /** services_install: the recipe an agent proposes, as the catalog has it. */
 /** What installing a service answers. `connection` is there when its recipe offers one: the name it was added under, or why it was not. */
 export interface ServiceInstallResult { success: boolean; service: InstalledService; connection?: { server?: string; problem?: 'name_taken' | 'failed' } }
-export interface ServiceProposal { id: string; name: string; description: string; version: string; license: string; source: string; image: string; sizeMB: number; port: number | null; internet: 'web' | 'none'; volumes: string[]; memoryMB: number; provides: string[]; connection?: boolean; pinned?: boolean; gpu?: boolean; looser?: boolean; args?: string[]; env?: string[]; secrets?: string[]; tmpfs?: string[]; health?: string | null; cpus?: number; user?: string | null; writableRoot?: boolean; capAdd?: string[]; mounts?: string[] }
+export interface ServiceProposal { id: string; name: string; description: string; version: string; license: string; source: string; image: string; sizeMB: number; port: number | null; internet: 'web' | 'none'; volumes: string[]; memoryMB: number; provides: string[]; connection?: boolean; connectionAt?: string | null; pinned?: boolean; gpu?: boolean; looser?: boolean; args?: string[]; env?: string[]; secrets?: string[]; tmpfs?: string[]; health?: string | null; cpus?: number; user?: string | null; writableRoot?: boolean; capAdd?: string[]; mounts?: string[] }
 export interface HeldPreview {
   kind: 'gmail_messages' | 'git_push' | 'calendar' | 'addon' | 'service' | null;
   /** service: the recipe was written by the agent (services_recipe_install), not taken from the catalog. */
@@ -890,6 +890,8 @@ export interface ConnectionServer {
   addon?: string;
   /** The Docker service this connection came with (its id): it is added and removed with that service. */
   service?: string;
+  /** That service's recipe was written by an agent: each call of a tool the user has not classified asks. */
+  unreviewed?: boolean;
   classified: boolean;
   launcher: string;
   agents: string[];
