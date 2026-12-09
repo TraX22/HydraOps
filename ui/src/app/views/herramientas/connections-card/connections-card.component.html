@@ -82,6 +82,7 @@
                   <span class="chip ok" [title]="'addons.fromAddonHint' | translate">{{ 'addons.fromAddon' | translate:{ name: s.addon } }}</span>
                 } @else if (s.service) {
                   <span class="chip ok" data-conn="from-service" [title]="'herramientas.connections.fromServiceHint' | translate">{{ 'herramientas.connections.fromService' | translate:{ name: s.service } }}</span>
+                  @if (s.unreviewed) { <span class="chip req" data-conn="unreviewed" [title]="'herramientas.connections.unreviewedHint' | translate">{{ 'herramientas.connections.unreviewed' | translate }}</span> }
                 } @else {
                   <span class="chip">{{ 'herramientas.connections.manual' | translate }}</span>
                   @if (!s.classified) { <span class="chip bad" [title]="'herramientas.connections.unclassifiedHint' | translate">{{ 'herramientas.connections.unclassifiedAll' | translate }}</span> }

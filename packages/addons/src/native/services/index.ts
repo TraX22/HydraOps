@@ -73,7 +73,7 @@ async function installProposed(args: any, ctx?: ToolContext): Promise<string> {
   const data: any = await r.json().catch(() => ({}));
   if (r.ok && data?.success) {
     const s = data.service ?? {};
-    return `Service "${id}" installed and running${s.hostPort ? ` at http://127.0.0.1:${s.hostPort}` : ""}${s.internet === "web" ? "; it goes out to the web only through HydraOps' filter" : "; it has no internet"}. Tell the user; they manage it in Tools → Docker.`;
+    return `Service "${id}" installed and running${s.hostPort ? ` at http://127.0.0.1:${s.hostPort}` : ""}${s.internet === "web" ? "; it goes out to the web only through HydraOps' filter" : "; it has no internet"}.${data.connection?.server ? ` It was added to the user's connections as "${data.connection.server}", with its key stored by HydraOps: no agent has it yet. Tell the user to add "${String(data.connection.server).toLowerCase()}" to the tools of the agents that should use it (Agents → Tools), and that each call of its tools will ask for approval until they classify them.` : data.connection?.problem === "name_taken" ? " Its connection was NOT added: the user already has a connection of that name. Tell them to rename or remove theirs and install the service again." : data.connection?.problem ? " Its connection could not be added; tell the user." : ""} Tell the user; they manage it in Tools → Docker.`;
   }
   const why: Record<string, string> = {
     not_in_catalog: `there is no service "${id}" in the catalog. Read services_list.`,
@@ -119,6 +119,7 @@ const RECIPE_FORMAT =
   "limits ({memoryMB, cpus}; 512 MB and 1 CPU when left out); secrets (NAMES HydraOps generates at install; write {{secret:NAME}} in env or args; {{port}} is the port on this computer). " +
   "By default the container has a read-only system and no privileges. Only when the image does not start that way: user (numeric, like \"1000:1000\"; never 0), writableRoot (true), capAdd (from CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER, NET_BIND_SERVICE, KILL); the user is warned about them. " +
   "For the graphics card, both: requires: [\"gpu\"] and gpu: true. " +
+  "When the program is an MCP server the user's agents should use, both: requires: [\"connection\"] and connection: {path (where the MCP server answers on the port, like /mcp), headers ({Name: value}; a value may be {{secret:NAME}} with a NAME from secrets, for a server that asks for a key), transport: \"sse\" only for a server that speaks the older SSE transport}. Do not write toolRisk. Installing then adds the service to the user's Connections with the key HydraOps generated: you never see that key and do not need it. No agent gets the connection by itself, and each call of its tools asks the user until they classify them. " +
   "There is no field for anything else: no other privilege, no folder of the computer, not Docker's socket, not the host's network or the local network. A program that needs one of those cannot be a service: say so to the user.";
 
 export const servicesRecipeCheckTool: HydraTool = {
@@ -146,6 +147,7 @@ export const servicesRecipeCheckTool: HydraTool = {
       `up to ${a.memoryMB} MB of memory`,
       ...(a.volumes?.length ? [`keeps data in ${a.volumes.join(", ")}`] : []),
       ...(a.gpu ? ["uses the graphics card"] : []),
+      ...(a.connection ? [`is added to the user's Connections (its MCP server at ${a.connectionAt}); the user gives it to agents, and each call of its tools asks them`] : []),
       ...(a.looser ? ["asks for less protection than the default (root, a writable system or a privilege): the user is warned"] : []),
     ];
     return `The recipe "${a.id}" is valid. It asks for: ${asks.join("; ")}.${d.installed ? ` A service with that id is already installed: proposing it would install nothing.` : " Propose it with services_recipe_install; the user decides on a card."} Whether the image exists and starts under these limits is only known when it is installed.`;
@@ -158,7 +160,7 @@ export const servicesRecipeInstallTool: HydraTool = {
   // Every proposal waits for the user, whatever the task read and the security mode.
   risk: { sensitive: true, approval: "always" },
   description:
-    "Propose installing a Docker service from a recipe you wrote and services_recipe_check accepted, for an image the catalog does not have. The user approves it on a card that shows the image, whether it goes out to the web, its port, the graphics card and any protection it gives up, and says nobody at HydraOps reviewed it; then HydraOps installs and starts it and keeps the recipe in the user's My services. If it does not start you are told what it printed, and nothing is left installed.",
+    "Propose installing a Docker service from a recipe you wrote and services_recipe_check accepted, for an image the catalog does not have. The user approves it on a card that shows the image, whether it goes out to the web, its port, the graphics card, whether it adds a connection and any protection it gives up, and says nobody at HydraOps reviewed it; then HydraOps installs and starts it and keeps the recipe in the user's My services. If it does not start you are told what it printed, and nothing is left installed.",
   schema: z.object({
     recipe: recipeArg,
     reason: z.string().max(400).optional().describe("Why the user would want it, in one sentence: it is shown on the card."),

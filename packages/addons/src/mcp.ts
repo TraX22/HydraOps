@@ -744,7 +744,7 @@ export class McpClientManager {
           for (const t of tools) {
             const toolName = `${serverName.replace(/\s+/g, '_').toLowerCase()}_${t.name}`;
             const zodSchema = jsonSchemaToZod(t.inputSchema);
-            const risk = classifyMcpTool(serverName, t.annotations, config.toolRisk?.[t.name]);
+            const risk = classifyMcpTool(serverName, t.annotations, config.toolRisk?.[t.name], (config as any).service?.unreviewed === true);
             if (risk.basis === 'unknown') unclassified++;
             registered.add(toolName);
 

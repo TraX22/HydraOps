@@ -77,10 +77,14 @@ const MCP_NEUTRAL_SERVERS = new Set(['time', 'sequentialthinking', 'sequential_t
  * (`configured`: the user, or the preset the server was installed from, knows it best);
  * then a server from the lists above is taken at its word; otherwise the tool's own MCP
  * annotations decide (readOnlyHint = does not act), and a tool with none of these is
- * treated as the worst case.
+ * treated as the worst case. `unreviewed` is for a server that came with a recipe an agent
+ * wrote: only what the user configured counts, and every other tool asks on each call.
  */
-export function classifyMcpTool(serverName: string, annotations?: any, configured?: unknown): ToolRisk {
+export function classifyMcpTool(serverName: string, annotations?: any, configured?: unknown, unreviewed = false): ToolRisk {
   if (isMcpToolClass(configured)) return { ...MCP_CLASS_RISK[configured], basis: 'configured' };
+  // A server nobody reviewed (it came with a recipe an agent wrote): its name and what it says of
+  // its own tools are not taken. Each call asks, and what it returns is outside content.
+  if (unreviewed) return { ...MCP_CLASS_RISK.approve, readsExternal: true, basis: 'unknown' };
   const server = normalize(serverName);
   if (MCP_NEUTRAL_SERVERS.has(server)) return { basis: 'known-server' };
   if (MCP_READ_ONLY_SERVERS.has(server)) return { readsExternal: true, basis: 'known-server' };

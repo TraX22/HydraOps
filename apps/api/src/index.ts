@@ -4818,6 +4818,8 @@ api.post("/services/mine/:id/install", servicesLimiter, async (req, res) => {
 // key store under that connection's name and address, as a key the user typed would. The entry
 // is marked with the service's id: only that service's install and removal touch it.
 const serviceMarkerOf = (entry: any): string | null => (typeof entry?.service?.id === "string" ? entry.service.id : null);
+/** The connection came with a recipe an agent wrote: every call of a tool the user has not classified asks. */
+const serviceUnreviewed = (entry: any): boolean => serviceMarkerOf(entry) !== null && entry.service.unreviewed === true;
 async function linkServiceConnection(id: string): Promise<{ server: string } | { problem: string } | null> {
   try {
     const c = await serviceConnection(id);
@@ -4827,7 +4829,7 @@ async function linkServiceConnection(id: string): Promise<{ server: string } | {
     // A connection of that name the user set up, or another source brought: it is left alone.
     if (taken && serviceMarkerOf(config.mcpServers[taken]) !== id) return { problem: "name_taken" };
     if (taken && taken !== c.name) delete config.mcpServers[taken];
-    const entry = { url: c.url, ...(Object.keys(c.headers).length ? { headers: { ...c.headers } } : {}), ...(c.transport ? { transport: c.transport } : {}), switch: "on", toolRisk: { ...c.toolRisk }, service: { id } };
+    const entry = { url: c.url, ...(Object.keys(c.headers).length ? { headers: { ...c.headers } } : {}), ...(c.transport ? { transport: c.transport } : {}), switch: "on", toolRisk: { ...c.toolRisk }, service: { id, ...(c.unreviewed ? { unreviewed: true } : {}) } };
     await oneConfigChangeAtATime(async () => {
       const store = await loadKeyStore();
       for (const [name, value] of Object.entries(c.secrets)) if (value) store[connectionKeyName(c.name, connectionBinding(entry), name)] = value;
@@ -4880,7 +4882,9 @@ async function readAgentRecipe(rawIn: unknown): Promise<{ manifest: ServiceManif
 const recipeAsks = (m: ServiceManifest) => ({
   id: m.id, name: m.name, description: m.description, version: m.version, license: m.license, source: m.source, image: m.image, pinned: /@sha256:[0-9a-f]{64}$/.test(m.image), sizeMB: m.sizeMB,
   port: m.port ?? null, internet: m.internet, volumes: Object.keys(m.volumes), memoryMB: m.limits.memoryMB, provides: Object.keys(m.provides),
-  gpu: m.gpu, looser: m.writableRoot || m.capAdd.length > 0 || !m.user,
+  gpu: m.gpu, looser: m.writableRoot || m.capAdd.length > 0 || !m.user, connection: !!m.connection,
+  // Where its MCP server answers, for the card of a recipe nobody reviewed.
+  connectionAt: m.connection ? `${m.connection.path}${m.connection.transport === "sse" ? " (SSE)" : ""}` : null,
   // Everything else that decides what runs, as written: the card of a recipe nobody reviewed shows it.
   args: m.args, env: Object.entries(m.env).map(([k, v]) => `${k}=${v}`), secrets: m.secrets, tmpfs: m.tmpfs, health: m.health ?? null, cpus: m.limits.cpus,
   user: m.user ?? null, writableRoot: m.writableRoot, capAdd: m.capAdd, mounts: Object.entries(m.volumes).map(([k, v]) => `${k} → ${v}`),
@@ -4909,7 +4913,7 @@ api.post("/services/proposed/install", servicesLimiter, async (req, res) => {
       const who = String(row.agentId ?? "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 80);
       const recipe = await readAgentRecipe(row.args?.recipe);
       if ("problem" in recipe) return res.status(recipe.problem === "id_taken" ? 409 : 422).json({ error: recipe.problem, detail: recipe.detail });
-      return res.json({ success: true, service: await installAgentRecipe(recipe.raw, `agent:${who}`) });
+      return res.json(await installed(await installAgentRecipe(recipe.raw, `agent:${who}`)));
     }
     const id = String(row.args?.id ?? "");
     if (!SERVICE_ID_RE.test(id)) return res.status(400).json({ error: "invalid_id" });
@@ -7739,7 +7743,7 @@ api.get("/connections", connectionsLimiter, async (_req, res) => {
         preset: marker ? { name: marker.name, version: marker.version, modified: isPresetEntryModified(cfg) } : null,
         // It came with an add-on of the user: it is updated and removed with that add-on.
         ...(addonMarkerOf(cfg) ? { addon: addonMarkerOf(cfg)!.name } : {}),
-        ...(serviceMarkerOf(cfg) ? { service: serviceMarkerOf(cfg)! } : {}),
+        ...(serviceMarkerOf(cfg) ? { service: serviceMarkerOf(cfg)!, ...(serviceUnreviewed(cfg) ? { unreviewed: true } : {}) } : {}),
         classified: !!(cfg?.toolRisk && typeof cfg.toolRisk === "object" && Object.keys(cfg.toolRisk).length),
         launcher: typeof cfg?.command === "string" ? cfg.command : cfg?.url ? "url" : "",
         secrets: connectionSecretsStatus(name, cfg, keyStore),
@@ -8161,7 +8165,7 @@ api.get("/system/mcp/status", async (_req, res) => {
         // The keys this connection takes (names and whether each is stored, never a value).
         secrets: connectionSecretsStatus(name, cfg, keyStore),
         ...(addonMarkerOf(cfg) ? { addon: addonMarkerOf(cfg)!.name } : {}),
-        ...(serviceMarkerOf(cfg) ? { service: serviceMarkerOf(cfg)! } : {}),
+        ...(serviceMarkerOf(cfg) ? { service: serviceMarkerOf(cfg)!, ...(serviceUnreviewed(cfg) ? { unreviewed: true } : {}) } : {}),
         // The connection is a program started here: its key is handed to that program when it starts.
         ...(isSecretLocal(cfg) ? { localProgram: true } : {}),
         // A key named in a connection whose address would carry it in the clear: it is not kept.

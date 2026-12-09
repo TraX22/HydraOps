@@ -240,13 +240,13 @@ export type RecipeOrigin = "catalog" | "user" | "agent";
  * what a container reaches is not given to every origin: an agent's recipe gets the narrow ones only.
  *  - gpu: the container is given this computer's graphics cards (`gpu: true`).
  *  - connection: the service is an MCP server, and installing it adds it to the user's
- *    connections (`connection: { path, headers, toolRisk }`). Not for a recipe an agent wrote:
- *    a connection is something every agent can then be given, with the classes the recipe
- *    declares for its tools.
+ *    connections (`connection: { path, headers, toolRisk }`). A recipe an agent wrote may offer
+ *    one, but not classify its tools: nobody reviewed that server, so its connection is marked
+ *    unreviewed and every call of its tools asks, until the user classifies them.
  */
 export const RECIPE_FEATURES: Record<string, { origins: RecipeOrigin[] }> = {
   gpu: { origins: ["catalog", "user", "agent"] },
-  connection: { origins: ["catalog", "user"] },
+  connection: { origins: ["catalog", "user", "agent"] },
 };
 /** The classes a connection's tools can have (the ones a connection's entry takes in toolRisk). */
 const TOOL_CLASSES = new Set(["neutral", "read", "acts", "both", "approve"]);
@@ -342,6 +342,7 @@ export function parseServiceManifest(raw: unknown, folder?: string, origin: Reci
     if (Object.values(headers).flatMap((v) => secretRefsIn(v)).some((s) => !declared.includes(s))) return { error: "connection.headers names a secret the recipe does not list in secrets" };
     const toolRisk = c.toolRisk ?? {};
     if (typeof toolRisk !== "object" || Array.isArray(toolRisk) || Object.keys(toolRisk).length > 300 || Object.entries(toolRisk).some(([k, v]) => !/^[A-Za-z0-9_.-]{1,80}$/.test(k) || typeof v !== "string" || !TOOL_CLASSES.has(v))) return { error: `connection.toolRisk must map tool names to one of: ${[...TOOL_CLASSES].join(", ")}` };
+    if (origin === "agent" && Object.keys(toolRisk).length) return { error: "connection.toolRisk: a recipe written by an agent cannot classify its tools; leave toolRisk out. Every call of them asks the user, until the user classifies them" };
     connection = { path: c.path, headers: headers as Record<string, string>, toolRisk: toolRisk as Record<string, string>, ...(c.transport === "sse" ? { transport: "sse" as const } : {}) };
   }
   if (m.port !== undefined && (!Number.isInteger(m.port) || m.port < 1 || m.port > 65535)) return { error: "port must be a port number" };
@@ -411,6 +412,8 @@ export interface InstalledService {
   gpu?: boolean;
   /** Set when the recipe offers the service as a connection. */
   connection?: ServiceConnection;
+  /** The connection comes from a recipe an agent wrote, which nobody reviewed. */
+  connectionUnreviewed?: boolean;
 }
 interface ServicesState {
   services: Record<string, InstalledService & { secrets: Record<string, string> }>;
@@ -541,12 +544,12 @@ async function pinnedImage(image: string): Promise<string> {
  * its relay. `contents` holds the recipe's files, already checked against the catalog.
  * On a failure nothing of it is left behind.
  */
-export function installService(m: ServiceManifest, contents: Map<string, Buffer>, by: string, origin: RecipeOrigin = "catalog"): Promise<InstalledService> {
+export function installService(m: ServiceManifest, contents: Map<string, Buffer>, by: string, origin: RecipeOrigin = "catalog", unreviewed = origin === "agent"): Promise<InstalledService> {
   if (installing.has(m.id)) return Promise.reject(new ServiceError("installing", `${m.name} is being installed.`));
   installing.set(m.id, { id: m.id, name: m.name, since: new Date().toISOString() });
-  return installInTurn(m, contents, by, origin).finally(() => installing.delete(m.id));
+  return installInTurn(m, contents, by, origin, unreviewed).finally(() => installing.delete(m.id));
 }
-function installInTurn(m: ServiceManifest, contents: Map<string, Buffer>, by: string, origin: RecipeOrigin): Promise<InstalledService> {
+function installInTurn(m: ServiceManifest, contents: Map<string, Buffer>, by: string, origin: RecipeOrigin, unreviewed: boolean): Promise<InstalledService> {
   return inTurn(async () => {
     await needEngine();
     const state = await loadState();
@@ -600,7 +603,7 @@ function installInTurn(m: ServiceManifest, contents: Map<string, Buffer>, by: st
       throw e;
     }
     const provides = Object.fromEntries(Object.entries(m.provides).map(([k, v]) => [k, fill(v, values)]));
-    const rec: InstalledService = { id: m.id, version: m.version, image, name: m.name, hostPort, internet: m.internet, volumes, provides, installedAt: new Date().toISOString(), by, origin, ...(m.connection ? { connection: m.connection } : {}), ...(m.gpu ? { gpu: true } : {}) };
+    const rec: InstalledService = { id: m.id, version: m.version, image, name: m.name, hostPort, internet: m.internet, volumes, provides, installedAt: new Date().toISOString(), by, origin, ...(m.connection ? { connection: m.connection, ...(unreviewed ? { connectionUnreviewed: true } : {}) } : {}), ...(m.gpu ? { gpu: true } : {}) };
     state.services[m.id] = { ...rec, secrets };
     await saveState(state);
     return rec;
@@ -655,7 +658,8 @@ export async function installMyRecipe(id: string, by: string): Promise<Installed
   const r = (await myRecipes()).find((x) => x.id === id);
   if (!r) throw new ServiceError("not_found", "There is no recipe with that id.");
   if (!r.manifest) throw new ServiceError(r.newer ? "needs_newer" : "invalid_recipe", r.problem ?? "the recipe is not valid");
-  return installService(r.manifest, new Map(), by, "user");
+  // As an agent wrote it and nobody changed it since: its connection is still one nobody reviewed.
+  return installService(r.manifest, new Map(), by, "user", !!r.by?.startsWith("agent:"));
 }
 
 /**
@@ -748,13 +752,14 @@ export async function managedContainers(): Promise<{ name: string; state: string
  * its headers as the recipe wrote them (they name the secrets) and the values of those secrets,
  * for the key store. Null for a service that offers none.
  */
-export async function serviceConnection(id: string): Promise<{ name: string; url: string; headers: Record<string, string>; toolRisk: Record<string, string>; transport?: "sse"; secrets: Record<string, string> } | null> {
+export async function serviceConnection(id: string): Promise<{ name: string; url: string; headers: Record<string, string>; toolRisk: Record<string, string>; transport?: "sse"; secrets: Record<string, string>; unreviewed: boolean } | null> {
   const s = (await loadState()).services[id];
   if (!s?.connection || s.hostPort === undefined) return null;
   const named = [...new Set(Object.values(s.connection.headers).flatMap((v) => secretRefsIn(v)))];
   return {
     name: s.name, url: `http://127.0.0.1:${s.hostPort}${s.connection.path}`, headers: s.connection.headers, toolRisk: s.connection.toolRisk, ...(s.connection.transport ? { transport: s.connection.transport } : {}),
     secrets: Object.fromEntries(named.map((n) => [n, s.secrets?.[n] ?? ""])),
+    unreviewed: s.connectionUnreviewed === true,
   };
 }
 
