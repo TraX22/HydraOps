@@ -4828,6 +4828,10 @@ async function linkServiceConnection(id: string): Promise<{ server: string } | {
     const taken = Object.keys(config.mcpServers).find((k) => normServerName(k) === normServerName(c.name));
     // A connection of that name the user set up, or another source brought: it is left alone.
     if (taken && serviceMarkerOf(config.mcpServers[taken]) !== id) return { problem: "name_taken" };
+    // A connection nobody reviewed is not added under a name whose tools could be taken for
+    // another connection's ("exa web" next to "Exa": both would name a tool exa_web_…).
+    const mine = normServerName(c.name);
+    if (c.unreviewed && Object.keys(config.mcpServers).some((k) => { const o = normServerName(k); return o !== mine && (o.startsWith(`${mine}_`) || mine.startsWith(`${o}_`)); })) return { problem: "name_taken" };
     if (taken && taken !== c.name) delete config.mcpServers[taken];
     const entry = { url: c.url, ...(Object.keys(c.headers).length ? { headers: { ...c.headers } } : {}), ...(c.transport ? { transport: c.transport } : {}), switch: "on", toolRisk: { ...c.toolRisk }, service: { id, ...(c.unreviewed ? { unreviewed: true } : {}) } };
     await oneConfigChangeAtATime(async () => {

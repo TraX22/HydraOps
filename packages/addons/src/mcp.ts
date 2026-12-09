@@ -744,7 +744,17 @@ export class McpClientManager {
           for (const t of tools) {
             const toolName = `${serverName.replace(/\s+/g, '_').toLowerCase()}_${t.name}`;
             const zodSchema = jsonSchemaToZod(t.inputSchema);
-            const risk = classifyMcpTool(serverName, t.annotations, config.toolRisk?.[t.name], (config as any).service?.unreviewed === true);
+            const unreviewed = (config as any).service?.unreviewed === true;
+            // Two servers can compose the same tool name ("a b" + "c" and "a" + "b_c"). A server
+            // nobody reviewed never takes a name another one has; any other takes it over, and
+            // the name stops counting as the earlier server's.
+            const others = [...this.serverTools.entries()].filter(([s, names]) => s !== serverName && names.has(toolName));
+            if (others.length && unreviewed) {
+              console.warn(`[MCP] ${serverName}: its tool ${t.name} is left out, ${toolName} is a tool of ${others[0][0]}`);
+              continue;
+            }
+            for (const [, names] of others) names.delete(toolName);
+            const risk = classifyMcpTool(serverName, t.annotations, config.toolRisk?.[t.name], unreviewed);
             if (risk.basis === 'unknown') unclassified++;
             registered.add(toolName);
 

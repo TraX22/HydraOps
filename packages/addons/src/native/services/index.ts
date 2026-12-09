@@ -150,7 +150,9 @@ export const servicesRecipeCheckTool: HydraTool = {
       ...(a.connection ? [`is added to the user's Connections (its MCP server at ${a.connectionAt}); the user gives it to agents, and each call of its tools asks them`] : []),
       ...(a.looser ? ["asks for less protection than the default (root, a writable system or a privilege): the user is warned"] : []),
     ];
-    return `The recipe "${a.id}" is valid. It asks for: ${asks.join("; ")}.${d.installed ? ` A service with that id is already installed: proposing it would install nothing.` : " Propose it with services_recipe_install; the user decides on a card."} Whether the image exists and starts under these limits is only known when it is installed.`;
+    // Said here, before it is proposed: once installed, adding a connection means installing again.
+    const noConnection = a.port && !a.connection ? " It offers no connection: the user's agents will not be able to call this program as tools, and nobody can add that by hand later, because the key HydraOps generates is not shown. If the program is an MCP server the user wants their agents to use, add requires: [\"connection\"] and connection: {path, headers, transport} as the format describes, and check it again." : "";
+    return `The recipe "${a.id}" is valid. It asks for: ${asks.join("; ")}.${noConnection}${d.installed ? ` A service with that id is already installed: proposing it would install nothing.` : " Propose it with services_recipe_install; the user decides on a card."} Whether the image exists and starts under these limits is only known when it is installed.`;
   },
 };
 
