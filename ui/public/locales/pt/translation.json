@@ -209,6 +209,18 @@
     "held": {
       "service": {
         "new": "Instalar o serviço {{name}} {{version}}",
+        "newWritten": "Instalar o serviço {{name}}, com uma receita escrita pelo agente",
+        "written": "O agente escreveu esta receita: ninguém da HydraOps a revisou, nem a imagem dela. Confira se a imagem é a que você espera.",
+        "gpu": "Placa de vídeo",
+        "runsAs": "Roda como",
+        "asUser": "usuário {{user}}",
+        "asRoot": "root, dentro do contêiner",
+        "writable": "o próprio sistema com escrita",
+        "readOnly": "sistema somente leitura",
+        "keeps": "mantém {{caps}}",
+        "command": "Comando",
+        "env": "Variáveis",
+        "writes": "Escreve em",
         "reason": "Para quê: {{reason}}",
         "image": "Imagem",
         "size": "Tamanho",
@@ -224,7 +236,10 @@
         "problem": {
           "not_in_catalog": "Não há nenhum serviço \"{{id}}\" no catálogo do HydraOps: aprovar não instalaria nada.",
           "invalid_recipe": "A receita de \"{{id}}\" do catálogo não pode ser instalada ({{detail}}).",
-          "invalid_id": "\"{{id}}\" não é o id de um serviço."
+          "invalid_id": "\"{{id}}\" não é o id de um serviço.",
+          "bad_recipe": "Esta receita não pode ser instalada ({{detail}}). Aprovar não instalaria nada.",
+          "needs_newer": "Esta receita é para um HydraOps mais novo ({{detail}}). Aprovar não instalaria nada.",
+          "id_taken": "O id \"{{id}}\" já está em uso ({{detail}}). Aprovar não instalaria nada."
         },
         "loading": "Lendo o serviço do catálogo…",
         "failed": "Não foi possível ler o serviço. Rejeite e peça ao agente para propor de novo.",
@@ -1064,6 +1079,8 @@
         "hint": "Uma receita sua, para uma imagem que o catálogo não tem. Ela roda com os mesmos limites de um serviço do catálogo; ninguém da HydraOps a revisou.",
         "format": "O formato da receita",
         "yours": "receita sua",
+        "writtenBy": "escrita por {{agent}}",
+        "provides": "Depois de instalado, o HydraOps o usa para: {{settings}}.",
         "gpu": "usa a placa de vídeo",
         "installConfirm": "Instalar {{name}}? Esta receita é sua: ninguém da HydraOps a revisou, nem a imagem dela.",
         "image": "Imagem:",

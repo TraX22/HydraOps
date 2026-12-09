@@ -209,6 +209,18 @@
     "held": {
       "service": {
         "new": "Install the service {{name}} {{version}}",
+        "newWritten": "Install the service {{name}}, from a recipe the agent wrote",
+        "written": "The agent wrote this recipe: nobody at HydraOps has reviewed it or its image. Check that the image is the one you expect.",
+        "gpu": "Graphics card",
+        "runsAs": "Runs as",
+        "asUser": "user {{user}}",
+        "asRoot": "root, inside its container",
+        "writable": "its own system writable",
+        "readOnly": "read-only system",
+        "keeps": "keeps {{caps}}",
+        "command": "Command",
+        "env": "Variables",
+        "writes": "Writes to",
         "reason": "Why: {{reason}}",
         "image": "Image",
         "size": "Size",
@@ -224,7 +236,10 @@
         "problem": {
           "not_in_catalog": "There is no service \"{{id}}\" in HydraOps' catalog: approving would install nothing.",
           "invalid_recipe": "The catalog's recipe for \"{{id}}\" cannot be installed ({{detail}}).",
-          "invalid_id": "\"{{id}}\" is not the id of a service."
+          "invalid_id": "\"{{id}}\" is not the id of a service.",
+          "bad_recipe": "This recipe cannot be installed ({{detail}}). Approving would install nothing.",
+          "needs_newer": "This recipe is for a newer HydraOps ({{detail}}). Approving would install nothing.",
+          "id_taken": "The id \"{{id}}\" is taken ({{detail}}). Approving would install nothing."
         },
         "loading": "Reading the service from the catalog…",
         "failed": "The service could not be read. Reject it and ask the agent to propose it again.",
@@ -1064,6 +1079,8 @@
         "hint": "A recipe of your own, for an image the catalog does not have. It runs with the same limits as a catalog service; nobody at HydraOps has reviewed it.",
         "format": "The recipe's format",
         "yours": "your recipe",
+        "writtenBy": "written by {{agent}}",
+        "provides": "Once installed, HydraOps uses it for: {{settings}}.",
         "gpu": "uses the graphics card",
         "installConfirm": "Install {{name}}? This recipe is yours: nobody at HydraOps has reviewed it or its image.",
         "image": "Image:",

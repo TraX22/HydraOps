@@ -581,16 +581,18 @@ export interface ServiceCatalogEntry { id: string; name: string; description: st
 export interface InstalledService { id: string; name: string; version: string; image: string; hostPort?: number; internet: 'web' | 'none'; installedAt: string; by: string; origin?: 'catalog' | 'user' | 'agent'; gpu?: boolean; state: string; relayState?: string; url?: string }
 /** A recipe of the user's own ("My services"): what it asks for, or why this version cannot read it. */
 export interface MyServiceRecipe {
-  id: string; savedAt: string; recipe: unknown; problem?: string; needsNewer?: boolean;
+  id: string; savedAt: string; by?: string; recipe: unknown; problem?: string; needsNewer?: boolean;
   name?: string; description?: string; image?: string; pinned?: boolean; sizeMB?: number; port?: number | null; internet?: 'web' | 'none'; gpu?: boolean;
-  volumes?: string[]; memoryMB?: number; cpus?: number; user?: string | null; writableRoot?: boolean; capAdd?: string[];
+  volumes?: string[]; memoryMB?: number; cpus?: number; user?: string | null; writableRoot?: boolean; capAdd?: string[]; provides?: string[];
 }
 export interface ServicesOverview { engine: DockerEngine; source: string; catalog: ServiceCatalogEntry[]; catalogError: string | null; installed: InstalledService[]; mine?: MyServiceRecipe[] }
 export interface DockerContainer { name: string; state: string; status: string; role: string; image: string }
 /** services_install: the recipe an agent proposes, as the catalog has it. */
-export interface ServiceProposal { id: string; name: string; description: string; version: string; license: string; source: string; image: string; sizeMB: number; port: number | null; internet: 'web' | 'none'; volumes: string[]; memoryMB: number; provides: string[] }
+export interface ServiceProposal { id: string; name: string; description: string; version: string; license: string; source: string; image: string; sizeMB: number; port: number | null; internet: 'web' | 'none'; volumes: string[]; memoryMB: number; provides: string[]; pinned?: boolean; gpu?: boolean; looser?: boolean; args?: string[]; env?: string[]; secrets?: string[]; tmpfs?: string[]; health?: string | null; cpus?: number; user?: string | null; writableRoot?: boolean; capAdd?: string[]; mounts?: string[] }
 export interface HeldPreview {
   kind: 'gmail_messages' | 'git_push' | 'calendar' | 'addon' | 'service' | null;
+  /** service: the recipe was written by the agent (services_recipe_install), not taken from the catalog. */
+  written?: boolean;
   push?: GitPushPreview;
   /** git_push: why the repository could not be read. calendar: not_found | ambiguous | invalid_id | removed. addon: why the proposal cannot be an add-on. */
   problem?: string;

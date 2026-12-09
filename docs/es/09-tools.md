@@ -343,7 +343,7 @@ La tarjeta **Herramientas → Docker** te dice si encontró el motor y qué vers
 
 La tarjeta muestra los servicios del catálogo con su tamaño, su licencia y si salen a internet. **Instalar** te pide que confirmes; después baja la imagen, escribe su configuración, lo arranca y espera a que responda. Cuando está andando, la tarjeta muestra su dirección en esta computadora (`http://127.0.0.1:<puerto>`), su estado y botones para pararlo, arrancarlo, leer sus registros y quitarlo. Al quitarlo te pregunta si borrar también sus datos.
 
-Un agente también puede proponer un servicio, si entre sus herramientas está `services` (**Agentes → Herramientas**): `services_list` lee el catálogo y lo que está instalado, y `services_install` propone uno por su id. **Toda propuesta espera tu aprobación**, en una tarjeta con la imagen, su tamaño, su puerto y si sale a la web. Un agente solo puede proponer servicios del catálogo: no puede correr ningún otro contenedor, y nunca llega a Docker en sí.
+Un agente también puede proponer un servicio, si entre sus herramientas está `services` (**Agentes → Herramientas**): `services_list` lee el catálogo y lo que está instalado, y `services_install` propone uno por su id. **Toda propuesta espera tu aprobación**, en una tarjeta con la imagen, su tamaño, su puerto y si sale a la web. Un agente nunca llega a Docker en sí: propone un servicio del catálogo, o una receta que escribió con el mismo formato ([Mis servicios](#4-mis-servicios-una-receta-tuya)), y vos decidís.
 
 ### 3. A qué llega un servicio y a qué no
 
@@ -412,7 +412,7 @@ Docker tiene que poder entregar la placa: Docker Desktop en Windows con una plac
 
 `requires` es la forma en que crece el formato: cada cosa que una receta puede pedir más allá de los campos de arriba tiene un nombre. Una receta que nombra una que tu versión de HydraOps no tiene no se instala; la tarjeta dice que es para un HydraOps más nuevo.
 
-Los agentes no escriben recetas ni instalan las tuyas: `services_install` propone solo servicios del catálogo.
+**Un agente puede escribir la receta por vos.** Pedile a uno que tenga `services` entre sus herramientas un programa que el catálogo no tiene. Escribe una receta en este mismo formato, la revisa con `services_recipe_check` y la propone con `services_recipe_install`. La tarjeta dice que la escribió el agente y que nadie de HydraOps la revisó, y muestra su imagen, si sale a la web, su puerto, la placa de video y la protección que resigna. Mirá el nombre de la imagen antes de aprobar: es lo único que el formato no puede garantizar. Cuando queda andando, la receta se guarda en **Mis servicios**. Si el contenedor no arranca, el agente recibe lo que imprimió y no queda nada instalado.
 
 ## Búsqueda web: tu propio buscador
 

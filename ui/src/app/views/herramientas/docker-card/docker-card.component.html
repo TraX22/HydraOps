@@ -33,7 +33,7 @@
           <span class="svc-name">{{ s.name }}</span>
           <span class="svc-state" [class.running]="s.state === 'running'">{{ stateLabel(s.state) }}</span>
           @if (s.url) { <code class="svc-url">{{ s.url }}</code> }
-          <span class="svc-meta">{{ s.version }} · {{ (s.internet === 'web' ? 'herramientas.docker.web' : 'herramientas.docker.offline') | translate }}@if (s.gpu) { · {{ 'herramientas.docker.mine.gpu' | translate }}} · {{ installedBy(s) }}@if (s.origin === 'user') { · {{ 'herramientas.docker.mine.yours' | translate }}}</span>
+          <span class="svc-meta">{{ s.version }} · {{ (s.internet === 'web' ? 'herramientas.docker.web' : 'herramientas.docker.offline') | translate }}@if (s.gpu) { · {{ 'herramientas.docker.mine.gpu' | translate }}} · {{ installedBy(s) }}@if (s.origin === 'user') { · {{ 'herramientas.docker.mine.yours' | translate }}}@if (s.origin === 'agent') { · {{ 'herramientas.docker.mine.writtenBy' | translate:{ agent: s.by.slice(6) } }}}</span>
         </div>
         <div class="svc-actions">
           @if (s.state === 'running') {
@@ -118,7 +118,7 @@
             <span class="svc-meta problem">{{ (r.needsNewer ? 'herramientas.docker.mine.needsNewer' : 'herramientas.docker.mine.invalid') | translate:{ detail: r.problem } }}</span>
           } @else {
             @if (r.description) { <span class="svc-meta">{{ r.description }}</span> }
-            <span class="svc-meta"><code>{{ r.image }}</code> · {{ (r.internet === 'web' ? 'herramientas.docker.web' : 'herramientas.docker.offline') | translate }}@if (r.gpu) { · {{ 'herramientas.docker.mine.gpu' | translate }}}</span>
+            <span class="svc-meta"><code>{{ r.image }}</code> · {{ (r.internet === 'web' ? 'herramientas.docker.web' : 'herramientas.docker.offline') | translate }}@if (r.gpu) { · {{ 'herramientas.docker.mine.gpu' | translate }}}@if (r.by?.startsWith('agent:')) { · {{ 'herramientas.docker.mine.writtenBy' | translate:{ agent: r.by!.slice(6) } }}}</span>
           }
         </div>
         <div class="svc-actions">
@@ -138,6 +138,7 @@
               <li>{{ (r.internet === 'web' ? 'herramientas.docker.webLong' : 'herramientas.docker.offlineLong') | translate }}</li>
               @if (r.port) { <li>{{ 'herramientas.docker.portLong' | translate }}</li> }
               @if (r.gpu) { <li class="warn">{{ 'herramientas.docker.mine.gpuLong' | translate }}</li> }
+              @if (r.provides?.length) { <li class="warn">{{ 'herramientas.docker.mine.provides' | translate:{ settings: r.provides!.join(', ') } }}</li> }
               <li>{{ 'herramientas.docker.mine.limits' | translate:{ memory: r.memoryMB, cpus: r.cpus } }}</li>
               @if (r.writableRoot || r.capAdd?.length || !r.user) { <li class="warn">{{ 'herramientas.docker.mine.looser' | translate }}</li> }
             </ul>
