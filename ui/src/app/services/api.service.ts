@@ -583,12 +583,12 @@ export interface InstalledService { id: string; name: string; version: string; i
 export interface MyServiceRecipe {
   id: string; savedAt: string; by?: string; recipe: unknown; problem?: string; needsNewer?: boolean;
   name?: string; description?: string; image?: string; pinned?: boolean; sizeMB?: number; port?: number | null; internet?: 'web' | 'none'; gpu?: boolean;
-  volumes?: string[]; memoryMB?: number; cpus?: number; user?: string | null; writableRoot?: boolean; capAdd?: string[]; provides?: string[];
+  volumes?: string[]; memoryMB?: number; cpus?: number; user?: string | null; writableRoot?: boolean; capAdd?: string[]; provides?: string[]; connection?: boolean;
 }
 export interface ServicesOverview { engine: DockerEngine; source: string; catalog: ServiceCatalogEntry[]; catalogError: string | null; installed: InstalledService[]; mine?: MyServiceRecipe[] }
 export interface DockerContainer { name: string; state: string; status: string; role: string; image: string }
 /** services_install: the recipe an agent proposes, as the catalog has it. */
-export interface ServiceProposal { id: string; name: string; description: string; version: string; license: string; source: string; image: string; sizeMB: number; port: number | null; internet: 'web' | 'none'; volumes: string[]; memoryMB: number; provides: string[]; pinned?: boolean; gpu?: boolean; looser?: boolean; args?: string[]; env?: string[]; secrets?: string[]; tmpfs?: string[]; health?: string | null; cpus?: number; user?: string | null; writableRoot?: boolean; capAdd?: string[]; mounts?: string[] }
+export interface ServiceProposal { id: string; name: string; description: string; version: string; license: string; source: string; image: string; sizeMB: number; port: number | null; internet: 'web' | 'none'; volumes: string[]; memoryMB: number; provides: string[]; connection?: boolean; pinned?: boolean; gpu?: boolean; looser?: boolean; args?: string[]; env?: string[]; secrets?: string[]; tmpfs?: string[]; health?: string | null; cpus?: number; user?: string | null; writableRoot?: boolean; capAdd?: string[]; mounts?: string[] }
 export interface HeldPreview {
   kind: 'gmail_messages' | 'git_push' | 'calendar' | 'addon' | 'service' | null;
   /** service: the recipe was written by the agent (services_recipe_install), not taken from the catalog. */

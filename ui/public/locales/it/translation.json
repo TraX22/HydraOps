@@ -1081,6 +1081,7 @@
         "yours": "ricetta tua",
         "writtenBy": "scritta da {{agent}}",
         "provides": "Una volta installato, HydraOps lo usa per: {{settings}}.",
+        "connection": "Una volta installato, viene aggiunto alle Connessioni come “{{name}}”, con la chiave che HydraOps gli genera. Assegnala agli agenti che devono usarla.",
         "gpu": "usa la scheda grafica",
         "installConfirm": "Installare {{name}}? Questa ricetta è tua: nessuno di HydraOps l'ha rivista, né la sua immagine.",
         "image": "Immagine:",

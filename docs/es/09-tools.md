@@ -387,9 +387,11 @@ Una receta es un objeto JSON. La más chica:
 | `tmpfs` | Rutas en las que puede escribir en memoria (`["/tmp"]`). |
 | `limits` | `{ "memoryMB": 512, "cpus": 1 }`, lo habitual; hasta 32768 MB y 16 CPU. |
 | `user`, `writableRoot`, `capAdd` | Para una imagen que no arranca con lo habitual: un usuario numérico, el sistema con escritura, o algunos de los privilegios que se le quitan a todo contenedor (`CHOWN`, `SETUID`, `SETGID`, `DAC_OVERRIDE`, `FOWNER`, `NET_BIND_SERVICE`, `KILL`). La tarjeta avisa cuando una receta los pide. |
-| `requires`, `gpu` | Ver abajo. |
+| `requires`, `gpu`, `connection` | Ver abajo. |
 
 Cualquier otra cosa se rechaza: no hay campo para un privilegio fuera de esos, una carpeta tuya, el socket de Docker, la red del host ni tu red local. Si un programa necesita algo de eso, correlo vos con Docker y dale a HydraOps su dirección donde un ajuste la acepte (por ejemplo la del buscador en **Herramientas → Búsqueda web**).
+
+**Una conexión para tus agentes.** Cuando el programa es un servidor MCP, la receta lo puede ofrecer como conexión: `"requires": ["connection"]` y `"connection": { "path": "/mcp", "headers": { "Authorization": "Bearer {{secret:API_TOKEN}}" }, "toolRisk": { "read_page": "read" } }`. `path` es donde responde el servidor en el puerto del servicio. Un encabezado puede nombrar uno de los `secrets` de la receta; `toolRisk` clasifica sus herramientas igual que en una conexión, y la que no figura se trata como desconocida, que es lo más estricto. Al instalar el servicio se suma a **Herramientas → Conexiones** con el nombre del servicio, apuntando a su puerto en esta computadora, y al quitar el servicio la conexión se va con él. Los agentes no la reciben solos: agregá su nombre a las herramientas de los que la tengan que usar. Un agente no puede escribir una receta que ofrezca una conexión.
 
 **La placa de video.** Una receta que la necesita dice las dos cosas, `"requires": ["gpu"]` y `"gpu": true`:
 

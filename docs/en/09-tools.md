@@ -387,9 +387,11 @@ A recipe is a JSON object. The smallest one:
 | `tmpfs` | Paths it may write to in memory (`["/tmp"]`). |
 | `limits` | `{ "memoryMB": 512, "cpus": 1 }`, the default; up to 32768 MB and 16 CPUs. |
 | `user`, `writableRoot`, `capAdd` | For an image that does not start under the defaults: a numeric user, a writable system, or some of the privileges every container is stripped of (`CHOWN`, `SETUID`, `SETGID`, `DAC_OVERRIDE`, `FOWNER`, `NET_BIND_SERVICE`, `KILL`). The card warns when a recipe asks for them. |
-| `requires`, `gpu` | See below. |
+| `requires`, `gpu`, `connection` | See below. |
 
 Anything else is refused: there is no field for a privilege beyond those, a folder of yours, Docker's socket, the host's network or your local network. If a program needs one of those, run it yourself with Docker and give HydraOps its address where a setting takes one (for example the search engine's in **Tools → Web search**).
+
+**A connection for your agents.** When the program is an MCP server, the recipe can offer it as a connection: `"requires": ["connection"]` and `"connection": { "path": "/mcp", "headers": { "Authorization": "Bearer {{secret:API_TOKEN}}" }, "toolRisk": { "read_page": "read" } }`. `path` is where the server answers on the service's port. A header may name one of the recipe's `secrets`; `toolRisk` classifies its tools as a connection's does, and a tool left out is treated as unknown, the strictest way. Installing the service adds it to **Tools → Connections** under the service's name, pointed at its port on this computer, and removing the service takes the connection away. Agents do not get it by themselves: add its name to the tools of the ones that should use it. An agent cannot write a recipe that offers a connection.
 
 **The graphics card.** A recipe that needs it says both `"requires": ["gpu"]` and `"gpu": true`:
 

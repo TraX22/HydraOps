@@ -139,6 +139,7 @@
               @if (r.port) { <li>{{ 'herramientas.docker.portLong' | translate }}</li> }
               @if (r.gpu) { <li class="warn">{{ 'herramientas.docker.mine.gpuLong' | translate }}</li> }
               @if (r.provides?.length) { <li class="warn">{{ 'herramientas.docker.mine.provides' | translate:{ settings: r.provides!.join(', ') } }}</li> }
+              @if (r.connection) { <li class="warn" data-svc="offers-connection">{{ 'herramientas.docker.mine.connection' | translate:{ name: r.name } }}</li> }
               <li>{{ 'herramientas.docker.mine.limits' | translate:{ memory: r.memoryMB, cpus: r.cpus } }}</li>
               @if (r.writableRoot || r.capAdd?.length || !r.user) { <li class="warn">{{ 'herramientas.docker.mine.looser' | translate }}</li> }
             </ul>
