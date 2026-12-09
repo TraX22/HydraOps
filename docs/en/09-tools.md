@@ -397,7 +397,7 @@ Anything else is refused: there is no field for a privilege beyond those, a fold
 {
   "id": "ollama",
   "name": "Ollama",
-  "image": "ollama/ollama:0.5.4",
+  "image": "ollama/ollama:0.40.21",
   "port": 11434,
   "internet": "web",
   "requires": ["gpu"],

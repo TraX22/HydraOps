@@ -397,7 +397,7 @@ Cualquier otra cosa se rechaza: no hay campo para un privilegio fuera de esos, u
 {
   "id": "ollama",
   "name": "Ollama",
-  "image": "ollama/ollama:0.5.4",
+  "image": "ollama/ollama:0.40.21",
   "port": 11434,
   "internet": "web",
   "requires": ["gpu"],
