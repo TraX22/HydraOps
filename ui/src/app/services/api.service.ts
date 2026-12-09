@@ -585,7 +585,7 @@ export interface MyServiceRecipe {
   name?: string; description?: string; image?: string; pinned?: boolean; sizeMB?: number; port?: number | null; internet?: 'web' | 'none'; gpu?: boolean;
   volumes?: string[]; memoryMB?: number; cpus?: number; user?: string | null; writableRoot?: boolean; capAdd?: string[]; provides?: string[]; connection?: boolean;
 }
-export interface ServicesOverview { engine: DockerEngine; source: string; catalog: ServiceCatalogEntry[]; catalogError: string | null; installed: InstalledService[]; mine?: MyServiceRecipe[] }
+export interface ServicesOverview { engine: DockerEngine; source: string; catalog: ServiceCatalogEntry[]; catalogError: string | null; installed: InstalledService[]; /** Installs asked for and not finished, also the ones another view or an agent's card started. */ installing?: { id: string; name: string; since: string }[]; mine?: MyServiceRecipe[] }
 export interface DockerContainer { name: string; state: string; status: string; role: string; image: string }
 /** services_install: the recipe an agent proposes, as the catalog has it. */
 /** What installing a service answers. `connection` is there when its recipe offers one: the name it was added under, or why it was not. */

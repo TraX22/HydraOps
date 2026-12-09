@@ -1,4 +1,4 @@
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { ApiService, DockerContainer, InstalledService, MyServiceRecipe, ServiceCatalogEntry, ServicesOverview, ServiceInstallResult } from '../../../services/api.service';
@@ -18,7 +18,7 @@ import { FoldCardDirective } from '../../../shared/fold-card.directive';
   templateUrl: './docker-card.component.html',
   styleUrl: './docker-card.component.css',
 })
-export class DockerCardComponent implements OnInit {
+export class DockerCardComponent implements OnInit, OnDestroy {
   private api = inject(ApiService);
   private translate = inject(TranslateService);
 
@@ -44,10 +44,27 @@ export class DockerCardComponent implements OnInit {
   readonly example = '{\n  "id": "my-service",\n  "name": "My service",\n  "image": "owner/image:1.0",\n  "port": 8080,\n  "internet": "none"\n}';
 
   ngOnInit(): void { this.load(); }
+  ngOnDestroy(): void { clearTimeout(this.again); }
+
+  /** While the app says an install is running, the list is read again: the view may have been opened in the middle of one. */
+  private again: ReturnType<typeof setTimeout> | undefined;
+  /** Whether that service is being installed, from this view or from anywhere else. */
+  isInstalling(id: string): boolean { return this.working() === id || !!this.overview()?.installing?.some(i => i.id === id); }
+  /** Installs that have no row of their own here: a recipe an agent wrote, which is kept only once it runs. */
+  otherInstalls(): { id: string; name: string }[] {
+    const o = this.overview();
+    const rows = new Set([...(o?.catalog ?? []).map(c => c.id), ...(o?.mine ?? []).map(r => r.id)]);
+    return (o?.installing ?? []).filter(i => !rows.has(i.id));
+  }
+  anyInstalling(): boolean { return !!this.working() || !!this.overview()?.installing?.length; }
 
   load(refresh = false): void {
     this.api.getServices(refresh).subscribe({
-      next: o => { this.overview.set(o); this.error.set(''); },
+      next: o => {
+        this.overview.set(o); this.error.set('');
+        clearTimeout(this.again);
+        if (o.installing?.length) this.again = setTimeout(() => this.load(), 4000);
+      },
       error: e => this.error.set(e?.error?.detail ?? e?.message ?? 'error'),
     });
     this.api.getDocker().subscribe({ next: d => this.containers.set(d.containers), error: () => {} });

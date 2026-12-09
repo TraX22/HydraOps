@@ -432,6 +432,12 @@ function inTurn<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
+// The installs asked for and not finished: one that waits its turn, downloads its image or
+// starts its container. A view that is opened in the middle of one is told, and a second
+// request for the same service is refused instead of waiting its turn to fail.
+const installing = new Map<string, { id: string; name: string; since: string }>();
+export const installsInProgress = (): { id: string; name: string; since: string }[] => [...installing.values()];
+
 const containerOf = (id: string) => `hydraops-svc-${id}`;
 const relayOf = (id: string) => `hydraops-svc-${id}-relay`;
 const volumeOf = (id: string, vol: string) => `hydraops-svc-${id}-${vol}`;
@@ -536,6 +542,11 @@ async function pinnedImage(image: string): Promise<string> {
  * On a failure nothing of it is left behind.
  */
 export function installService(m: ServiceManifest, contents: Map<string, Buffer>, by: string, origin: RecipeOrigin = "catalog"): Promise<InstalledService> {
+  if (installing.has(m.id)) return Promise.reject(new ServiceError("installing", `${m.name} is being installed.`));
+  installing.set(m.id, { id: m.id, name: m.name, since: new Date().toISOString() });
+  return installInTurn(m, contents, by, origin).finally(() => installing.delete(m.id));
+}
+function installInTurn(m: ServiceManifest, contents: Map<string, Buffer>, by: string, origin: RecipeOrigin): Promise<InstalledService> {
   return inTurn(async () => {
     await needEngine();
     const state = await loadState();
