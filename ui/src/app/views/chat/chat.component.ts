@@ -746,6 +746,13 @@ export class ChatComponent implements OnInit, OnDestroy {
     return raw.filter((n): n is string => typeof n === 'string' && /^[^\n\r<>`\[\]]{3,60}$/.test(n)).slice(0, 4);
   }
 
+  /** Addresses read in an earlier request that the answer cites although this request opened no page. */
+  linksNotOpened(msg: ChatMessage): string[] {
+    const raw = (msg.resultMeta as Record<string, unknown> | undefined)?.['linksCitedNotOpened'];
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((n): n is string => typeof n === 'string' && /^https?:\/\/[^\s<>"'`\\\[\]]{3,300}$/.test(n)).slice(0, 4);
+  }
+
   /** The image was made from the user's message as written: the model wrote no prompt for the engine (the worker says so in the result). */
   imageFromRequestText(msg: ChatMessage): boolean {
     return (msg.resultMeta as Record<string, unknown> | undefined)?.['imageFromRequestText'] === true;

@@ -229,6 +229,14 @@
                 <app-plan-card [plan]="msg.plan" [taskId]="msg.taskId" [versions]="planVersions(msg)"
                                (decided)="chat.fetchHistory(chat.activeTab())" (revise)="revisePlan(msg, $event)" (jump)="jumpToTask($event)" />
               }
+              @if (msg.role === 'assistant' && linksNotOpened(msg); as unopened) {
+                @if (unopened.length) {
+                  <div class="msg-uncalled" role="note" data-notice="links-not-opened">
+                    <app-icon name="alert" />
+                    <span>{{ (unopened.length > 1 ? 'chat.linksNotOpenedMany' : 'chat.linksNotOpenedOne') | translate: { links: unopened.join(', ') } }}</span>
+                  </div>
+                }
+              }
               @if (msg.role === 'assistant' && connectionsNotCalled(msg); as unused) {
                 @if (unused.length) {
                   <div class="msg-uncalled" role="note" data-notice="connection-not-called">

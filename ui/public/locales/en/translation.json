@@ -207,6 +207,8 @@
     "namedNotCalledMany": "The answer names {{tools}}, but the agent did not call those tools in this reply. If it says it used them, that did not happen.",
     "connectionNotCalledOne": "The answer names the connection {{names}}, but the agent called none of its tools in this reply. If it says it used it, that did not happen.",
     "connectionNotCalledMany": "The answer names the connections {{names}}, but the agent called none of their tools in this reply. If it says it used them, that did not happen.",
+    "linksNotOpenedOne": "The answer cites {{links}}, a page read in an earlier request. In this reply the agent opened no page: what it says about it does not come from a new reading.",
+    "linksNotOpenedMany": "The answer cites {{links}}, pages read in earlier requests. In this reply the agent opened no page: what it says about them does not come from a new reading.",
     "imageFromRequestText": "The model wrote no prompt for the image engine, so the image was made from your message as written. The engine did not see the conversation or any attached image.",
     "held": {
       "service": {

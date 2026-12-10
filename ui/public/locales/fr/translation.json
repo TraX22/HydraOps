@@ -207,6 +207,8 @@
     "namedNotCalledMany": "La réponse nomme {{tools}}, mais l'agent n'a pas appelé ces outils dans cette réponse. Si elle dit les avoir utilisés, cela n'a pas eu lieu.",
     "connectionNotCalledOne": "La réponse nomme la connexion {{names}}, mais l'agent n'a appelé aucun de ses outils dans cette réponse. S'il dit l'avoir utilisée, cela n'a pas eu lieu.",
     "connectionNotCalledMany": "La réponse nomme les connexions {{names}}, mais l'agent n'a appelé aucun de leurs outils dans cette réponse. S'il dit les avoir utilisées, cela n'a pas eu lieu.",
+    "linksNotOpenedOne": "La réponse cite {{links}}, une page lue lors d'une demande précédente. Dans cette réponse l'agent n'a ouvert aucune page : ce qu'il en dit ne vient pas d'une nouvelle lecture.",
+    "linksNotOpenedMany": "La réponse cite {{links}}, des pages lues lors de demandes précédentes. Dans cette réponse l'agent n'a ouvert aucune page : ce qu'il en dit ne vient pas d'une nouvelle lecture.",
     "imageFromRequestText": "Le modèle n'a pas écrit de prompt pour le moteur d'images : l'image a été faite à partir de votre message tel quel. Le moteur n'a vu ni la conversation ni les images jointes.",
     "held": {
       "service": {

@@ -261,10 +261,50 @@ export function namedNotCalledOf(resultMeta: any): string[] {
   return list.filter((n: unknown): n is string => typeof n === "string" && /^[\w.:-]{1,80}$/.test(n)).slice(0, 8);
 }
 
+/** An address as two answers would write it: no closing punctuation, no final slash, case aside. */
+const linkKey = (url: string) => url.replace(/[)\]}>.,;:!?*'"»”’]+$/u, "").replace(/\/+$/, "").toLowerCase();
+
+/**
+ * The pages an answer cites that were read in an EARLIER request of the chat, when this request
+ * opened nothing: asked to "check the blog again", a model answers "I checked, nothing new.
+ * Source: <the feed>" from the history, without a call (measured with local models: 12 of 14
+ * such answers end in that source line). Three facts, none of them a reading of the language:
+ * the answer writes the address, an earlier answer of the chat has it among the pages it read,
+ * and this task called no tool at all (nor did the tasks it continues). Left out: an address the
+ * user's own message carries, and any task that called a tool, whatever the tool.
+ */
+export function linksCitedNotOpened(o: { text: unknown; prompt?: unknown; called: Iterable<string>; history: Iterable<{ resultMeta?: any }> }): string[] {
+  const text = String(o.text ?? "");
+  const links = text.match(/https?:\/\/[^\s<>"'`\\]+/g);
+  if (!links) return [];
+  for (const t of o.called) if (String(t) !== "load_tools") return [];
+  const read = new Set<string>();
+  for (const row of o.history) {
+    const sources = Array.isArray(row?.resultMeta?.sources) ? row.resultMeta.sources : [];
+    for (const s of sources) if (s?.kind === "read" && typeof s.url === "string") read.add(linkKey(s.url));
+  }
+  if (!read.size) return [];
+  const asked = new Set((String(o.prompt ?? "").match(/https?:\/\/[^\s<>"'`\\]+/g) ?? []).map(linkKey));
+  const cited = new Map<string, string>();
+  for (const raw of links) {
+    const key = linkKey(raw);
+    if (read.has(key) && !asked.has(key) && !cited.has(key)) cited.set(key, raw.replace(/[)\]}>.,;:!?*'"»”’]+$/u, ""));
+  }
+  return [...cited.values()].slice(0, 4);
+}
+/** The addresses stored with a task's result (`resultMeta.linksCitedNotOpened`), cleaned. */
+export function linksNotOpenedOf(resultMeta: any): string[] {
+  const list = Array.isArray(resultMeta?.linksCitedNotOpened) ? resultMeta.linksCitedNotOpened : [];
+  return list.filter((n: unknown): n is string => typeof n === "string" && /^https?:\/\/[^\s<>"'`\\\[\]]{3,300}$/.test(n)).slice(0, 4);
+}
+const linksNotOpenedText = (links: string[]) => `The answer cites ${links.join(", ")}, ${links.length > 1 ? "pages" : "a page"} read in an earlier request. In this reply the agent opened no page: what it says about ${links.length > 1 ? "them" : "it"} does not come from a new reading.`;
+
 /** The same warning the chat shows under the answer, for where there is no interface (Telegram). */
 export function namedNotCalledNotice(resultMeta: any): string {
   const names = namedNotCalledOf(resultMeta);
   const conns = connectionsNotCalledOf(resultMeta);
+  const links = linksNotOpenedOf(resultMeta);
+  if (links.length) { const rest = namedNotCalledNotice({ ...resultMeta, linksCitedNotOpened: [] }); return `${rest ? `${rest}\n` : ""}⚠️ ${linksNotOpenedText(links)}`; }
   if (!names.length) return conns.length ? `⚠️ ${connectionsNotCalledText(conns)}` : "";
   if (conns.length) return `⚠️ ${connectionsNotCalledText(conns)}\n⚠️ The answer names ${names.join(", ")}, but the agent did not call ${names.length > 1 ? "those tools" : "that tool"} in this reply. If it says it used ${names.length > 1 ? "them" : "it"}, that did not happen.`;
   return `⚠️ The answer names ${names.join(", ")}, but the agent did not call ${names.length > 1 ? "those tools" : "that tool"} in this reply. If it says it used ${names.length > 1 ? "them" : "it"}, that did not happen.`;
@@ -381,7 +421,8 @@ export async function loadRecentChannelHistory(
     // What HydraOps adds after an answer: the tools it named without calling them, and the
     // calls it asked approval for that the user turned down (no continuation told the agent).
     const unusedConns = unfinished ? [] : connectionsNotCalledOf(found.resultMeta);
-    const notes = unfinished ? [] : [uncalled.length ? namedNotCalledNote(uncalled) : "", unusedConns.length ? `[Note from HydraOps: ${connectionsNotCalledText(unusedConns)} Call the tool before saying what it returned.]` : "", heldOutcomeNote(heldByTask.get(String(found.id)) ?? [])].filter(Boolean);
+    const unopened = unfinished ? [] : linksNotOpenedOf(found.resultMeta);
+    const notes = unfinished ? [] : [uncalled.length ? namedNotCalledNote(uncalled) : "", unusedConns.length ? `[Note from HydraOps: ${connectionsNotCalledText(unusedConns)} Call the tool before saying what it returned.]` : "", unopened.length ? `[Note from HydraOps: ${linksNotOpenedText(unopened)} Open the page before saying what it says now.]` : "", heldOutcomeNote(heldByTask.get(String(found.id)) ?? [])].filter(Boolean);
     const said = String(found.resultMeta?.text || found.resultMeta?.preview || found.resultMeta?.raw || "");
     const row = unfinished ? { ...found, resultMeta: { text: unfinishedNote(found.status, found.resultMeta) } }
       : found.resultMeta?.appNotice && said ? { ...found, prompt: `[Scheduled in the calendar] ${oneLine(found.prompt)}`, resultMeta: { ...found.resultMeta, text: `${appNoticeNote(found.resultMeta)}\n${said}` } }
