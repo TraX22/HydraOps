@@ -66,6 +66,31 @@ async function detectCountry(): Promise<string | null> {
   return null;
 }
 
+/**
+ * What a refused search tells the agent. Brave says why in its answer ({ error: { code, detail } });
+ * without it, a key Brave no longer accepts read as a passing "provider error" and was retried.
+ * The detail is Brave's own text, cut short and kept on one line.
+ */
+export function braveFailure(status: number, body: string): string {
+  let err: any = null;
+  try { const data = JSON.parse(body); err = data?.error && typeof data.error === "object" ? data.error : data; } catch { /* not JSON */ }
+  const code = typeof err?.code === "string" && /^[A-Z0-9_]{1,48}$/.test(err.code) ? err.code : "";
+  const detail = typeof err?.detail === "string" ? err.detail.replace(/[\x00-\x1f<>`]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 160) : "";
+  if (status === 401 && !code) {
+    return "brave_search: no Brave API key is configured. Add it in the Addons section → Brave Search to enable web search.";
+  }
+  if (code === "SUBSCRIPTION_TOKEN_INVALID" || status === 401) {
+    return "brave_search: Brave refused the API key stored in HydraOps: it is not valid (expired, regenerated, or pasted wrong). This will not pass by retrying, so do not call brave_search again in this task. Tell the user to paste their current key in the Addons section → Brave Search, and use another search tool if you have one.";
+  }
+  if (code === "QUOTA_LIMITED") {
+    return "brave_search: the Brave plan's quota of searches is used up. Retrying will not help until it renews; tell the user, and use another search tool if you have one.";
+  }
+  if (status === 429) {
+    return "brave_search: Brave request limit reached (rate limit). Try again in a few seconds.";
+  }
+  return `brave_search: provider error (HTTP ${status}${code ? `, ${code}` : ""})${detail ? `: ${detail}` : "."}`;
+}
+
 async function searchBrave(query: string, countryOverride?: string): Promise<string> {
   // Country: the one the agent asks for, or the IP-detected one (like DuckDuckGo).
   const country = (countryOverride || (await detectCountry()) || "").toUpperCase();
@@ -81,15 +106,7 @@ async function searchBrave(query: string, countryOverride?: string): Promise<str
   try {
     const response = await fetch(url, { headers: { Accept: "application/json" } });
 
-    if (response.status === 401) {
-      return "brave_search: no Brave API key is configured. Add it in the Addons section → Brave Search to enable web search.";
-    }
-    if (response.status === 429) {
-      return "brave_search: Brave request limit reached (rate limit). Try again in a few seconds.";
-    }
-    if (!response.ok) {
-      return `brave_search: provider error (HTTP ${response.status}).`;
-    }
+    if (!response.ok) return braveFailure(response.status, await response.text().catch(() => ""));
 
     const data: any = await response.json();
     const raw = Array.isArray(data?.web?.results) ? data.web.results : [];
