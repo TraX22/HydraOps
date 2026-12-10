@@ -205,6 +205,8 @@
     "sourcesLegend": "● abierta por el agente · ○ apareció en una búsqueda",
     "namedNotCalledOne": "La respuesta nombra {{tools}}, pero el agente no llamó esa herramienta en esta respuesta. Si dice que la usó, eso no pasó.",
     "namedNotCalledMany": "La respuesta nombra {{tools}}, pero el agente no llamó esas herramientas en esta respuesta. Si dice que las usó, eso no pasó.",
+    "connectionNotCalledOne": "La respuesta nombra la conexión {{names}}, pero el agente no llamó ninguna de sus herramientas en esta respuesta. Si dice que la usó, eso no pasó.",
+    "connectionNotCalledMany": "La respuesta nombra las conexiones {{names}}, pero el agente no llamó ninguna de sus herramientas en esta respuesta. Si dice que las usó, eso no pasó.",
     "imageFromRequestText": "El modelo no escribió el prompt para el motor de imágenes, así que la imagen se hizo con tu mensaje tal cual. El motor no vio la conversación ni las imágenes adjuntas.",
     "held": {
       "service": {

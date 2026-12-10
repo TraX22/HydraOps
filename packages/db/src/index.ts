@@ -212,6 +212,40 @@ export function toolsNamedNotCalled(o: { text: unknown; prompt?: unknown; availa
 }
 
 /**
+ * The connections an answer names although the task called none of their tools: asked to read a
+ * page "with Crawl4AI", a model answers "Crawl4AI worked: here is the article" without a call.
+ * A connection's name is often an ordinary word in an answer (Unity, Blender), so one more sign
+ * is asked for, still without reading the language: the user's message names it too, whole or
+ * by the start of its name ("crawl"). An answer about the program the user did not bring up is
+ * left alone.
+ */
+export function connectionsNamedNotCalled(o: { text: unknown; prompt?: unknown; available: Iterable<string>; called: Iterable<string>; serverOf: (tool: string) => string | undefined }): string[] {
+  const text = String(o.text ?? "");
+  const prompt = String(o.prompt ?? "");
+  if (!text.trim() || !prompt.trim()) return [];
+  const usedServers = new Set([...o.called].map((t) => o.serverOf(String(t))).filter(Boolean) as string[]);
+  const servers = new Set([...o.available].map((t) => o.serverOf(String(t))).filter(Boolean) as string[]);
+  // The words the user wrote, without the addresses: "unity.com" does not ask for Unity.
+  const promptWords = new Set(prompt.toLowerCase().replace(/\b(?:https?:\/\/|www\.)\S+/g, " ").match(/[\p{L}\p{N}]{4,}/gu) ?? []);
+  const named: string[] = [];
+  for (const server of servers) {
+    if (usedServers.has(server) || server.length < 3 || server.length > 60) continue;
+    // Whole, as prose writes it: not inside a longer word, an address or a path.
+    const whole = new RegExp(`(?<![\\p{L}\\p{N}_/.@-])${server.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_]|[./:@-][\\p{L}\\p{N}])`, "iu");
+    if (!whole.test(text)) continue;
+    const plain = server.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+    if (whole.test(prompt) || [...promptWords].some((w) => plain.startsWith(w))) named.push(server);
+  }
+  return named.sort((a, b) => text.toLowerCase().indexOf(a.toLowerCase()) - text.toLowerCase().indexOf(b.toLowerCase())).slice(0, 4);
+}
+/** The connections stored with a task's result (`resultMeta.connectionsNamedNotCalled`), cleaned. */
+export function connectionsNotCalledOf(resultMeta: any): string[] {
+  const list = Array.isArray(resultMeta?.connectionsNamedNotCalled) ? resultMeta.connectionsNamedNotCalled : [];
+  return list.filter((n: unknown): n is string => typeof n === "string" && /^[^\n\r<>`\[\]]{3,60}$/.test(n)).slice(0, 4);
+}
+const connectionsNotCalledText = (names: string[]) => `The answer names the connection${names.length > 1 ? "s" : ""} ${names.join(", ")}, but the agent called none of ${names.length > 1 ? "their" : "its"} tools in this reply. If it says it used ${names.length > 1 ? "them" : "it"}, that did not happen.`;
+
+/**
  * What stands, in the history, before a chat message HydraOps wrote itself (`resultMeta.appNotice`:
  * the outcome of a call the calendar ran). Without it the agent reads that message as an earlier
  * answer of its own, one it never checked, and goes to verify it or disowns it.
@@ -230,7 +264,9 @@ export function namedNotCalledOf(resultMeta: any): string[] {
 /** The same warning the chat shows under the answer, for where there is no interface (Telegram). */
 export function namedNotCalledNotice(resultMeta: any): string {
   const names = namedNotCalledOf(resultMeta);
-  if (!names.length) return "";
+  const conns = connectionsNotCalledOf(resultMeta);
+  if (!names.length) return conns.length ? `⚠️ ${connectionsNotCalledText(conns)}` : "";
+  if (conns.length) return `⚠️ ${connectionsNotCalledText(conns)}\n⚠️ The answer names ${names.join(", ")}, but the agent did not call ${names.length > 1 ? "those tools" : "that tool"} in this reply. If it says it used ${names.length > 1 ? "them" : "it"}, that did not happen.`;
   return `⚠️ The answer names ${names.join(", ")}, but the agent did not call ${names.length > 1 ? "those tools" : "that tool"} in this reply. If it says it used ${names.length > 1 ? "them" : "it"}, that did not happen.`;
 }
 
@@ -344,7 +380,8 @@ export async function loadRecentChannelHistory(
     const uncalled = unfinished ? [] : namedNotCalledOf(found.resultMeta);
     // What HydraOps adds after an answer: the tools it named without calling them, and the
     // calls it asked approval for that the user turned down (no continuation told the agent).
-    const notes = unfinished ? [] : [uncalled.length ? namedNotCalledNote(uncalled) : "", heldOutcomeNote(heldByTask.get(String(found.id)) ?? [])].filter(Boolean);
+    const unusedConns = unfinished ? [] : connectionsNotCalledOf(found.resultMeta);
+    const notes = unfinished ? [] : [uncalled.length ? namedNotCalledNote(uncalled) : "", unusedConns.length ? `[Note from HydraOps: ${connectionsNotCalledText(unusedConns)} Call the tool before saying what it returned.]` : "", heldOutcomeNote(heldByTask.get(String(found.id)) ?? [])].filter(Boolean);
     const said = String(found.resultMeta?.text || found.resultMeta?.preview || found.resultMeta?.raw || "");
     const row = unfinished ? { ...found, resultMeta: { text: unfinishedNote(found.status, found.resultMeta) } }
       : found.resultMeta?.appNotice && said ? { ...found, prompt: `[Scheduled in the calendar] ${oneLine(found.prompt)}`, resultMeta: { ...found.resultMeta, text: `${appNoticeNote(found.resultMeta)}\n${said}` } }

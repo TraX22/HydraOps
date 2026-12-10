@@ -205,6 +205,8 @@
     "sourcesLegend": "● ouverte par l'agent · ○ apparue dans une recherche",
     "namedNotCalledOne": "La réponse nomme {{tools}}, mais l'agent n'a pas appelé cet outil dans cette réponse. Si elle dit l'avoir utilisé, cela n'a pas eu lieu.",
     "namedNotCalledMany": "La réponse nomme {{tools}}, mais l'agent n'a pas appelé ces outils dans cette réponse. Si elle dit les avoir utilisés, cela n'a pas eu lieu.",
+    "connectionNotCalledOne": "La réponse nomme la connexion {{names}}, mais l'agent n'a appelé aucun de ses outils dans cette réponse. S'il dit l'avoir utilisée, cela n'a pas eu lieu.",
+    "connectionNotCalledMany": "La réponse nomme les connexions {{names}}, mais l'agent n'a appelé aucun de leurs outils dans cette réponse. S'il dit les avoir utilisées, cela n'a pas eu lieu.",
     "imageFromRequestText": "Le modèle n'a pas écrit de prompt pour le moteur d'images : l'image a été faite à partir de votre message tel quel. Le moteur n'a vu ni la conversation ni les images jointes.",
     "held": {
       "service": {

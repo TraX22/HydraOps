@@ -739,6 +739,13 @@ export class ChatComponent implements OnInit, OnDestroy {
     return raw.filter((n): n is string => typeof n === 'string' && /^[\w.:-]{1,80}$/.test(n)).slice(0, 8);
   }
 
+  /** Connections the user asked for by name that the answer names although none of their tools was called. */
+  connectionsNotCalled(msg: ChatMessage): string[] {
+    const raw = (msg.resultMeta as Record<string, unknown> | undefined)?.['connectionsNamedNotCalled'];
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((n): n is string => typeof n === 'string' && /^[^\n\r<>`\[\]]{3,60}$/.test(n)).slice(0, 4);
+  }
+
   /** The image was made from the user's message as written: the model wrote no prompt for the engine (the worker says so in the result). */
   imageFromRequestText(msg: ChatMessage): boolean {
     return (msg.resultMeta as Record<string, unknown> | undefined)?.['imageFromRequestText'] === true;
