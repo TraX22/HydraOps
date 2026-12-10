@@ -262,7 +262,19 @@ export function namedNotCalledOf(resultMeta: any): string[] {
 }
 
 /** An address as two answers would write it: no closing punctuation, no final slash, case aside. */
-const linkKey = (url: string) => url.replace(/[)\]}>.,;:!?*'"»”’]+$/u, "").replace(/\/+$/, "").toLowerCase();
+const LINK_CLOSERS = new Set(")]}>.,;:!?*'\"»”’");
+/** A link without the punctuation a sentence puts after it; a plain loop, so a long run of it costs nothing. */
+function linkWithoutClosers(url: string): string {
+  let end = url.length;
+  while (end > 0 && LINK_CLOSERS.has(url[end - 1])) end--;
+  return url.slice(0, end);
+}
+const linkKey = (url: string) => {
+  const bare = linkWithoutClosers(url);
+  let end = bare.length;
+  while (end > 0 && bare[end - 1] === "/") end--;
+  return bare.slice(0, end).toLowerCase();
+};
 
 /**
  * The pages an answer cites that were read in an EARLIER request of the chat, when this request
@@ -288,7 +300,7 @@ export function linksCitedNotOpened(o: { text: unknown; prompt?: unknown; called
   const cited = new Map<string, string>();
   for (const raw of links) {
     const key = linkKey(raw);
-    if (read.has(key) && !asked.has(key) && !cited.has(key)) cited.set(key, raw.replace(/[)\]}>.,;:!?*'"»”’]+$/u, ""));
+    if (read.has(key) && !asked.has(key) && !cited.has(key)) cited.set(key, linkWithoutClosers(raw));
   }
   return [...cited.values()].slice(0, 4);
 }
