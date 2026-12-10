@@ -229,6 +229,14 @@
                 <app-plan-card [plan]="msg.plan" [taskId]="msg.taskId" [versions]="planVersions(msg)"
                                (decided)="chat.fetchHistory(chat.activeTab())" (revise)="revisePlan(msg, $event)" (jump)="jumpToTask($event)" />
               }
+              @if (msg.role === 'assistant' && connectionsNotCalled(msg); as unused) {
+                @if (unused.length) {
+                  <div class="msg-uncalled" role="note" data-notice="connection-not-called">
+                    <app-icon name="alert" />
+                    <span>{{ (unused.length > 1 ? 'chat.connectionNotCalledMany' : 'chat.connectionNotCalledOne') | translate: { names: unused.join(', ') } }}</span>
+                  </div>
+                }
+              }
               @if (msg.role === 'assistant' && namedNotCalled(msg); as uncalled) {
                 @if (uncalled.length) {
                   <div class="msg-uncalled" role="note">
