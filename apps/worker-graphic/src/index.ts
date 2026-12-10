@@ -12,7 +12,7 @@ import { loadEnv, urlForLog, envFile, dataRoot, agentsDir, storageDir, logsDir, 
 
 loadDotenv({ path: envFile });
 
-import { createDb, processedEvents, tasks, agentConfigs, systemConfigs, workerStatus, recordToolUsage, recordSecurityEvents, createPendingAction, loadPendingAction, finishPendingAction, loadTaskActions, createContinuationTask, loadRecentChannelHistory, historyOptions, searchAgentTasks, isTaskCancelled, modelNeverAnswered, toolsNamedNotCalled, connectionsNamedNotCalled, taskChainToolNames, lastTaskToolNames, taskChainAutoApproved, calendarAgendaBlock, isTimeZone, systemTimeZone, calendarTaskContext } from "@hydraops/db";
+import { createDb, processedEvents, tasks, agentConfigs, systemConfigs, workerStatus, recordToolUsage, recordSecurityEvents, createPendingAction, loadPendingAction, finishPendingAction, loadTaskActions, createContinuationTask, loadRecentChannelHistory, historyOptions, searchAgentTasks, isTaskCancelled, modelNeverAnswered, toolsNamedNotCalled, connectionsNamedNotCalled, linksCitedNotOpened, taskChainToolNames, lastTaskToolNames, taskChainAutoApproved, calendarAgendaBlock, isTimeZone, systemTimeZone, calendarTaskContext } from "@hydraops/db";
 import { parseEnvelope, buildEnvelope } from "@hydraops/events";
 import { connectNats, ensureEventsStream, getJs, publishJson, subjectForType, createCancelRegistry } from "@hydraops/nats";
 import { and, desc, eq, ne } from "drizzle-orm";
@@ -838,13 +838,15 @@ ${EXTERNAL_CONTENT_RULE}
     const namedNotCalled = resultMeta.success !== false && !planMode ? toolsNamedNotCalled({ text: resultMeta.text, prompt: userPrompt, available: allowedTools, called: calledInChain }) : [];
     // The same for a connection the user asked for by name, when none of its tools was called.
     const connsNotCalled = resultMeta.success !== false && !planMode ? connectionsNamedNotCalled({ text: resultMeta.text, prompt: userPrompt, available: allowedTools, called: calledInChain, serverOf: globalRegistry.indexSources().serverOfTool }) : [];
+    // An address read in an earlier request, cited again in a request that opened nothing.
+    const linksNotOpened = resultMeta.success !== false && !planMode ? linksCitedNotOpened({ text: resultMeta.text, prompt: userPrompt, called: calledInChain, history: historyRows }) : [];
     const plan = planMode ? (proposedPlan ? planFromProposal(proposedPlan, { version: planVersion, request: planSeed?.request ?? userPrompt, parentTaskId: planSeed?.parentTaskId }) : planFromText(String(resultMeta.text ?? ""), { version: planVersion, request: planSeed?.request ?? userPrompt, parentTaskId: planSeed?.parentTaskId })) : null;
     await (db as any).update(tasks)
       .set({
         status: neverAnswered ? "failed" : "completed",
         ...(plan ? { plan } : {}),
         resultRef: `results/${taskId}/result.json`,
-        resultMeta: { ...resultMeta, ...(plan ? { plan } : {}), ...(namedNotCalled.length ? { toolsNamedNotCalled: namedNotCalled } : {}), ...(connsNotCalled.length ? { connectionsNamedNotCalled: connsNotCalled } : {}), ...(onDemand ? { toolsOnDemand: onDemand.loader.summary() } : {}), ...(stepBreakdown.length ? { steps: stepBreakdown } : {}), ...(resultFiles.list().length ? { files: resultFiles.list() } : {}), ...(resultViews.list().length ? { views: resultViews.list() } : {}), completedAt: new Date().toISOString() },
+        resultMeta: { ...resultMeta, ...(plan ? { plan } : {}), ...(namedNotCalled.length ? { toolsNamedNotCalled: namedNotCalled } : {}), ...(connsNotCalled.length ? { connectionsNamedNotCalled: connsNotCalled } : {}), ...(linksNotOpened.length ? { linksCitedNotOpened: linksNotOpened } : {}), ...(onDemand ? { toolsOnDemand: onDemand.loader.summary() } : {}), ...(stepBreakdown.length ? { steps: stepBreakdown } : {}), ...(resultFiles.list().length ? { files: resultFiles.list() } : {}), ...(resultViews.list().length ? { views: resultViews.list() } : {}), completedAt: new Date().toISOString() },
         updatedAt: new Date(),
       })
       .where(and(eq(tasks.id, taskId), ne(tasks.status, "cancelled")));
