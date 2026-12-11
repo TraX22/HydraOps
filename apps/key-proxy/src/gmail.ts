@@ -27,6 +27,7 @@ import { readFile, realpath, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import { KeystoreError, keyStoreDir, readStore, uploadsDir, writeStore } from "@hydraops/config";
 import { grantsCoveredBy, isGrant, missingScopes, opNamed, opsPublic, scopesFor, type GmailGrant, type GmailOp } from "./gmail-ops.js";
+import { GmailMcpError, canRead, readOp } from "./gmail-mcp.js";
 
 const authBase = () => (process.env.GOOGLE_AUTH_BASE || "https://accounts.google.com").replace(/\/$/, "");
 const tokenBase = () => (process.env.GOOGLE_TOKEN_BASE || process.env.GOOGLE_API_BASE || "https://oauth2.googleapis.com").replace(/\/$/, "");
@@ -53,6 +54,11 @@ export interface GmailAccount {
   refreshToken?: string;
   connectedAt: string;
   refreshedAt?: string;
+  /**
+   * Whether Google's Gmail MCP server takes this account (see gmail-mcp.ts): learned by asking
+   * it, when the account reads. Not set = not asked yet. `why` is the server's own refusal.
+   */
+  mcp?: { ok: boolean; at: string; why?: string };
 }
 interface Store {
   version: 1;
@@ -61,7 +67,7 @@ interface Store {
   accounts: GmailAccount[];
 }
 /** What leaves this process: who is connected, never a token or the secret. */
-export interface GmailAccountStatus { id: string; email: string; name: string; avatar?: string; status: GmailAccount["status"]; grants: GmailGrant[]; scopes: string[]; connectedAt: string; refreshedAt?: string }
+export interface GmailAccountStatus { id: string; email: string; name: string; avatar?: string; status: GmailAccount["status"]; grants: GmailGrant[]; scopes: string[]; connectedAt: string; refreshedAt?: string; /** The road its reading takes: Google's MCP server, or the Gmail API. */ via: "mcp" | "api"; /** Why the MCP server refused it, when it did. */ mcpRefusal?: string }
 export interface GmailStatus {
   appConfigured: boolean;
   clientId?: string;
@@ -362,6 +368,25 @@ export async function accessToken(id: string): Promise<string> {
   return job;
 }
 
+// ─── Which road an account's reading takes ──────────────────────────────────
+
+/** HYDRA_GMAIL_VIA=api keeps every account on the Gmail API; =mcp asks the MCP server always and never falls back. */
+const VIA = (process.env.HYDRA_GMAIL_VIA || "").trim().toLowerCase();
+/** How long a refusal stands before the server is asked again. */
+const MCP_RETRY_MS = 6 * 60 * 60_000;
+function mcpWanted(a: GmailAccount): boolean {
+  if (VIA === "api") return false;
+  // A stand-in for Google's API (tests) with no stand-in for its MCP server: the real server is not asked.
+  if (process.env.GOOGLE_API_BASE && !process.env.GOOGLE_GMAIL_MCP_BASE) return false;
+  if (VIA === "mcp" || !a.mcp || a.mcp.ok) return true;
+  return Date.now() - new Date(a.mcp.at).getTime() > MCP_RETRY_MS;
+}
+async function setMcp(id: string, mcp: NonNullable<GmailAccount["mcp"]>, email: string): Promise<void> {
+  const fresh = await load();
+  await save({ ...fresh, accounts: fresh.accounts.map((a) => (a.id === id ? { ...a, mcp } : a)) });
+  console.log(mcp.ok ? `[key-proxy] gmail: ${email} reads through Google's Gmail MCP server` : `[key-proxy] gmail: Google's Gmail MCP server refused ${email}; its reading stays on the Gmail API`);
+}
+
 // ─── The closed table (gmail-ops.ts) ────────────────────────────────────────
 
 export interface GmailCallResult {
@@ -429,6 +454,23 @@ export async function callOp(accountId: string, opName: unknown, params: unknown
     payload = JSON.stringify({ name, labelListVisibility: "labelShow", messageListVisibility: "show" });
   }
   const token = await accessToken(accountId);
+  // Reading goes through Google's Gmail MCP server when it takes this account. A refusal is
+  // remembered (the client is not marked as an agent, or the Gmail MCP API is not enabled in
+  // its project) and the Gmail API answers instead, as it always did; it is asked again
+  // later, since the user may have changed that meanwhile.
+  if (op.kind === "read" && mcpWanted(account) && canRead(op.name, p)) {
+    try {
+      const body = await readOp(token, op.name, p);
+      if (!account.mcp?.ok) await setMcp(accountId, { ok: true, at: new Date().toISOString() }, account.email);
+      return { op: op.name, body };
+    } catch (e) {
+      if (!(e instanceof GmailMcpError)) throw e;
+      if (e.kind === "refused" && VIA !== "mcp") await setMcp(accountId, { ok: false, at: new Date().toISOString(), why: e.message.slice(0, 300) }, account.email);
+      else if (e.kind === "not_found") throw new GmailError("not_found", `Gmail has no such ${op.name.startsWith("thread") ? "thread" : op.name.startsWith("draft") ? "draft" : "message"} in ${account.email}.`, 404);
+      else if (e.kind === "rate_limited") throw new GmailError("rate_limited", `Google is rate limiting this (${op.name}) for the moment; try again in a few minutes.`, 429);
+      else throw new GmailError(e.kind === "refused" ? "mcp_refused" : "mcp_failed", e.message, e.status);
+    }
+  }
   const { ok, status, body } = await fetchJson(url.toString(), {
     method: op.method,
     headers: { authorization: `Bearer ${token}`, accept: "application/json", ...(payload ? { "content-type": "application/json" } : {}) },
@@ -623,7 +665,7 @@ function fillPath(op: GmailOp, p: Record<string, unknown>): string {
 
 // ─── Status and control ─────────────────────────────────────────────────────
 
-const publicAccount = (a: GmailAccount): GmailAccountStatus => ({ id: a.id, email: a.email, name: a.name, avatar: a.avatar, status: a.status, grants: [...a.grants], scopes: [...a.scopes], connectedAt: a.connectedAt, refreshedAt: a.refreshedAt });
+const publicAccount = (a: GmailAccount): GmailAccountStatus => ({ via: a.mcp?.ok ? "mcp" : "api", ...(a.mcp && !a.mcp.ok && a.mcp.why ? { mcpRefusal: a.mcp.why } : {}), id: a.id, email: a.email, name: a.name, avatar: a.avatar, status: a.status, grants: [...a.grants], scopes: [...a.scopes], connectedAt: a.connectedAt, refreshedAt: a.refreshedAt });
 
 export async function status(): Promise<GmailStatus> {
   const s = await load();
