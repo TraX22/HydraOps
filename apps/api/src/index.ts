@@ -31,7 +31,7 @@ import { createRequire } from "node:module";
 import { resolveLatestRelease, type LatestFailure } from "./latest-release.js";
 import { changedAppFiles, STATUS_ARGS } from "./update-check.js";
 import { LmStudioError, lmStudioBase, listLmStudioModels, switchLmStudioModel, parseLmStudioContext } from "./lmstudio.js";
-import { engineStatus, managedContainers, installedServices, providedSettings, installService, myRecipes, saveMyRecipe, deleteMyRecipe, installMyRecipe, installAgentRecipe, serviceConnection, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus, installsInProgress } from "./docker-services.js";
+import { healEgressNames, hasWebServices, engineStatus, managedContainers, installedServices, providedSettings, installService, myRecipes, saveMyRecipe, deleteMyRecipe, installMyRecipe, installAgentRecipe, serviceConnection, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus, installsInProgress } from "./docker-services.js";
 // Copies of the installation and their restore requests: one module shared with both
 // supervisors (tools/serve.mjs and the desktop's main.js), plain CommonJS so the packaged
 // build ships it next to the services (see tools/build-backend.mjs). The .cjs extension is
@@ -4665,6 +4665,22 @@ const servicesLimiter = rateLimit({ windowMs: 60_000, limit: 120, standardHeader
 interface CatalogService { id: string; name: string; description: string; version: string; license: string; sizeMB: number; internet: "web" | "none"; port?: number; files: CatalogFile[] }
 let servicesCatalogCache: { at: number; services: CatalogService[] } | null = null;
 const usedServiceApprovals = new Set<string>();
+
+// The filter the web-going services go out through can come up at boot before this computer
+// has its name servers, and then resolves nothing until it is restarted (see healEgressNames).
+// It is looked at soon after start, when the network may still be coming up, and now and then
+// after that. Only when a service that goes out to the web is installed: otherwise the engine
+// is not even asked.
+let egressCheckRunning = false;
+async function checkEgressNames(): Promise<void> {
+  if (egressCheckRunning) return;
+  egressCheckRunning = true;
+  try { if (await hasWebServices()) await healEgressNames(); }
+  catch (e: any) { console.warn("[api] services: the filter's name check failed:", e?.message ?? e); }
+  finally { egressCheckRunning = false; }
+}
+for (const ms of [30_000, 3 * 60_000, 10 * 60_000]) setTimeout(checkEgressNames, ms).unref();
+setInterval(checkEgressNames, 30 * 60_000).unref();
 
 async function loadServicesCatalog(refresh = false): Promise<CatalogService[]> {
   if (!refresh && servicesCatalogCache && Date.now() - servicesCatalogCache.at < SKILLS_CATALOG_TTL_MS) return servicesCatalogCache.services;

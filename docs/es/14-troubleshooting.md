@@ -71,6 +71,14 @@ Esa entrada es una tarea con el texto adentro ("el viernes publicá esto"), no u
 
 Antes de cada actualización iniciada desde la barra lateral, HydraOps hace una copia de tu instalación (agentes, skills, usuarios, configuración, base de datos). Abrí **Sistema → Copias de seguridad**, buscá la copia marcada *antes de actualizar* y tocá **Restaurar**: la app se reinicia con los datos que tenías antes. Tu estado actual también queda guardado como copia, así que no se pierde nada por probar. La copia es de la versión anterior, así que las migraciones de siempre la ponen al día al arrancar. Ver [Estadísticas y Sistema](./11-stats-system.md#copias-de-seguridad).
 
+## Después de reiniciar la computadora, mi buscador propio no encuentra nada
+
+Un servicio que sale a la web (SearXNG, Crawl4AI) lo hace por el filtro de HydraOps, un contenedor que el motor arranca solo cuando la computadora enciende. Si arranca antes de que la red tenga sus servidores de nombres, se queda sin ninguno: los servicios siguen corriendo y no llegan a nada, una búsqueda responde sin resultados y `web_search` cae en DuckDuckGo. Desde la 0.1.129 HydraOps revisa el filtro poco después de arrancar, y cada tanto después, y lo reinicia cuando pasa esto. En una versión anterior, reinicialo vos:
+
+```bash
+docker restart hydraops-egress
+```
+
 ## Una conexión (servidor MCP) no conecta
 
 Abrí **Herramientas → Conexiones** y mirá su estado. *Ningún agente la usa todavía*: dásela a un agente en Agentes → Herramientas; un worker solo arranca los servidores que tienen sus agentes. *Sin respuesta · se reintenta sola*: la aplicación que maneja está cerrada (abrí Blender, iniciá el servidor del add-on) o falta el lanzador; **Ver** dice si `uvx`, `npx` o `docker` está instalado y cómo conseguirlo. No hace falta reiniciar nada: se reintenta en la próxima tarea. El primer arranque de un servidor puede tardar un minuto o más, mientras se descarga.

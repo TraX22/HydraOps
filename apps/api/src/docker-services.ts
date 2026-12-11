@@ -27,6 +27,7 @@
  * is ever started, stopped, read or removed here.
  */
 import { spawn } from "node:child_process";
+import { promises as dnsPromises } from "node:dns";
 import { randomBytes } from "node:crypto";
 import net from "node:net";
 import path from "node:path";
@@ -681,6 +682,57 @@ export async function installAgentRecipe(raw: unknown, by: string): Promise<Inst
     await saveState(state);
   });
   return rec;
+}
+
+/** A name that always exists, asked only to learn whether names can be resolved at all. */
+const PROBE_NAME = "example.com";
+export type EgressNames = "absent" | "ok" | "host_offline" | "restarted" | "still_failing";
+
+/** True when a name resolves from this process within a few seconds. */
+async function hostResolvesNames(): Promise<boolean> {
+  try { return await Promise.race([dnsPromises.lookup(PROBE_NAME, { family: 4 }).then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 8_000))]); }
+  catch { return false; }
+}
+/** True when the filter itself resolves a name: what every service that goes out to the web depends on. */
+async function egressResolvesNames(): Promise<boolean> {
+  const r = await engine(["exec", EGRESS, "node", "-e", `require("dns").promises.lookup(${JSON.stringify(PROBE_NAME)},{family:4}).then(()=>process.exit(0),()=>process.exit(7))`], { timeoutMs: 20_000 });
+  return r.code === 0;
+}
+
+/**
+ * The filter can lose the ability to resolve names without stopping: a container the engine
+ * starts by itself at boot (the filter restarts unless stopped) takes the name servers the
+ * computer has at that moment, and a computer whose network comes up a little later has none
+ * yet. The engine then leaves the container with no name server for as long as it runs. Every
+ * service that goes out to the web keeps running and reaches nothing: a search engine of the
+ * user's own answers with no results, and nothing says why.
+ *
+ * So it is checked: when the filter cannot resolve a name and this computer can, the filter is
+ * restarted, which makes the engine read the name servers again. When this computer cannot
+ * either, there is nothing to repair. `hostResolves` is there for the tests.
+ */
+export function healEgressNames(hostResolves: () => Promise<boolean> = hostResolvesNames): Promise<EgressNames> {
+  return inTurn(async () => {
+    const c = await inspect(EGRESS, "container");
+    if (!c || !isOurs(c) || !c.State?.Running) return "absent";
+    if (await egressResolvesNames()) return "ok";
+    if (!(await hostResolves())) return "host_offline";
+    console.warn(`[api] services: the filter ${EGRESS} cannot resolve names and this computer can: restarting it`);
+    const r = await engine(["restart", EGRESS], { timeoutMs: 60_000 });
+    if (r.code !== 0) { console.warn(`[api] services: the filter could not be restarted (${why(r)})`); return "still_failing"; }
+    for (let i = 0; i < 5; i++) {
+      await new Promise((res) => setTimeout(res, 1500));
+      if (await egressResolvesNames()) { console.log(`[api] services: the filter resolves names again`); return "restarted"; }
+    }
+    console.warn(`[api] services: the filter still cannot resolve names after a restart`);
+    return "still_failing";
+  });
+}
+
+/** True when a service that goes out to the web is installed: the only case the filter matters. */
+export async function hasWebServices(): Promise<boolean> {
+  const st = await loadState();
+  return Object.values(st.services).some((x: any) => x?.internet === "web");
 }
 
 export function serviceStartStop(id: string, action: "start" | "stop"): Promise<void> {
