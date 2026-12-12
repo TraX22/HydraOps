@@ -95,6 +95,10 @@ A program had files of the agent's copy open when you deleted the project: an ed
 
 A command keeps the start and the end of what it printed and leaves out the middle when it is long, and says how much it left out. Ask the agent to send the output to a file and read the part it needs, or to filter it in the command itself. Before 0.1.105 a long command could leave almost none of its output for the agent: update.
 
+## A Gmail account says it still calls the Gmail API directly
+
+Google's server for AI agents refused that account, and the notice quotes its answer. Two things make it accept: the **Gmail MCP API** enabled in your Google Cloud project, and an OAuth client with **Use this client for an AI-powered agent** ticked (see [Gmail, section 8](./09-tools.md)). Then press **connect again** on the account's row. Until then the account works as it always did; Google's terms stop allowing that for AI agents on 1 February 2027.
+
 ## Does reinstalling erase my data?
 
 No. Data and keys live outside the installation (`%APPDATA%\HydraOps` and `%APPDATA%\hydraops\keys.json`). Uninstalling and reinstalling gives you back your agents, your history and your keys. That also means **deleting the application does not delete your keys**: for that, delete those two folders.

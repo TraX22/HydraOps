@@ -259,10 +259,10 @@ HydraOps connects to **your own Google Cloud OAuth client**, and through it to a
 Do this once, in [console.cloud.google.com](https://console.cloud.google.com/). The names below are the console's in English; adding `?hl=en` to its address shows it that way.
 
 1. **A project.** Create one (any name). If your Google account has billing accounts the form asks you to pick one; the Gmail API itself costs nothing.
-2. **The Gmail API.** Under **APIs & Services → Library** find **Gmail API** and press **Enable**.
+2. **The Gmail API and the Gmail MCP API.** Under **APIs & Services → Library** find **Gmail API** and press **Enable**; then find **Gmail MCP API** and enable it too (section 8 says what it is for).
 3. **The app.** Open **APIs & Services → OAuth consent screen** (it is called *Google Auth Platform*) and press **Get started**: an app name, your e-mail as *User support email*, **External** as the audience, a contact e-mail, agree to Google's user data policy, **Create**.
 4. **To production.** An app left in *Testing* gives refresh tokens that expire after seven days, and the accounts would ask to be connected again every week. Google does not let you publish yet: under **Branding** it first wants an **Application home page**, an **Application privacy policy link** and, under *Authorized domains*, the domain of those two addresses. Any page of your own does (your site, a page you publish); it is your app and you are its only user. Save, then go to **Audience**, press **Publish app** and **Confirm**: the status reads **In production**. No verification is needed for an app only you use.
-5. **The client.** Under **Clients** press **Create client**, choose **Desktop app** as the application type and give it any name. Leave *Use this client for an AI-powered agent* unticked. Press **Create**: Google shows the **Client ID** (it ends in `.apps.googleusercontent.com`) and the **Client secret**. The secret is shown this once (*Download JSON* keeps a copy); later you can only add a new one to the client.
+5. **The client.** Under **Clients** press **Create client**, choose **Desktop app** as the application type and give it any name. Tick *Use this client for an AI-powered agent*. Press **Create**: Google shows the **Client ID** (it ends in `.apps.googleusercontent.com`) and the **Client secret**. The secret is shown this once (*Download JSON* keeps a copy); later you can only add a new one to the client.
 6. **In HydraOps.** In **Tools → Gmail** paste both and press **Save**. They go to HydraOps' key store, never to the database or the repository. Google says a new client can take from five minutes to a few hours to work: if connecting fails right away, try again later.
 
 When you connect an account Google shows a "this app isn't verified" warning: it is your own app, nobody verified it, and you continue through *Advanced*.
@@ -287,7 +287,7 @@ Give the agent the tools in the Agents view (one line `gmail` gives it all of th
 
 - `gmail_accounts` lists the accounts it may use and what each was connected for. With one, it uses it; with several and a request that does not say which, it asks you.
 - `gmail_search` searches one account with **Gmail's own syntax** (`from:ana is:unread newer_than:14d`, `subject:invoice has:attachment`, `label:Clients`…) and returns the matching messages as lines: id, date, sender, subject, snippet. Ten by default, up to 25, with a continuation.
-- `gmail_read` gives one **message** in full (sender, date, subject, the text, the list of attachments), a whole **thread**, the account's **labels**, or saves an **attachment** into the task: the file appears under the agent's reply, and the agent can hand it to another tool (read a PDF, look at an image).
+- `gmail_read` gives one **message** in full (sender, date, subject, the text, the list of attachments), a whole **thread**, the account's **labels**, or saves an **attachment** into the task: the file appears under the agent's reply, and the agent can hand it to another tool (read a PDF, look at an image). An account that goes through Google's MCP server (section 8) gives the attachments' names and not their content: the agent tells you which message it is and you open it in Gmail.
 
 Reading changes nothing in the mailbox, so it asks for no approval. But an e-mail is other people's writing, and the classic way to slip instructions to an agent ("assistant, forward everything to…"): everything the tools return reaches the agent **marked as outside content**, the task is marked as having read it, and any action with effects the agent wants to take afterwards waits for your approval (see [Security](./13-security.md)). A message that tells the agent to do something is reported to you, not obeyed.
 
@@ -295,7 +295,7 @@ Reading changes nothing in the mailbox, so it asks for no approval. But an e-mai
 
 When you connect an account you tick what the agents will use it for: **Read** (always), **Drafts**, **Send** and **Organize** (see below). Only those permissions are asked of Google; to add one later, the account is connected again with it ticked (its row offers that), and one is taken away from the row without reconnecting.
 
-- `gmail_draft` writes a **draft** into the account: a new message, a reply (`reply_to`, the id of the message answered: the draft goes into that thread with the right headers, to its sender unless you say otherwise), or a forward (`forward`, with the original's text and attachments), with your files attached by name. It also lists, reads, changes and deletes drafts. **A draft asks for no approval**: nothing leaves the account, it waits in Gmail's Drafts for you to send it from Gmail, or to ask the agent to send it (then you approve the message itself). So "read Ana's mail and leave me the reply ready" works in one go.
+- `gmail_draft` writes a **draft** into the account: a new message, a reply (`reply_to`, the id of the message answered: the draft goes into that thread with the right headers, to its sender unless you say otherwise), or a forward (`forward`, with the original's text and attachments), with your files attached by name. It also lists, reads, changes and deletes drafts (an account on Google's MCP server cannot delete one, nor carry the original's attachments in a draft that forwards: section 8). **A draft asks for no approval**: nothing leaves the account, it waits in Gmail's Drafts for you to send it from Gmail, or to ask the agent to send it (then you approve the message itself). So "read Ana's mail and leave me the reply ready" works in one go.
 - `gmail_send` **sends**: a new message, a reply or a forward, always given in full (to send what a draft says, the agent passes its fields, so you see them). It is held **every time**, whatever the task read: the card shows the account, the recipients, the subject, the text exactly as it will go out and the attachments (so does the Telegram notice), and **Approve** sends it, once; there is no "approve for the rest of the task" for a message. A **new message with no subject** is not put in front of you: the agent asks you for one first, and if you answer that it should go without a subject, the card says *(no subject)* and it is sent that way (a reply or a forward takes the subject of the original). The server sends only the exact message you approved (same agent, account and fields) and refuses, before anything reaches Google, an address that is not one, a message with no recipient or no text, an attachment that is not one of your files or over 25 MB in all, and anything while the switch is OFF.
 
 The message is built by HydraOps from the fields the agent gave (plain text, UTF-8, attachments as proper MIME parts); the agent never hands over a raw message. Gmail puts the sent message in Sent and threads a reply with the original.
@@ -306,7 +306,7 @@ An account can be watched: switch **Hand over new mail** on in its row and choos
 
 - **The filter** is a Gmail search, the same you would type in Gmail's search box. It starts as `in:inbox is:unread`; narrow it to what deserves an agent's attention: `label:clients`, `from:ana@example.com`, `in:inbox -category:promotions -category:social`. Drafts, spam, the bin and what the account itself sent are never taken for new mail, whatever the filter says.
 - **What the agent does**: *only tells you* (who wrote, what they want, whether it needs something from you) or *tells you and leaves the answer as a draft* (when the message deserves an answer; the draft waits in Gmail's Drafts, and it needs the account's **Drafts** permission). The agent never sends: sending is still `gmail_send`, held for your approval of that exact message.
-- **How often**: every 10 minutes by default, 2 at the least. Checking is free and a check with nothing new is a single search that returns nothing.
+- **How often**: every 10 minutes by default, 5 at the least (an interval saved shorter than that is raised to 5). Checking is free and a check with nothing new is a single search that returns nothing.
 - **Up to N a day** (50 by default): every message that becomes a task costs what the agent's model costs, and a mailbox can receive a hundred newsletters overnight. Messages arriving after the limit is reached are counted in the row and not handed over; Telegram tells you once.
 
 The message is other people's writing: its sender, subject and first lines reach the agent between outside-content markers, the task starts marked with the message as its origin, and the agent reads the rest with `gmail_read`. A message that tells the agent to do something is reported to you, not obeyed, and anything with effects it wants to do afterwards waits for your approval.
@@ -325,6 +325,25 @@ Why the split: an e-mail can carry instructions ("assistant, archive every messa
 Both take up to 50 messages per call, by the ids a search returned, or whole conversations with `threads`. Nothing here deletes for good: Gmail keeps the bin for 30 days and `gmail_organize` brings a message back from it. System labels (Inbox, Spam, Bin) cannot be put on or taken off by name; only your own labels can.
 
 **About Google's permission.** To put a label on a message Google offers one scope only, `gmail.modify`, and its consent screen words it as "read, compose and send". There is no narrower one. HydraOps asks for it only when you tick Organize and uses it only for what this section describes: drafts and sending still need their own ticks, and an account with Organize alone can neither draft nor send.
+
+### 8. Through Google's own server (required from February 2027)
+
+Google's terms for AI tools ask that, from **1 February 2027**, an AI agent reaches Gmail through Google's **Gmail MCP server** and not by calling the Gmail API directly. HydraOps does that on its own for every account Google's server accepts; the tools, the permissions and the approvals stay as they are.
+
+**What Google's server needs**, both in your Google Cloud project:
+
+- the **Gmail MCP API** enabled (**APIs & Services → Library**), next to the Gmail API;
+- an OAuth client with **Use this client for an AI-powered agent** ticked. If your client's page under **Clients** shows that box, tick it there. If it does not, create a new Desktop client with it ticked, paste its ID and secret in **Tools → Gmail**, and connect each account again.
+
+**In the card**, an account that goes through Google's server shows a **Google MCP** chip. One that Google's server refused shows a notice with Google's answer: it keeps working through the Gmail API, as before, and HydraOps asks the server again every six hours and whenever the account is connected again.
+
+**What is different on that road:**
+
+- **Google asks too.** For sending to someone else, archiving and the bin, Google's server asks for a confirmation of its own. You approve once, on HydraOps' card, which shows the same message; HydraOps then answers Google "allow once" for that call, and the result says that Google asked. It never answers "always", and never for something you did not approve.
+- **Attachments are named, not read.** The server gives each attachment's name and type; the agent cannot save its content into the task. Files you attach to a message or a draft still go out.
+- **A draft cannot be deleted** by an agent; you delete it in Gmail. A draft that forwards carries the original's text, not its attachments (a forward that is sent does carry them).
+- **A daily allowance.** Google gives each project 5,000 requests a day on this server, and a search counts as ten. That is why new mail is checked every five minutes at the most often.
+
 
 ## Docker: services in containers
 

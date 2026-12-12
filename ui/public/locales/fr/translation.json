@@ -1273,6 +1273,10 @@
       "tokensHint": "Les jetons du compte vont dans le coffre de clés chiffré de HydraOps et se renouvellent seuls. Rien ne passe par la base de données.",
       "connectedOn": "connecté le {{date}}",
       "reauth": "session expirée : reconnectez",
+      "viaMcp": "Google MCP",
+      "viaMcpHelp": "Ce compte passe par le serveur MCP Gmail de Google, la voie que Google demande aux agents d'IA à partir du 1er février 2027.",
+      "mcpRefused": "Ce compte appelle encore directement l'API Gmail, ce que les conditions de Google n'autorisent plus aux agents d'IA à partir du 1er février 2027. Dans Google Cloud, activez la Gmail MCP API dans votre projet et utilisez un client OAuth avec la case « Use this client for an AI-powered agent » cochée ; puis appuyez sur « reconnecter ». Le manuel détaille les étapes.",
+      "mcpRefusedWhy": "Réponse de Google : {{why}}",
       "may": "Peut :",
       "grants": {
         "read": "Lire",

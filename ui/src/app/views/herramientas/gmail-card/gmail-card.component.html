@@ -115,6 +115,7 @@
               <strong>{{ a.name }}</strong>
               <span class="handle">{{ a.email }}</span>
               @if (a.status === 'reauth') { <span class="chip bad">{{ 'herramientas.gmail.reauth' | translate }}</span> }
+              @if (a.via === 'mcp') { <span class="chip" [title]="'herramientas.gmail.viaMcpHelp' | translate">{{ 'herramientas.gmail.viaMcp' | translate }}</span> }
               <span class="meta">{{ 'herramientas.gmail.connectedOn' | translate:{ date: dateOf(a) } }}</span>
             </div>
             <!-- What the account is for: a chip per grant, on or off; one the scopes lack asks for a new sign-in -->
@@ -126,6 +127,13 @@
               }
               <button type="button" class="relink" [disabled]="busy() || !!link()" (click)="reconnect(a)">{{ 'herramientas.gmail.reconnect' | translate }}</button>
             </div>
+            <!-- Google's MCP server refused this account: it still calls the Gmail API, which Google's terms close for agents -->
+            @if (a.mcpRefusal) {
+              <p class="notice warn inline">
+                {{ 'herramientas.gmail.mcpRefused' | translate }}
+                <span class="tool-hint">{{ 'herramientas.gmail.mcpRefusedWhy' | translate:{ why: a.mcpRefusal } }}</span>
+              </p>
+            }
             @if (needsReconnect(); as nr) {
               @if (nr.account.id === a.id) {
                 <p class="notice warn inline">

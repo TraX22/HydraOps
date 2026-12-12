@@ -398,6 +398,13 @@ export interface GmailCallResult {
 }
 /** `approved`: this call is the run of one the user approved in HydraOps (the API says so); only then is a confirmation Google asks for answered. */
 export interface GmailCallOptions { approved?: boolean }
+/**
+ * Whether a failure means the server does not take this account, so the Gmail API answers as
+ * it always did: a refusal outright, or, for an account the server has never taken, any failure
+ * of its own (however Google words "not this client"). An account it has taken is on its road:
+ * a failure there is told as it is.
+ */
+const notTaken = (e: GmailMcpError, a: GmailAccount): boolean => e.kind === "refused" || (!a.mcp?.ok && e.kind === "failed");
 /** A failure of Google's MCP server, as the error the rest of HydraOps knows. */
 function mcpFailure(e: GmailMcpError, what: string, email: string): GmailError {
   if (e.kind === "not_found") return new GmailError("not_found", `Gmail has no such ${what} in ${email}.`, 404);
@@ -465,18 +472,28 @@ export async function callOp(accountId: string, opName: unknown, params: unknown
     payload = JSON.stringify({ name, labelListVisibility: "labelShow", messageListVisibility: "show" });
   }
   const token = await accessToken(accountId);
+  // An account Google's MCP server takes does not go back to the Gmail API for what the server
+  // lacks: that is the road Google's terms close for AI agents. The agent is told what to do instead.
+  const viaMcp = account.mcp?.ok === true && VIA !== "api";
+  if (viaMcp && !(op.kind === "read" ? canRead(op.name, {}) : canWrite(op.name))) {
+    const inGmail = typeof p.id === "string" && ID_RE.test(p.id) ? ` (https://mail.google.com/mail/?authuser=${encodeURIComponent(account.email)}#all/${p.id})` : "";
+    throw new GmailError("not_through_mcp",
+      op.name === "attachment" ? `${account.email} goes through Google's Gmail MCP server, which names a message's attachments and does not give their content. Tell the user which attachment it is: they open the message in Gmail${inGmail}.`
+        : op.name === "draft_delete" ? `${account.email} goes through Google's Gmail MCP server, which has no way to delete a draft. The user deletes it in Gmail's Drafts; gmail_draft update changes it.`
+          : `"${op.name}" is not available for ${account.email}, which goes through Google's Gmail MCP server.`, 409);
+  }
   // Reading goes through Google's Gmail MCP server when it takes this account. A refusal is
   // remembered (the client is not marked as an agent, or the Gmail MCP API is not enabled in
   // its project) and the Gmail API answers instead, as it always did; it is asked again
   // later, since the user may have changed that meanwhile.
-  if (op.kind === "read" && mcpWanted(account) && canRead(op.name, p)) {
+  if (op.kind === "read" && mcpWanted(account) && canRead(op.name, viaMcp ? {} : p)) {
     try {
       const body = await readOp(token, op.name, p);
       if (!account.mcp?.ok) await setMcp(accountId, { ok: true, at: new Date().toISOString() }, account.email);
       return { op: op.name, body };
     } catch (e) {
       if (!(e instanceof GmailMcpError)) throw e;
-      if (e.kind === "refused" && VIA !== "mcp") await setMcp(accountId, { ok: false, at: new Date().toISOString(), why: e.message.slice(0, 300) }, account.email);
+      if (notTaken(e, account) && VIA !== "mcp") await setMcp(accountId, { ok: false, at: new Date().toISOString(), why: e.message.slice(0, 300) }, account.email);
       else throw mcpFailure(e, op.name.startsWith("thread") ? "thread" : op.name.startsWith("draft") ? "draft" : "message", account.email);
     }
   }
@@ -491,7 +508,7 @@ export async function callOp(accountId: string, opName: unknown, params: unknown
       return { op: op.name, body: out.body, ...(out.asked ? { googleAsked: out.asked } : {}) };
     } catch (e) {
       if (!(e instanceof GmailMcpError)) throw e;
-      if (e.kind === "refused" && VIA !== "mcp") await setMcp(accountId, { ok: false, at: new Date().toISOString(), why: e.message.slice(0, 300) }, account.email);
+      if (notTaken(e, account) && VIA !== "mcp") await setMcp(accountId, { ok: false, at: new Date().toISOString(), why: e.message.slice(0, 300) }, account.email);
       else if (op.name === "label_create" && /exist|conflict|duplicate/i.test(e.message)) throw new GmailError("label_exists", "A label with that name already exists.", 409);
       else throw mcpFailure(e, op.name.startsWith("thread") ? "thread" : "message", account.email);
     }
@@ -659,7 +676,7 @@ export async function compose(accountId: string, kind: "draft" | "draft_update" 
       return { kind, id: out.id, messageId: out.messageId, threadId: out.threadId, to: out.to, cc: out.cc, bcc: out.bcc, subject: out.subject, attachments: files.map((f) => f.name), ...(out.asked ? { googleAsked: out.asked } : {}), ...(out.notes.length ? { notes: out.notes } : {}) };
     } catch (e) {
       if (!(e instanceof GmailMcpError)) throw e;
-      if (e.kind === "refused" && VIA !== "mcp") await setMcp(accountId, { ok: false, at: new Date().toISOString(), why: e.message.slice(0, 300) }, account.email);
+      if (notTaken(e, account) && VIA !== "mcp") await setMcp(accountId, { ok: false, at: new Date().toISOString(), why: e.message.slice(0, 300) }, account.email);
       else throw mcpFailure(e, kind === "draft_update" ? "draft" : "message", account.email);
     }
   }

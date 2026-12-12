@@ -196,12 +196,10 @@ const count = (v: unknown) => { const n = Number(v); return Number.isFinite(n) &
 /**
  * The reading operations of gmail-ops.ts that the server can answer, each as the tool that
  * answers it and the Gmail API's shape of the answer. An operation that is not here (the
- * content of an attachment, the history, the profile, a search narrowed by label ids) has no
- * tool on the server.
+ * content of an attachment, the history, the profile) has no tool on the server.
  */
 export function canRead(op: string, p: Record<string, unknown>): boolean {
   if (!["labels", "messages", "message", "threads", "thread", "drafts", "draft"].includes(op)) return false;
-  if ((op === "messages" || op === "threads") && p.labelIds !== undefined && p.labelIds !== null && String(p.labelIds) !== "") return false;
   if ((op === "message" || op === "thread" || op === "draft") && str(p.format) === "raw") return false;
   // The server gives the sender, the recipients, the subject and the date, and no other header:
   // a read that asks for one by name (Message-ID and References, to thread a reply) is not its to answer.
@@ -210,8 +208,32 @@ export function canRead(op: string, p: Record<string, unknown>): boolean {
   return true;
 }
 
+/** Gmail's search terms for the labels the Gmail API takes as ids. */
+const LABEL_TERMS: Record<string, string> = { INBOX: "in:inbox", UNREAD: "is:unread", STARRED: "is:starred", IMPORTANT: "is:important", SENT: "in:sent", DRAFT: "in:draft", TRASH: "in:trash", SPAM: "in:spam", CHAT: "in:chats" };
+/**
+ * The server's search has no "only these label ids": they become terms of the query. A system
+ * label has its own term; a user label is searched by name, which is looked up (`label:` takes
+ * the name with spaces and slashes as hyphens).
+ */
+async function labelTerms(token: string, raw: unknown): Promise<string> {
+  const ids = (Array.isArray(raw) ? raw.map(String) : str(raw).split(",")).map((x) => x.trim()).filter(Boolean).slice(0, 20);
+  if (!ids.length) return "";
+  let names: Map<string, string> | undefined;
+  const terms: string[] = [];
+  for (const id of ids) {
+    if (LABEL_TERMS[id]) { terms.push(LABEL_TERMS[id]); continue; }
+    if (/^CATEGORY_[A-Z]+$/.test(id)) { terms.push(`category:${id.slice(9).toLowerCase()}`); continue; }
+    if (!names) { const out = await callTool(token, "list_labels", {}); names = new Map((Array.isArray(out?.labels) ? out.labels : []).map((l: any) => [str(l?.labelId), str(l?.name)])); }
+    const name = names.get(id);
+    if (!name) throw new GmailMcpError("failed", `"${id.slice(0, 40)}" is not a label of this account.`, 400);
+    terms.push(`label:${name.trim().replace(/[\s/]+/g, "-").replace(/["(){}]/g, "")}`);
+  }
+  return terms.join(" ");
+}
+
 export async function readOp(token: string, op: string, p: Record<string, unknown>): Promise<any> {
-  const dated = datesAsDays(str(p.q));
+  const narrowed = op === "messages" || op === "threads" ? await labelTerms(token, p.labelIds) : "";
+  const dated = datesAsDays([str(p.q), narrowed].filter(Boolean).join(" "));
   const search = () => ({ ...(dated.query ? { query: dated.query.slice(0, 2048) } : {}), pageSize: pageSize(p.maxResults), ...(str(p.pageToken) ? { pageToken: str(p.pageToken) } : {}), ...(String(p.includeSpamTrash) === "true" ? { includeTrash: true } : {}),
     // Each thread with its most recent message.
     view: "THREAD_VIEW_SUMMARY" });

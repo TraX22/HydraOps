@@ -546,6 +546,10 @@ export interface GmailAccount {
   status: 'connected' | 'reauth';
   connectedAt: string;
   refreshedAt?: string;
+  /** The road its mail takes: Google's Gmail MCP server, or the Gmail API directly. */
+  via?: 'mcp' | 'api';
+  /** Why Google's MCP server refused the account, in Google's words, when it did. */
+  mcpRefusal?: string;
   /** The agents allowed to use this account (kept by the API). */
   agents: string[];
   /** What the account was connected for (never more than its scopes allow). */
