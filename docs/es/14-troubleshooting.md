@@ -95,6 +95,10 @@ Un programa tenía abiertos archivos de la copia del agente cuando borraste el p
 
 Un comando conserva el principio y el final de lo que imprimió y deja afuera el medio cuando es largo, y dice cuánto dejó afuera. Pedile al agente que mande la salida a un archivo y lea la parte que necesita, o que la filtre en el mismo comando. Antes de la 0.1.105 un comando largo podía dejarle al agente casi nada de su salida: actualizá.
 
+## Una cuenta de Gmail dice que todavía llama directo a la API de Gmail
+
+El servidor de Google para agentes de IA rechazó esa cuenta, y el aviso cita su respuesta. Dos cosas hacen que la acepte: la **Gmail MCP API** activada en tu proyecto de Google Cloud, y un cliente OAuth con **Use this client for an AI-powered agent** marcada (mirá [Gmail, sección 8](./09-tools.md)). Después pulsá **conectar de nuevo** en la fila de la cuenta. Hasta entonces la cuenta funciona como siempre; los términos de Google dejan de permitírselo a los agentes de IA el 1 de febrero de 2027.
+
 ## ¿Reinstalar borra mis datos?
 
 No. Datos y claves viven fuera de la instalación (`%APPDATA%\HydraOps` y `%APPDATA%\hydraops\keys.json`). Desinstalar y reinstalar te devuelve tus agentes, tu historial y tus claves. Eso también significa que **borrar la aplicación no borra tus claves**: para eso, borrá esas dos carpetas.

@@ -6041,7 +6041,9 @@ const GMAIL_CONFIG_KEY = "gmail_config";
 // receive a hundred newsletters overnight.
 interface GmailListen { on: boolean; agent: string; intervalMinutes: number; query: string; mode: "notice" | "draft"; dailyLimit: number }
 interface GmailConfig { enabled: boolean; accounts: Record<string, { agents: string[]; listen?: GmailListen }> }
-const GMAIL_LISTEN_MIN_MINUTES = Number(process.env.GMAIL_LISTEN_MIN_MINUTES) > 0 ? Number(process.env.GMAIL_LISTEN_MIN_MINUTES) : 2;
+// Five minutes: through Google's MCP server a search counts ten requests of the 5,000 a project
+// has per day, so one account checked every five minutes spends 2,880 of them on checks alone.
+const GMAIL_LISTEN_MIN_MINUTES = Number(process.env.GMAIL_LISTEN_MIN_MINUTES) > 0 ? Number(process.env.GMAIL_LISTEN_MIN_MINUTES) : 5;
 const GMAIL_LISTEN_DEFAULT_MINUTES = 10;
 const GMAIL_LISTEN_DEFAULT_QUERY = "in:inbox is:unread";
 const GMAIL_LISTEN_DEFAULT_DAILY = 50;
@@ -6133,7 +6135,7 @@ async function gmailIntegrationStatus(): Promise<any> {
     const ls = listenState[a.id];
     const sameDay = ls?.day === today;
     return {
-      ...a, agents: c?.agents ?? [], listen: c?.listen ?? gmailListenDefaults(),
+      ...a, agents: c?.agents ?? [], listen: c?.listen ? { ...c.listen, intervalMinutes: Math.max(GMAIL_LISTEN_MIN_MINUTES, c.listen.intervalMinutes) } : gmailListenDefaults(),
       listenState: { lastCheckAt: ls?.lastCheckAt ?? null, lastNew: ls?.lastNew ?? 0, total: ls?.total ?? 0, lastError: ls?.lastError ?? null, today: sameDay ? ls?.dayCount ?? 0 : 0, skippedToday: sameDay ? ls?.daySkipped ?? 0 : 0 },
     };
   });
