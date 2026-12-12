@@ -30,7 +30,7 @@ const META = {
 
 /** A failure of the server: `refused` when it does not take this account's token at all. */
 export class GmailMcpError extends Error {
-  constructor(public kind: "refused" | "not_found" | "rate_limited" | "failed", message: string, public status = 502) { super(message); }
+  constructor(public kind: "refused" | "not_found" | "rate_limited" | "needs_confirmation" | "failed", message: string, public status = 502) { super(message); }
 }
 
 const textOfResult = (result: any): string => (Array.isArray(result?.content) ? result.content : []).filter((c: any) => c?.type === "text").map((c: any) => String(c.text ?? "")).join("\n").trim();
@@ -50,14 +50,49 @@ async function rpc(token: string, method: string, params: Record<string, unknown
   return { status: res.status, body };
 }
 
+/** What a tool answered, and the question Google asked before running it, when it asked one and it was answered. */
+export interface ToolAnswer { data: any; asked?: string }
+
 /**
- * One tool of the server, as the account the token belongs to. Returns the tool's structured
- * answer. A confirmation the server asks for is not answered here: reading asks for none, and
- * the calls that do are another matter (the caller would get `needs_confirmation`).
+ * One tool of the server, as the account the token belongs to.
+ *
+ * Google asks the user to confirm some calls (sending to someone else, archiving, the bin): the
+ * answer is then not the tool's but a question, `input_required`, with the choices it takes.
+ * With `confirm` the question is answered "allow once" and the call is sent again with that
+ * answer: the caller says so only when the user already approved this very call in HydraOps,
+ * where the card showed what it does. Never "always": each call is its own approval. Without
+ * `confirm`, or when the question is not the one known here, nothing is answered and the call
+ * fails as `needs_confirmation`.
  */
+export async function runTool(token: string, name: string, args: Record<string, unknown>, opts: { confirm?: boolean; timeoutMs?: number } = {}): Promise<ToolAnswer> {
+  const first = await once(token, name, { name, arguments: args }, opts.timeoutMs ?? 60_000);
+  if (first?.resultType !== "input_required") return { data: dataOf(first) };
+  const requests = first.inputRequests && typeof first.inputRequests === "object" ? first.inputRequests : {};
+  const keys = Object.keys(requests);
+  const question = requests.approval_choice;
+  const choice = question?.params?.requestedSchema?.properties?.approval_choice;
+  // The question's own title ("Allow sending this email?"); its message repeats the mail and is not kept.
+  const title = String(choice?.title ?? "").replace(/\s+/g, " ").trim().slice(0, 200) || `confirm ${name}`;
+  // Only the one question known here, offering "allow once", with the state to send back.
+  const known = keys.length === 1 && Array.isArray(choice?.enum) && choice.enum.includes("ALLOW_ONCE") && typeof first.requestState === "string" && first.requestState;
+  if (!opts.confirm || !known) throw new GmailMcpError("needs_confirmation", `Google asks the user to confirm this (${title}).`, 409);
+  const second = await once(token, name, { name, arguments: args, requestState: first.requestState, inputResponses: { approval_choice: { action: "accept", content: { approval_choice: "ALLOW_ONCE" } } } }, opts.timeoutMs ?? 60_000);
+  if (second?.resultType === "input_required") throw new GmailMcpError("needs_confirmation", `Google asked again after its confirmation was answered (${title}).`, 409);
+  return { data: dataOf(second), asked: title };
+}
+const dataOf = (result: any): any => {
+  if (result?.structuredContent && typeof result.structuredContent === "object") return result.structuredContent;
+  try { const o = JSON.parse(textOfResult(result) || "{}"); return o && typeof o === "object" ? o : {}; } catch { return {}; }
+};
+/** A tool with no confirmation to give: reading. */
 export async function callTool(token: string, name: string, args: Record<string, unknown>, timeoutMs = 60_000): Promise<any> {
+  return (await runTool(token, name, args, { timeoutMs })).data;
+}
+
+/** One tools/call: the result as it came (the tool's, or a question), or the failure it is. */
+async function once(token: string, name: string, params: Record<string, unknown>, timeoutMs: number): Promise<any> {
   let r: { status: number; body: any };
-  try { r = await rpc(token, "tools/call", { name, arguments: args }, timeoutMs); }
+  try { r = await rpc(token, "tools/call", params, timeoutMs); }
   catch (e: any) { throw new GmailMcpError("failed", `Google's Gmail MCP server did not answer (${e?.name === "TimeoutError" ? "timed out" : e?.message ?? e}).`, 503); }
   const result = r.body?.result;
   const said = (textOfResult(result) || String(r.body?.error?.message ?? "")).slice(0, 300);
@@ -68,10 +103,8 @@ export async function callTool(token: string, name: string, args: Record<string,
   if (r.status === 404 || ((result?.isError || r.body?.error) && /not found|no such|does not exist/i.test(said))) throw new GmailMcpError("not_found", said || "Not found.", 404);
   if (r.body?.error) throw new GmailMcpError("failed", said || `Google's Gmail MCP server answered an error (${r.body.error.code ?? r.status}).`, r.status >= 400 ? r.status : 502);
   if (!result) throw new GmailMcpError("failed", `Google's Gmail MCP server gave no answer (${r.status}).`, 502);
-  if (result.resultType === "input_required") throw new GmailMcpError("failed", `Google asks for a confirmation to run ${name}.`, 409);
   if (result.isError) throw new GmailMcpError("failed", said || `${name} failed.`, 502);
-  if (result.structuredContent && typeof result.structuredContent === "object") return result.structuredContent;
-  try { return JSON.parse(textOfResult(result) || "{}"); } catch { return {}; }
+  return result;
 }
 
 // ─── From the server's shapes to the Gmail API's ───────────────────────────
@@ -221,4 +254,105 @@ export async function readOp(token: string, op: string, p: Record<string, unknow
     return { id: str(out?.id) || str(p.id), message: toApiMessage({ ...out, id: str(out?.messageId), labelIds: list(out?.labelIds).length ? out.labelIds : ["DRAFT"] }) };
   }
   throw new GmailMcpError("failed", `${op} is not read through Google's Gmail MCP server.`);
+}
+
+// ─── Writing ────────────────────────────────────────────────────────────────
+
+/** The writing operations of gmail-ops.ts the server can do. Deleting a draft has no tool. */
+export function canWrite(op: string): boolean {
+  return ["message_modify", "thread_modify", "message_trash", "message_untrash", "thread_trash", "thread_untrash", "label_create"].includes(op);
+}
+
+/**
+ * A change to labels, the bin, or a new label, through the server: the Gmail API's shape of the
+ * answer, and what Google asked, if it asked. `confirm` as in runTool.
+ */
+export async function writeOp(token: string, op: string, p: { id?: string; add?: string[]; remove?: string[]; name?: string }, confirm: boolean): Promise<{ body: any; asked?: string }> {
+  const id = str(p.id);
+  const asked: string[] = [];
+  const run = async (name: string, args: Record<string, unknown>) => { const r = await runTool(token, name, args, { confirm }); if (r.asked) asked.push(r.asked); return r.data; };
+  const done = (body: any) => ({ body, ...(asked.length ? { asked: asked.join("; ") } : {}) });
+  if (op === "message_modify") {
+    const out = await run("update_message_labels", { messageId: id, ...(p.add?.length ? { addLabelIds: p.add } : {}), ...(p.remove?.length ? { removeLabelIds: p.remove } : {}) });
+    return done({ id, ...(Array.isArray(out?.labelIds) ? { labelIds: list(out.labelIds) } : {}) });
+  }
+  if (op === "thread_modify") {
+    // The server adds and removes in two tools; what is taken off goes first, as a move reads.
+    if (p.remove?.length) await run("unlabel_thread", { threadId: id, labelIds: p.remove });
+    if (p.add?.length) await run("label_thread", { threadId: id, labelIds: p.add });
+    return done({ id });
+  }
+  const bin: Record<string, [string, string]> = { message_trash: ["trash_message", "messageId"], message_untrash: ["untrash_message", "messageId"], thread_trash: ["trash_thread", "threadId"], thread_untrash: ["untrash_thread", "threadId"] };
+  if (bin[op]) { await run(bin[op][0], { [bin[op][1]]: id }); return done({ id }); }
+  if (op === "label_create") {
+    const out = await run("create_label", { displayName: str(p.name), labelListVisibility: "LABEL_SHOW", messageListVisibility: "SHOW" });
+    return done({ id: str(out?.labelId), name: str(out?.name) || str(out?.displayName) || str(p.name), type: "user" });
+  }
+  throw new GmailMcpError("failed", `${op} is not done through Google's Gmail MCP server.`);
+}
+
+/** A message as HydraOps' compose checked it: plain addresses, text, files read from the uploads folder. */
+export interface McpMessage {
+  to: string[]; cc: string[]; bcc: string[]; subject: string; text: string;
+  files: { name: string; type: string; bytes: Buffer }[];
+  replyTo?: string; forward?: string; draftId?: string;
+}
+export interface McpComposed { id: string; messageId?: string; threadId?: string; to: string[]; cc: string[]; bcc: string[]; subject: string; asked?: string; notes: string[] }
+
+/**
+ * A draft saved or changed, or a message sent, through the server's own tools: a new message
+ * with send_message, an answer with reply (Google threads it and, with no recipient given,
+ * answers the sender), a forward with forward (Google brings the original and its attachments).
+ * A draft that forwards has no tool: it is a draft that quotes the original's text, without the
+ * original's attachments, and says so in `notes`.
+ */
+export async function composeOp(token: string, kind: "draft" | "draft_update" | "send", m: McpMessage, confirm: boolean): Promise<McpComposed> {
+  const attachments = m.files.map((f) => ({ filename: f.name, mimeType: f.type, content: f.bytes.toString("base64"), inline: false }));
+  const who = { ...(m.to.length ? { to: m.to } : {}), ...(m.cc.length ? { cc: m.cc } : {}), ...(m.bcc.length ? { bcc: m.bcc } : {}) };
+  const files = attachments.length ? { attachments } : {};
+  const notes: string[] = [];
+  let subject = m.subject, text = m.text, to = m.to;
+  let name: string, args: Record<string, unknown>;
+  if (kind === "send" && m.forward) {
+    if (m.subject) notes.push("the subject is the original's, as Gmail forwards it");
+    name = "forward"; args = { messageId: m.forward, ...who, ...(text ? { forwardText: text } : {}), ...files };
+  } else if (kind === "send" && m.replyTo) {
+    if (m.subject) notes.push("the subject is the thread's, as Gmail answers it");
+    name = "reply"; args = { messageId: m.replyTo, body: text, ...who, ...files };
+  } else if (kind === "send") {
+    name = "send_message"; args = { ...who, subject, body: text, ...files };
+  } else {
+    // A draft. One that answers or forwards takes from the original what was not given.
+    const origId = m.replyTo || m.forward;
+    if (origId && kind === "draft") {
+      const orig = await callTool(token, "get_message", { messageId: origId, messageFormat: m.forward ? "FULL_CONTENT" : "MINIMAL" });
+      const theirs = str(orig?.subject);
+      if (m.replyTo) {
+        if (!subject) subject = /^re:/i.test(theirs) ? theirs : `Re: ${theirs}`.trim();
+        if (!to.length && str(orig?.sender)) to = [str(orig.sender)];
+      } else {
+        if (!subject) subject = /^fwd?:/i.test(theirs) ? theirs : `Fwd: ${theirs}`.trim();
+        const quoted = ["---------- Forwarded message ----------", `From: ${str(orig?.sender)}`, `Date: ${str(orig?.date)}`, `Subject: ${theirs}`, `To: ${list(orig?.toRecipients).join(", ")}`, ...(list(orig?.ccRecipients).length ? [`Cc: ${list(orig.ccRecipients).join(", ")}`] : []), "", str(orig?.plaintextBody)].join("\n");
+        text = text ? `${text}\n\n${quoted}` : quoted;
+        if (Array.isArray(orig?.attachments) && orig.attachments.length) notes.push(`the original's ${orig.attachments.length} attachment(s) are not in this draft: Gmail's forward brings them when the message is sent with forward, not saved as a draft`);
+      }
+    }
+    const fields = { ...(to.length ? { to } : {}), ...(m.cc.length ? { cc: m.cc } : {}), ...(m.bcc.length ? { bcc: m.bcc } : {}), ...(subject ? { subject } : {}), ...(text ? { body: text } : {}), ...files };
+    if (kind === "draft") { name = "create_draft"; args = { ...fields, ...(m.replyTo ? { replyToMessageId: m.replyTo } : {}) }; }
+    else { name = "update_draft"; args = { draftId: str(m.draftId), ...fields }; }
+  }
+  // Bigger than a read: attachments travel inside the call.
+  const r = await runTool(token, name, args, { confirm, timeoutMs: 110_000 });
+  let out = r.data ?? {};
+  const draft = kind !== "send";
+  // The server answers a reply or a forward with ids alone: who it went to and under which
+  // subject are read from the message it sent, so the agent can tell the user.
+  if (!draft && str(out.id) && (!str(out.subject) || (!to.length && !list(out.toRecipients).length))) {
+    try { out = { ...(await callTool(token, "get_message", { messageId: str(out.id), messageFormat: "MINIMAL" })), ...out }; } catch { /* sent all the same */ }
+  }
+  return {
+    id: str(out.id) || (draft ? str(m.draftId) : ""), messageId: draft ? str(out.messageId) || undefined : str(out.id) || undefined, threadId: str(out.threadId) || undefined,
+    to: list(out.toRecipients).length ? list(out.toRecipients) : to, cc: list(out.ccRecipients).length ? list(out.ccRecipients) : m.cc, bcc: m.bcc,
+    subject: str(out.subject) || subject, ...(r.asked ? { asked: r.asked } : {}), notes,
+  };
 }
