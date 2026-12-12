@@ -77,14 +77,14 @@ const partSchema = z.object({
 });
 
 const X_POST_DESCRIPTION =
-  "Publish a post or a thread on one of the user's X accounts; also a reply (`reply_to`), a quote (`quote`), a poll (`poll`) and who may reply (`reply_settings`). `account` is the handle (from x_accounts); `parts` the posts in order, each a reply to the one before. It is never run without the user's approval: they see the account, every part with its length, the images or video and the cost before deciding. Give the final text, not a draft; count the characters first (280 per part, unless the account is Premium and the user asked for a long post); put links in the last part. A video is uploaded and processed by X before the post goes out, which can take minutes. The answer carries the link to the published post. To publish LATER, do not call this: schedule it with calendar_add, giving this same call in its `call`. The user approves it once, there, and it is published at that time exactly as approved.";
+  "Publish a post or a thread on one of the user's X accounts; also a reply (`reply_to`), a quote (`quote`), a poll (`poll`) and who may reply (`reply_settings`). X's API takes a reply or a quote only for a post the account itself wrote or one that mentions the account: for anyone else's post do not call this, give the user the final text and the post's link (https://x.com/i/status/<id>) to publish by hand. `account` is the handle (from x_accounts); `parts` the posts in order, each a reply to the one before. It is never run without the user's approval: they see the account, every part with its length, the images or video and the cost before deciding. Give the final text, not a draft; count the characters first (280 per part, unless the account is Premium and the user asked for a long post); put links in the last part. A video is uploaded and processed by X before the post goes out, which can take minutes. The answer carries the link to the published post. To publish LATER, do not call this: schedule it with calendar_add, giving this same call in its `call`. The user approves it once, there, and it is published at that time exactly as approved.";
 
 /** The arguments of a post: what x_post takes, and what a calendar entry carries when the post is scheduled. */
 const xPostCallSchema = z.object({
     account: z.string().min(1).describe("The handle of the account to publish on, without the @ (one of x_accounts)."),
     parts: z.array(partSchema).min(1).max(25).describe("The post, or the parts of the thread in order."),
-    reply_to: z.string().regex(/^\d{1,30}$/).optional().describe("To answer a post: its id (from x_read). The first part becomes a reply to it; X shows it in that thread. Do not repeat the @handle unless you want to mention them."),
-    quote: z.string().regex(/^\d{1,30}$/).optional().describe("To quote a post: its id. The first part shows that post under its text."),
+    reply_to: z.string().regex(/^\d{1,30}$/).optional().describe("To answer a post: its id (from x_read). The first part becomes a reply to it; X shows it in that thread. X accepts it only when the account wrote that post or is mentioned in it. Do not repeat the @handle unless you want to mention them."),
+    quote: z.string().regex(/^\d{1,30}$/).optional().describe("To quote a post: its id. The first part shows that post under its text. X accepts it only when the account wrote that post or is mentioned in it."),
     poll: z.object({
       options: z.array(z.string().min(1).max(25)).min(2).max(4).describe("2 to 4 choices, up to 25 characters each."),
       duration_minutes: z.number().int().min(5).max(10080).describe("How long it runs: 5 minutes to 7 days (10080)."),
@@ -125,6 +125,9 @@ export const xPostSchedulable = {
   }),
 };
 
+/** X's refusal of a reply or a quote to a post that neither is the account's nor mentions it. */
+const notMentioned = (m: unknown): boolean => /only reply to or quote posts where you are mentioned/i.test(String(m ?? ""));
+
 export const xPostTool: HydraTool = {
   name: "x_post",
   title: "Post on X",
@@ -155,7 +158,7 @@ export const xPostTool: HydraTool = {
     const hasVideo = (parts as { media?: string[] }[]).some((p) => (p.media ?? []).some((m) => /\.mp4$/i.test(m)));
     try {
       const { ok, status, data } = await callApi("POST", "/x/post", { agentId, account, parts, ...extras, taskId: taskIdOf(ctx) }, hasVideo ? 20 * 60_000 : 180_000);
-      if (!ok) return `Not published${status === 403 || status === 404 || status === 409 || status === 400 || status === 402 ? "" : ` (X answered ${status})`}: ${data?.message || data?.error || "X refused the post."}`;
+      if (!ok) return `Not published${status === 403 || status === 404 || status === 409 || status === 400 || status === 402 ? "" : ` (X answered ${status})`}: ${data?.message || data?.error || "X refused the post."}${notMentioned(data?.message) ? " That is X's rule for every account, not something about the text: do not try again or reword it. Give the user the final text and the post's link so they publish it by hand from X." : ""}`;
       // A part X created without naming its id has no link: said so, never shown as a broken address.
       const urls: string[] = Array.isArray(data.posts) ? data.posts.map((p: any, i: number) => (typeof p?.url === "string" && p.url ? p.url : `(part ${i + 1}: published, but X returned no link for it; it is under the previous part on X)`)) : [];
       return [

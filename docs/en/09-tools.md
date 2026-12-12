@@ -196,6 +196,8 @@ Give the agent the tools in the Agents view (its tools list, like any other tool
 
 The approval card shows the account with its avatar, every part as it will be published with its character count (280 weighted characters, a link counting as 23; 25,000 on an account you marked **X Premium** in the card), the images or the video, what goes with the first part (the post it replies to or quotes, the poll, who may reply), and the estimated cost; so does the Telegram notice. **Approve** publishes and the agent answers with the link; **Reject** drops it and the agent is told. There is no "approve for the rest of the task" for a post: each one asks.
 
+**Replying to other people.** X's API lets an account reply to or quote only its own posts and posts that mention it. So an agent can answer inside your own threads and answer whoever mentions the account (listening for mentions, below, is made for that); for somebody else's post that does not mention you, the agent gives you the text and the link, and you publish it yourself from X. Asked anyway, X answers *You can only reply to or quote posts where you are mentioned or are the author* and nothing is published.
+
 The server publishes only the exact post you approved (same agent, account, parts and extras), once; and it refuses, before anything reaches X, a part that is empty or over the limit, an account the agent was not given, an attachment that is not one of your files or is over X's size (5 MB for an image, 15 MB for a GIF, 8 GB for a video, 16 GB on a Premium account), a video or GIF mixed with other attachments, and anything while the switch is OFF.
 
 ### 6. Reading: mentions, posts, profiles and searches
