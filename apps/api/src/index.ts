@@ -6685,10 +6685,13 @@ api.post("/gmail/organize", async (req, res) => {
     const op = `${threads ? "thread" : "message"}_${step.bin ?? "modify"}`;
     const done: string[] = [];
     const failed: { id: string; error: string }[] = [];
+    // Google's own confirmation, when its MCP server asked for one and it was answered under the user's approval.
+    let googleAsked = "";
     for (const id of ids) {
       try {
         // `approved` only for the tool the user holds (gmail_tidy, claimed above): Google's own confirmation is answered for those calls alone.
-        await gmailProxy("POST", "/call", { accountId: account.id, op, params: step.bin ? { id } : { id, addLabelIds: add, removeLabelIds: remove }, approved: toolName === "gmail_tidy" }, 70_000);
+        const out = await gmailProxy("POST", "/call", { accountId: account.id, op, params: step.bin ? { id } : { id, addLabelIds: add, removeLabelIds: remove }, approved: toolName === "gmail_tidy" }, 70_000);
+        if (typeof out?.googleAsked === "string" && out.googleAsked) googleAsked = out.googleAsked;
         done.push(id);
       } catch (e: any) {
         // The account itself is the problem: nothing else will work either.
@@ -6698,7 +6701,7 @@ api.post("/gmail/organize", async (req, res) => {
       }
     }
     console.log(`[api] gmail: ${agentId} ${action} ${done.length}/${ids.length} ${threads ? "thread" : "message"}(s) as ${account.email}${taskWide ? " (approved for the rest of the task)" : ""}`);
-    res.json({ ok: true, action, threads, account: who, done, failed, ...(label ? { label } : {}) });
+    res.json({ ok: true, action, threads, account: who, done, failed, ...(label ? { label } : {}), ...(googleAsked ? { googleAsked } : {}) });
   } catch (e: any) {
     if (["scopes_missing", "grant_missing", "bad_id", "bad_labels", "bad_label_name", "label_exists"].includes(e?.code)) return res.status(e.status ?? 400).json({ error: e.code, message: e.message });
     console.error("[api] POST /gmail/organize failed", e?.message ?? e);

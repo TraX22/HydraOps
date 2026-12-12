@@ -154,7 +154,7 @@ export function toApiMessage(m: any): any {
     ...(html ? [{ partId: plain ? "1" : "0", mimeType: "text/html", filename: "", headers: [], body: { size: Buffer.byteLength(html), data: b64url(html) } }] : []),
   ];
   const files = (Array.isArray(m?.attachments) ? m.attachments : []).filter((a: any) => str(a?.id)).map((a: any, i: number) => ({
-    partId: str(a.partId) || String(texts.length + i), mimeType: str(a.mimeType) || "application/octet-stream", filename: str(a.filename) || "attachment", headers: [], body: { attachmentId: str(a.id), size: 0 },
+    partId: str(a.partId) || String(texts.length + i), mimeType: str(a.mimeType) || "application/octet-stream", filename: str(a.filename) || "attachment", headers: [], body: { attachmentId: str(a.id), size: 0, unreadable: true },
   }));
   const parts = [...texts, ...files];
   const payload = parts.length === 1 && !files.length

@@ -109,7 +109,8 @@ export function htmlToText(html: string): string {
   );
   return decodeEntities(text).replace(/[ \t]+/g, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 }
-export interface MailAttachment { name: string; type: string; size: number; id: string }
+/** `unreadable`: named by Google's MCP server, which gives neither its size nor its content. */
+export interface MailAttachment { name: string; type: string; size: number; id: string; unreadable?: boolean }
 /** The readable text of a message (plain text first, HTML as text otherwise) and its attachments. */
 export function bodyOf(msg: any): { text: string; attachments: MailAttachment[] } {
   const texts: string[] = [];
@@ -119,7 +120,7 @@ export function bodyOf(msg: any): { text: string; attachments: MailAttachment[] 
     if (!part || typeof part !== "object") return;
     if (Array.isArray(part.parts) && part.parts.length) { for (const p of part.parts) walk(p); return; }
     const mime = String(part.mimeType ?? "").toLowerCase();
-    if (part.filename && part.body?.attachmentId) { attachments.push({ name: String(part.filename), type: mime || "application/octet-stream", size: Number(part.body.size) || 0, id: String(part.body.attachmentId) }); return; }
+    if (part.filename && part.body?.attachmentId) { attachments.push({ name: String(part.filename), type: mime || "application/octet-stream", size: Number(part.body.size) || 0, id: String(part.body.attachmentId), ...(part.body.unreadable === true ? { unreadable: true } : {}) }); return; }
     if (mime === "text/plain" && part.body?.data) texts.push(b64(part.body.data));
     else if (mime === "text/html" && part.body?.data) htmls.push(b64(part.body.data));
   };
@@ -139,7 +140,11 @@ export function formatMessage(msg: any, bodyMax = BODY_MAX): string {
     `  To: ${headerOf(msg, "To") || "(none)"}${headerOf(msg, "Cc") ? ` · Cc: ${headerOf(msg, "Cc")}` : ""}`,
     text ? `  ${clip(text, bodyMax).replace(/\n/g, "\n  ")}` : "  (no readable text)",
   ];
-  if (attachments.length) lines.push(`  Attachments: ${attachments.map((a) => `${a.name} (${a.type}, ${Math.round(a.size / 1024)} KB, attachment id ${a.id})`).join("; ")}`);
+  const readable = attachments.filter((a) => !a.unreadable);
+  const named = attachments.filter((a) => a.unreadable);
+  if (readable.length) lines.push(`  Attachments: ${readable.map((a) => `${a.name} (${a.type}, ${Math.round(a.size / 1024)} KB, attachment id ${a.id})`).join("; ")}`);
+  // Through Google's MCP server: no id to ask with, so the agent does not try and tells the user where the file is.
+  if (named.length) lines.push(`  Attachments: ${named.map((a) => `${a.name} (${a.type})`).join("; ")}. Their content cannot be saved here: this account goes through Google's MCP server, which only names them. Tell the user which file it is; they open the message in Gmail.`);
   return lines.join("\n");
 }
 /** One message as a line: id, date, who, subject, the snippet. */
@@ -204,7 +209,7 @@ export const gmailReadTool: HydraTool = {
     account: z.string().min(3).describe("The address of the account, as gmail_accounts lists it."),
     action: z.enum(["message", "thread", "attachment", "labels"]),
     id: z.string().max(200).optional().describe("The message id (message, attachment) or the thread id (thread)."),
-    attachment: z.string().max(400).optional().describe("The attachment id, from the message's 'Attachments' line (attachment)."),
+    attachment: z.string().max(2000).optional().describe("The attachment id, from the message's 'Attachments' line (attachment)."),
     name: z.string().max(200).optional().describe("The file name to save the attachment under; by default the name it carries (attachment)."),
   }),
   execute: async ({ account, action, id, attachment, name }, ctx) => {
@@ -265,7 +270,9 @@ const messageFields = {
   forward: z.string().max(200).optional().describe("The id of a message to forward: its text and attachments are included after `text`."),
   attachments: z.array(z.string().max(200)).max(20).optional().describe("Files to attach, by the file name the conversation shows (the user's attachments or a file this task produced)."),
 };
-const describeResult = (r: any): string => [r.to?.length ? `to ${r.to.join(", ")}` : "", r.cc?.length ? `cc ${r.cc.join(", ")}` : "", r.bcc?.length ? `bcc ${r.bcc.join(", ")}` : "", `subject "${r.subject ?? ""}"`, r.attachments?.length ? `${r.attachments.length} attachment(s): ${r.attachments.join(", ")}` : "", Array.isArray(r.notes) && r.notes.length ? `note: ${r.notes.map(String).join("; ").slice(0, 600)}` : ""].filter(Boolean).join(" · ");
+/** Google's MCP server asked for its own confirmation and it was answered once, because the user had approved this very call. */
+const askedLine = (r: any): string => (typeof r?.googleAsked === "string" && r.googleAsked ? `Google asked for its own confirmation ("${r.googleAsked.slice(0, 120)}") and it was answered "allow once" under the user's approval of this call` : "");
+const describeResult = (r: any): string => [r.to?.length ? `to ${r.to.join(", ")}` : "", r.cc?.length ? `cc ${r.cc.join(", ")}` : "", r.bcc?.length ? `bcc ${r.bcc.join(", ")}` : "", `subject "${r.subject ?? ""}"`, r.attachments?.length ? `${r.attachments.length} attachment(s): ${r.attachments.join(", ")}` : "", Array.isArray(r.notes) && r.notes.length ? `note: ${r.notes.map(String).join("; ").slice(0, 600)}` : "", askedLine(r)].filter(Boolean).join(" · ");
 
 export const gmailDraftTool: HydraTool = {
   name: "gmail_draft",
@@ -385,6 +392,7 @@ async function organize(ctx: ToolContext | undefined, toolName: string, args: Re
       `${done.length} ${unit}${done.length === 1 ? "" : "s"} ${ORGANIZE_DONE[data.action] ?? data.action}${data.label ? ` "${data.label.name}"` : ""} in ${data.account?.email}${done.length ? `: ${done.join(", ")}` : ""}.`,
       ...(failed.length ? [`Not done for ${failed.length}: ${failed.map((f) => `${f.id} (${f.error})`).join("; ")}.`] : []),
       ...(data.action === "trash" ? ["Gmail keeps the bin for 30 days; gmail_organize with action untrash brings a message back."] : []),
+      ...(askedLine(data) ? [`${askedLine(data)}.`] : []),
     ].join("\n");
   } catch (e: any) {
     return `Not done: ${e?.message || e}`;
