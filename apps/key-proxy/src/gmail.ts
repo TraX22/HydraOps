@@ -432,6 +432,16 @@ export async function callOp(accountId: string, opName: unknown, params: unknown
   if (!account) throw new GmailError("no_such_account", "That Gmail account is not connected.", 404);
   if (!account.grants.includes(op.grant)) throw new GmailError("grant_missing", `${account.email} was not connected for "${op.grant}".`, 403);
   if (missingScopes([op.grant], account.scopes).length) throw new GmailError("scopes_missing", `${account.email} lacks the Google permission for this; connect it again with "${op.grant}".`, 403);
+  // An account Google's MCP server takes does not go back to the Gmail API for what the server
+  // lacks: that is the road Google's terms close for AI agents. The agent is told what to do instead.
+  const onServer = account.mcp?.ok === true && VIA !== "api";
+  if (onServer && !(op.kind === "read" ? canRead(op.name, {}) : canWrite(op.name))) {
+    const inGmail = typeof p.id === "string" && ID_RE.test(p.id) ? ` (https://mail.google.com/mail/?authuser=${encodeURIComponent(account.email)}#all/${p.id})` : "";
+    throw new GmailError("not_through_mcp",
+      op.name === "attachment" ? `${account.email} goes through Google's Gmail MCP server, which names a message's attachments and does not give their content. Tell the user which attachment it is: they open the message in Gmail${inGmail}.`
+        : op.name === "draft_delete" ? `${account.email} goes through Google's Gmail MCP server, which has no way to delete a draft. The user deletes it in Gmail's Drafts; gmail_draft update changes it.`
+          : `"${op.name}" is not available for ${account.email}, which goes through Google's Gmail MCP server.`, 409);
+  }
   const url = new URL(`${apiBase()}/gmail/v1/users/me${fillPath(op, p)}`);
   for (const key of op.query) {
     const v = p[key];
@@ -472,16 +482,7 @@ export async function callOp(accountId: string, opName: unknown, params: unknown
     payload = JSON.stringify({ name, labelListVisibility: "labelShow", messageListVisibility: "show" });
   }
   const token = await accessToken(accountId);
-  // An account Google's MCP server takes does not go back to the Gmail API for what the server
-  // lacks: that is the road Google's terms close for AI agents. The agent is told what to do instead.
   const viaMcp = account.mcp?.ok === true && VIA !== "api";
-  if (viaMcp && !(op.kind === "read" ? canRead(op.name, {}) : canWrite(op.name))) {
-    const inGmail = typeof p.id === "string" && ID_RE.test(p.id) ? ` (https://mail.google.com/mail/?authuser=${encodeURIComponent(account.email)}#all/${p.id})` : "";
-    throw new GmailError("not_through_mcp",
-      op.name === "attachment" ? `${account.email} goes through Google's Gmail MCP server, which names a message's attachments and does not give their content. Tell the user which attachment it is: they open the message in Gmail${inGmail}.`
-        : op.name === "draft_delete" ? `${account.email} goes through Google's Gmail MCP server, which has no way to delete a draft. The user deletes it in Gmail's Drafts; gmail_draft update changes it.`
-          : `"${op.name}" is not available for ${account.email}, which goes through Google's Gmail MCP server.`, 409);
-  }
   // Reading goes through Google's Gmail MCP server when it takes this account. A refusal is
   // remembered (the client is not marked as an agent, or the Gmail MCP API is not enabled in
   // its project) and the Gmail API answers instead, as it always did; it is asked again
