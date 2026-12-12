@@ -264,7 +264,7 @@ const messageFields = {
   forward: z.string().max(200).optional().describe("The id of a message to forward: its text and attachments are included after `text`."),
   attachments: z.array(z.string().max(200)).max(20).optional().describe("Files to attach, by the file name the conversation shows (the user's attachments or a file this task produced)."),
 };
-const describeResult = (r: any): string => [r.to?.length ? `to ${r.to.join(", ")}` : "", r.cc?.length ? `cc ${r.cc.join(", ")}` : "", r.bcc?.length ? `bcc ${r.bcc.join(", ")}` : "", `subject "${r.subject ?? ""}"`, r.attachments?.length ? `${r.attachments.length} attachment(s): ${r.attachments.join(", ")}` : ""].filter(Boolean).join(" · ");
+const describeResult = (r: any): string => [r.to?.length ? `to ${r.to.join(", ")}` : "", r.cc?.length ? `cc ${r.cc.join(", ")}` : "", r.bcc?.length ? `bcc ${r.bcc.join(", ")}` : "", `subject "${r.subject ?? ""}"`, r.attachments?.length ? `${r.attachments.length} attachment(s): ${r.attachments.join(", ")}` : "", Array.isArray(r.notes) && r.notes.length ? `note: ${r.notes.map(String).join("; ").slice(0, 600)}` : ""].filter(Boolean).join(" · ");
 
 export const gmailDraftTool: HydraTool = {
   name: "gmail_draft",

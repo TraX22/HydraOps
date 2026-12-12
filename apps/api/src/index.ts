@@ -6591,7 +6591,8 @@ api.post("/gmail/send", async (req, res) => {
       return res.status(403).json({ error: "not_approved", message: "Nothing is sent from Gmail without the user's approval of that exact message, and there is no approved gmail_send call matching this one." });
     }
     // The message goes in full, built from the approved fields: what the card showed is what is sent.
-    const out = await gmailProxy("POST", "/compose", { accountId: account.id, kind: "send", message: gmailMessageOf(args) }, 120_000);
+    // `approved`: this is the run of the call the user approved, so a confirmation Google asks for is answered once.
+    const out = await gmailProxy("POST", "/compose", { accountId: account.id, kind: "send", message: gmailMessageOf(args), approved: true }, 120_000);
     console.log(`[api] gmail: ${agentId} sent as ${account.email}`);
     res.json({ ok: true, account: { id: account.id, email: account.email }, ...out });
   } catch (e: any) {
@@ -6684,7 +6685,8 @@ api.post("/gmail/organize", async (req, res) => {
     const failed: { id: string; error: string }[] = [];
     for (const id of ids) {
       try {
-        await gmailProxy("POST", "/call", { accountId: account.id, op, params: step.bin ? { id } : { id, addLabelIds: add, removeLabelIds: remove } }, 70_000);
+        // `approved` only for the tool the user holds (gmail_tidy, claimed above): Google's own confirmation is answered for those calls alone.
+        await gmailProxy("POST", "/call", { accountId: account.id, op, params: step.bin ? { id } : { id, addLabelIds: add, removeLabelIds: remove }, approved: toolName === "gmail_tidy" }, 70_000);
         done.push(id);
       } catch (e: any) {
         // The account itself is the problem: nothing else will work either.

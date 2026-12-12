@@ -27,7 +27,7 @@ import { readFile, realpath, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import { KeystoreError, keyStoreDir, readStore, uploadsDir, writeStore } from "@hydraops/config";
 import { grantsCoveredBy, isGrant, missingScopes, opNamed, opsPublic, scopesFor, type GmailGrant, type GmailOp } from "./gmail-ops.js";
-import { GmailMcpError, canRead, readOp } from "./gmail-mcp.js";
+import { GmailMcpError, canRead, canWrite, composeOp, readOp, writeOp } from "./gmail-mcp.js";
 
 const authBase = () => (process.env.GOOGLE_AUTH_BASE || "https://accounts.google.com").replace(/\/$/, "");
 const tokenBase = () => (process.env.GOOGLE_TOKEN_BASE || process.env.GOOGLE_API_BASE || "https://oauth2.googleapis.com").replace(/\/$/, "");
@@ -393,6 +393,17 @@ export interface GmailCallResult {
   op: string;
   /** Gmail's answer as it came. */
   body: any;
+  /** The confirmation Google asked for before doing it, answered "allow once" because the user had approved this call. */
+  googleAsked?: string;
+}
+/** `approved`: this call is the run of one the user approved in HydraOps (the API says so); only then is a confirmation Google asks for answered. */
+export interface GmailCallOptions { approved?: boolean }
+/** A failure of Google's MCP server, as the error the rest of HydraOps knows. */
+function mcpFailure(e: GmailMcpError, what: string, email: string): GmailError {
+  if (e.kind === "not_found") return new GmailError("not_found", `Gmail has no such ${what} in ${email}.`, 404);
+  if (e.kind === "rate_limited") return new GmailError("rate_limited", "Google is rate limiting this for the moment; try again in a few minutes.", 429);
+  if (e.kind === "needs_confirmation") return new GmailError("google_confirmation", `${e.message} HydraOps answers Google's confirmation only for a call the user approved here, and this one was not held for approval.`, 409);
+  return new GmailError(e.kind === "refused" ? "mcp_refused" : "mcp_failed", e.message, e.status);
 }
 const ID_RE = /^[A-Za-z0-9_-]{1,200}$/;
 const PARAM_MAX = 2048;
@@ -405,7 +416,7 @@ const LABEL_NAME_MAX = 200;
  * filled from `params` under the table's rules (ids as Gmail spells them, only the listed
  * query parameters, maxResults within bounds). Nothing else about the request is the caller's.
  */
-export async function callOp(accountId: string, opName: unknown, params: unknown): Promise<GmailCallResult> {
+export async function callOp(accountId: string, opName: unknown, params: unknown, opts: GmailCallOptions = {}): Promise<GmailCallResult> {
   const op = opNamed(opName);
   if (!op) throw new GmailError("unknown_op", `"${String(opName).slice(0, 40)}" is not a Gmail operation HydraOps performs.`);
   const p: Record<string, unknown> = params && typeof params === "object" ? (params as any) : {};
@@ -466,9 +477,23 @@ export async function callOp(accountId: string, opName: unknown, params: unknown
     } catch (e) {
       if (!(e instanceof GmailMcpError)) throw e;
       if (e.kind === "refused" && VIA !== "mcp") await setMcp(accountId, { ok: false, at: new Date().toISOString(), why: e.message.slice(0, 300) }, account.email);
-      else if (e.kind === "not_found") throw new GmailError("not_found", `Gmail has no such ${op.name.startsWith("thread") ? "thread" : op.name.startsWith("draft") ? "draft" : "message"} in ${account.email}.`, 404);
-      else if (e.kind === "rate_limited") throw new GmailError("rate_limited", `Google is rate limiting this (${op.name}) for the moment; try again in a few minutes.`, 429);
-      else throw new GmailError(e.kind === "refused" ? "mcp_refused" : "mcp_failed", e.message, e.status);
+      else throw mcpFailure(e, op.name.startsWith("thread") ? "thread" : op.name.startsWith("draft") ? "draft" : "message", account.email);
+    }
+  }
+  // Writing too: labels, the bin, a new label. A confirmation Google asks for (archiving, the
+  // bin) is answered only when the API says the user approved this call.
+  if (op.kind === "write" && mcpWanted(account) && canWrite(op.name)) {
+    try {
+      const sent = payload ? JSON.parse(payload) : {};
+      const out = await writeOp(token, op.name, { id: typeof p.id === "string" ? p.id : undefined, add: sent.addLabelIds, remove: sent.removeLabelIds, name: sent.name }, opts.approved === true);
+      if (!account.mcp?.ok) await setMcp(accountId, { ok: true, at: new Date().toISOString() }, account.email);
+      console.log(`[key-proxy] gmail: ${op.name} as ${account.email}${p.id ? ` (${String(p.id).slice(0, 40)})` : ""}, through Google's MCP server${out.asked ? `; Google asked to confirm ("${out.asked.slice(0, 80)}") and was answered "allow once", the user having approved the call` : ""}`);
+      return { op: op.name, body: out.body, ...(out.asked ? { googleAsked: out.asked } : {}) };
+    } catch (e) {
+      if (!(e instanceof GmailMcpError)) throw e;
+      if (e.kind === "refused" && VIA !== "mcp") await setMcp(accountId, { ok: false, at: new Date().toISOString(), why: e.message.slice(0, 300) }, account.email);
+      else if (op.name === "label_create" && /exist|conflict|duplicate/i.test(e.message)) throw new GmailError("label_exists", "A label with that name already exists.", 409);
+      else throw mcpFailure(e, op.name.startsWith("thread") ? "thread" : "message", account.email);
     }
   }
   const { ok, status, body } = await fetchJson(url.toString(), {
@@ -504,7 +529,9 @@ export interface ComposeMessage {
   /** For draft_update: the draft replaced. */
   draftId?: unknown;
 }
-export interface ComposeResult { kind: "draft" | "draft_update" | "send"; id: string; messageId?: string; threadId?: string; to: string[]; cc: string[]; bcc: string[]; subject: string; attachments: string[] }
+export interface ComposeResult { kind: "draft" | "draft_update" | "send"; id: string; messageId?: string; threadId?: string; to: string[]; cc: string[]; bcc: string[]; subject: string; attachments: string[]; /** As in GmailCallResult. */ googleAsked?: string; /** What came out differently from what was asked, in words for the agent. */ notes?: string[] }
+/** The bare address of "Name <user@host>", as Google's MCP server wants its recipients. */
+const bareAddress = (a: string): string => (a.match(/<([^<>]+)>$/)?.[1] ?? a).trim();
 const TEXT_MAX = 100_000;
 const SUBJECT_MAX = 500;
 const RECIPIENTS_MAX = 50;
@@ -592,7 +619,7 @@ const attachmentsOf = (msg: any): { name: string; type: string; id: string; size
  * raw comes from outside. The API decides who may call what (sending only as the run of a
  * call the user approved); the grants decide what the account allows.
  */
-export async function compose(accountId: string, kind: "draft" | "draft_update" | "send", msg: ComposeMessage): Promise<ComposeResult> {
+export async function compose(accountId: string, kind: "draft" | "draft_update" | "send", msg: ComposeMessage, opts: GmailCallOptions = {}): Promise<ComposeResult> {
   const store = await load();
   const account = store.accounts.find((a) => a.id === accountId);
   if (!account) throw new GmailError("no_such_account", "That Gmail account is not connected.", 404);
@@ -615,6 +642,27 @@ export async function compose(accountId: string, kind: "draft" | "draft_update" 
   }
   let inReplyTo: string | undefined, references: string | undefined, threadId: string | undefined;
   const replyTo = String(msg.replyTo ?? "").trim();
+  // Through Google's Gmail MCP server when it takes this account: the same checked fields, sent
+  // with its own tools (it threads an answer and brings a forward's original itself).
+  if (mcpWanted(account)) {
+    const forwarded = String(msg.forward ?? "").trim();
+    if ((replyTo && !ID_RE.test(replyTo)) || (forwarded && !ID_RE.test(forwarded))) throw new GmailError("bad_id", "That is not a Gmail message id.");
+    if (to.length + cc.length + bcc.length > RECIPIENTS_MAX) throw new GmailError("bad_address", `Up to ${RECIPIENTS_MAX} recipients.`);
+    if (kind === "send" && !replyTo && !to.length && !cc.length && !bcc.length) throw new GmailError("no_recipient", "A message to send needs at least one recipient.");
+    if (kind === "send" && !forwarded && !text.trim() && !files.length) throw new GmailError("bad_text", "A message to send needs some text.");
+    const weight = files.reduce((n, f) => n + f.bytes.length, 0);
+    if (weight > ATTACHMENTS_TOTAL_MAX) throw new GmailError("bad_attachment", `The attachments weigh ${Math.round(weight / 1024 / 1024)} MB together; Gmail takes up to ${ATTACHMENTS_TOTAL_MAX / 1024 / 1024} MB.`);
+    try {
+      const out = await composeOp(await accessToken(accountId), kind, { to: to.map(bareAddress), cc: cc.map(bareAddress), bcc: bcc.map(bareAddress), subject, text, files, replyTo: replyTo || undefined, forward: forwarded || undefined, draftId: draftId || undefined }, opts.approved === true);
+      if (!account.mcp?.ok) await setMcp(accountId, { ok: true, at: new Date().toISOString() }, account.email);
+      console.log(`[key-proxy] gmail: ${kind === "send" ? "sent" : kind === "draft" ? "draft saved" : "draft changed"} as ${account.email}, through Google's MCP server: to ${out.to.join(", ") || "(nobody)"}, "${out.subject.slice(0, 60)}"${files.length ? `, ${files.length} attachment(s)` : ""}${out.asked ? `; Google asked to confirm ("${out.asked.slice(0, 80)}") and was answered "allow once", the user having approved the call` : ""}`);
+      return { kind, id: out.id, messageId: out.messageId, threadId: out.threadId, to: out.to, cc: out.cc, bcc: out.bcc, subject: out.subject, attachments: files.map((f) => f.name), ...(out.asked ? { googleAsked: out.asked } : {}), ...(out.notes.length ? { notes: out.notes } : {}) };
+    } catch (e) {
+      if (!(e instanceof GmailMcpError)) throw e;
+      if (e.kind === "refused" && VIA !== "mcp") await setMcp(accountId, { ok: false, at: new Date().toISOString(), why: e.message.slice(0, 300) }, account.email);
+      else throw mcpFailure(e, kind === "draft_update" ? "draft" : "message", account.email);
+    }
+  }
   if (replyTo) {
     const { body: orig } = await callOp(accountId, "message", { id: replyTo, format: "metadata", metadataHeaders: ["Message-ID", "References", "Subject", "From", "Reply-To"] });
     const h = headersOf(orig);
@@ -706,12 +754,12 @@ export async function handleControl(req: import("node:http").IncomingMessage, re
     if (path === "/app" && req.method === "POST") { const b = await readBody(req); await setApp(b.clientId, b.clientSecret); sendJson(res, 200, { ok: true }); return true; }
     if (path === "/connect" && req.method === "POST") { const b = await readBody(req); sendJson(res, 200, await startConnect(b.grants, String(b.redirectUri ?? ""))); return true; }
     if (path === "/grants" && req.method === "POST") { const b = await readBody(req); sendJson(res, 200, { ok: true, account: await setGrants(String(b.id ?? ""), b.grants) }); return true; }
-    if (path === "/call" && req.method === "POST") { const b = await readBody(req); sendJson(res, 200, await callOp(String(b.accountId ?? ""), b.op, b.params)); return true; }
+    if (path === "/call" && req.method === "POST") { const b = await readBody(req); sendJson(res, 200, await callOp(String(b.accountId ?? ""), b.op, b.params, { approved: b.approved === true })); return true; }
     if (path === "/compose" && req.method === "POST") {
       const b = await readBody(req);
       const kind = b.kind === "draft" || b.kind === "draft_update" || b.kind === "send" ? b.kind : null;
       if (!kind) throw new GmailError("bad_kind", "compose takes kind draft, draft_update or send.");
-      sendJson(res, 200, await compose(String(b.accountId ?? ""), kind, b.message && typeof b.message === "object" ? b.message : {}));
+      sendJson(res, 200, await compose(String(b.accountId ?? ""), kind, b.message && typeof b.message === "object" ? b.message : {}, { approved: b.approved === true }));
       return true;
     }
     if (path === "/finish" && req.method === "POST") { const b = await readBody(req); sendJson(res, 200, { ok: true, account: await finishConnect(String(b.code ?? ""), String(b.state ?? "")) }); return true; }
