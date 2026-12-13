@@ -582,7 +582,7 @@ export interface WebSearchSettings { searxngUrl: string | null; source: 'manual'
 
 export interface DockerEngine { available: boolean; engine?: string; version?: string; desktop?: boolean; reason?: 'not_installed' | 'not_running'; detail: string }
 export interface ServiceCatalogEntry { id: string; name: string; description: string; version: string; license: string; sizeMB: number; internet: 'web' | 'none'; port?: number }
-export interface InstalledService { id: string; name: string; version: string; image: string; hostPort?: number; internet: 'web' | 'none'; installedAt: string; by: string; origin?: 'catalog' | 'user' | 'agent'; gpu?: boolean; state: string; relayState?: string; url?: string }
+export interface InstalledService { id: string; name: string; version: string; image: string; hostPort?: number; internet: 'web' | 'none'; installedAt: string; by: string; origin?: 'catalog' | 'user' | 'agent'; gpu?: boolean; state: string; noWeb?: boolean; relayState?: string; url?: string }
 /** A recipe of the user's own ("My services"): what it asks for, or why this version cannot read it. */
 export interface MyServiceRecipe {
   id: string; savedAt: string; by?: string; recipe: unknown; problem?: string; needsNewer?: boolean;

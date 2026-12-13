@@ -42,6 +42,16 @@ export const EGRESS = "hydraops-egress";
 /** A second internal network, with addresses HydraOps chooses, where the proxy answers names at a fixed one. */
 export const DNS_NETWORK = "hydraops-dns";
 const DNS_SUBNETS = ["172.31.253.0/24", "10.253.53.0/24", "192.168.253.0/24"];
+/**
+ * The part of that network the engine hands out by itself: its upper half. The filter's fixed
+ * address is in the lower one, so no service is ever given it. Without this, when the engine
+ * starts every container at boot, a service can be handed the filter's address first, and the
+ * filter then does not start ("Address already in use"): every service that goes out to the
+ * web keeps running and reaches nothing.
+ */
+const dnsRange = (subnet: string) => subnet.replace(/\.0\/24$/, ".128/25");
+/** The gateway stays where the engine puts it on a network with no range of its own: at the first address. */
+const dnsGateway = (subnet: string) => subnet.replace(/\.0\/24$/, ".1");
 /** Changes when the proxy's code does: a proxy made by an earlier version is replaced. */
 const EGRESS_VERSION = "2";
 const LABEL = "org.hydraops.managed=1";
@@ -186,15 +196,56 @@ async function ensureDnsNetwork(): Promise<string | null> {
   if (n && (n.Internal !== true || !isOurs(n))) return null;
   if (!n) {
     for (const subnet of DNS_SUBNETS) {
-      const r = await engine(["network", "create", "--internal", "--subnet", subnet, "--label", LABEL, DNS_NETWORK], { timeoutMs: 30_000 });
+      const r = await engine(["network", "create", "--internal", "--subnet", subnet, "--gateway", dnsGateway(subnet), "--ip-range", dnsRange(subnet), "--label", LABEL, DNS_NETWORK], { timeoutMs: 30_000 });
       if (r.code === 0) break;
     }
     n = await inspect(DNS_NETWORK, "network");
     if (!n) return null;
   }
-  const subnet = String(n.IPAM?.Config?.[0]?.Subnet ?? "");
+  let subnet = String(n.IPAM?.Config?.[0]?.Subnet ?? "");
+  // A network an earlier version made hands out all of its addresses: it is made again.
+  if (/^\d+\.\d+\.\d+\.0\/24$/.test(subnet) && !n.IPAM?.Config?.[0]?.IPRange && await remakeDnsNetwork(subnet)) subnet = String((await inspect(DNS_NETWORK, "network"))?.IPAM?.Config?.[0]?.Subnet ?? "");
   const m = /^(\d+\.\d+\.\d+)\.0\/24$/.exec(subnet);
   return m ? `${m[1]}.2` : null;
+}
+
+/**
+ * Makes the names network again, on the same range, with the part the engine hands out kept
+ * away from the filter's address (see dnsRange). The engine cannot change that on a network
+ * that exists, so its containers are taken off it, it is removed and created, and they are put
+ * back: the filter at its fixed address, the services wherever the engine places them. A
+ * running service is without names for the second or two this takes. Nothing is done when a
+ * container that is not HydraOps' is on the network, and if the network cannot be made again
+ * the old one is put back as it was. False when it was left as it is.
+ */
+async function remakeDnsNetwork(subnet: string): Promise<boolean> {
+  const ps = await engine(["ps", "-a", "--filter", `network=${DNS_NETWORK}`, "--format", "{{.Names}}"], { timeoutMs: 20_000 });
+  if (ps.code !== 0) return false;
+  const names = ps.out.split("\n").map((x) => x.trim()).filter(Boolean);
+  for (const name of names) { const c = await inspect(name, "container"); if (!c || !isOurs(c)) return false; }
+  const fixed = subnet.replace(/\.0\/24$/, ".2");
+  const attach = async (withRange: boolean) => {
+    const made = await engine(["network", "create", "--internal", "--subnet", subnet, ...(withRange ? ["--gateway", dnsGateway(subnet), "--ip-range", dnsRange(subnet)] : []), "--label", LABEL, DNS_NETWORK], { timeoutMs: 30_000 });
+    if (made.code !== 0) return false;
+    // The filter first: with the old kind of network its address must be taken before a service is given it.
+    for (const name of [...names.filter((x) => x === EGRESS), ...names.filter((x) => x !== EGRESS)]) {
+      const r = await engine(["network", "connect", ...(name === EGRESS ? ["--ip", fixed] : []), DNS_NETWORK, name], { timeoutMs: 30_000 });
+      if (r.code !== 0) console.warn(`[api] services: ${name} could not be put back on the network ${DNS_NETWORK} (${why(r)})`);
+    }
+    return true;
+  };
+  for (const name of names) await engine(["network", "disconnect", "-f", DNS_NETWORK, name], { timeoutMs: 30_000 });
+  const gone = await engine(["network", "rm", DNS_NETWORK], { timeoutMs: 30_000 });
+  if (gone.code !== 0) {
+    // Still there: its containers go back on it as they were.
+    for (const name of [...names.filter((x) => x === EGRESS), ...names.filter((x) => x !== EGRESS)]) await engine(["network", "connect", ...(name === EGRESS ? ["--ip", fixed] : []), DNS_NETWORK, name], { timeoutMs: 30_000 });
+    console.warn(`[api] services: the network ${DNS_NETWORK} could not be made again (${why(gone)}); it stays as it was`);
+    return false;
+  }
+  if (await attach(true)) { console.log(`[api] services: the network ${DNS_NETWORK} was made again so that no service is given the filter's address (${names.length} container(s) put back)`); return true; }
+  await attach(false);
+  console.warn(`[api] services: the network ${DNS_NETWORK} could not be made with a range of its own; it was put back as it was`);
+  return false;
 }
 
 /** The proxy, running; and the address where it answers names, when it does. */
@@ -688,6 +739,11 @@ export async function installAgentRecipe(raw: unknown, by: string): Promise<Inst
 const PROBE_NAME = "example.com";
 export type EgressNames = "absent" | "ok" | "host_offline" | "restarted" | "still_failing";
 
+/** True when the filter is stopped because the engine could not give it its address: it did not stop, it never started. */
+function egressLostItsAddress(c: any): boolean {
+  return !c?.State?.Running && /address already in use/i.test(String(c?.State?.Error ?? ""));
+}
+
 /** True when a name resolves from this process within a few seconds. */
 async function hostResolvesNames(): Promise<boolean> {
   try { return await Promise.race([dnsPromises.lookup(PROBE_NAME, { family: 4 }).then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 8_000))]); }
@@ -713,9 +769,21 @@ async function egressResolvesNames(): Promise<boolean> {
  */
 export function healEgressNames(hostResolves: () => Promise<boolean> = hostResolvesNames): Promise<EgressNames> {
   return inTurn(async () => {
-    const c = await inspect(EGRESS, "container");
-    if (!c || !isOurs(c) || !c.State?.Running) return "absent";
-    if (await egressResolvesNames()) return "ok";
+    let c = await inspect(EGRESS, "container");
+    if (!c || !isOurs(c)) return "absent";
+    // The names network of an earlier version is made again here too, before the next start of
+    // the engine can hand the filter's address to a service; and a filter that start left without
+    // its address is started. One the user stopped is left stopped.
+    const lost = egressLostItsAddress(c);
+    if (await inspect(DNS_NETWORK, "network")) await ensureDnsNetwork();
+    if (lost) {
+      console.warn(`[api] services: the filter ${EGRESS} did not start because a service had been given its address: starting it`);
+      const r = await engine(["start", EGRESS], { timeoutMs: 60_000 });
+      if (r.code !== 0) { console.warn(`[api] services: the filter could not be started (${why(r)})`); return "still_failing"; }
+      c = await inspect(EGRESS, "container");
+    }
+    if (!c?.State?.Running) return "absent";
+    if (await egressResolvesNames()) return lost ? "restarted" : "ok";
     if (!(await hostResolves())) return "host_offline";
     console.warn(`[api] services: the filter ${EGRESS} cannot resolve names and this computer can: restarting it`);
     const r = await engine(["restart", EGRESS], { timeoutMs: 60_000 });
@@ -774,7 +842,7 @@ export function uninstallService(id: string, dropData: boolean): Promise<void> {
   });
 }
 
-export interface ServiceStatus extends InstalledService { state: string; relayState?: string; url?: string }
+export interface ServiceStatus extends InstalledService { state: string; relayState?: string; url?: string; /** It goes out to the web and the filter it goes out through is not running: it reaches nothing. */ noWeb?: true }
 
 /** The installed services as their containers stand now. */
 export async function installedServices(): Promise<ServiceStatus[]> {
@@ -786,6 +854,7 @@ export async function installedServices(): Promise<ServiceStatus[]> {
   return list.map(({ secrets: _s, ...s }) => ({
     ...s, state: ps.code === 0 ? (states.get(containerOf(s.id)) ?? "missing") : "unknown",
     ...(s.hostPort !== undefined ? { relayState: states.get(relayOf(s.id)) ?? "missing", url: `http://127.0.0.1:${s.hostPort}` } : {}),
+    ...(ps.code === 0 && s.internet === "web" && states.get(containerOf(s.id)) === "running" && states.get(EGRESS) !== "running" ? { noWeb: true as const } : {}),
   }));
 }
 

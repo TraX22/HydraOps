@@ -79,6 +79,12 @@ Un servicio que sale a la web (SearXNG, Crawl4AI) lo hace por el filtro de Hydra
 docker restart hydraops-egress
 ```
 
+Hay un segundo camino al mismo resultado. Cuando el motor arranca todos los contenedores al encender, puede darle la dirección del filtro a un servicio antes de que el filtro arranque, y entonces el filtro queda parado: `docker ps -a` muestra `hydraops-egress` como terminado. La tarjeta de Docker marca cada servicio que queda aislado como **sin salida a la web**. Desde la 0.1.131 HydraOps mantiene esa dirección fuera del alcance de los servicios y arranca el filtro solo. En una versión anterior, pará en **Herramientas → Docker** los servicios que salen a la web, arrancá el filtro y volvé a arrancar los servicios:
+
+```bash
+docker start hydraops-egress
+```
+
 ## Una conexión (servidor MCP) no conecta
 
 Abrí **Herramientas → Conexiones** y mirá su estado. *Ningún agente la usa todavía*: dásela a un agente en Agentes → Herramientas; un worker solo arranca los servidores que tienen sus agentes. *Sin respuesta · se reintenta sola*: la aplicación que maneja está cerrada (abrí Blender, iniciá el servidor del add-on) o falta el lanzador; **Ver** dice si `uvx`, `npx` o `docker` está instalado y cómo conseguirlo. No hace falta reiniciar nada: se reintenta en la próxima tarea. El primer arranque de un servidor puede tardar un minuto o más, mientras se descarga.
