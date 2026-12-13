@@ -28,9 +28,14 @@ const META = {
   "io.modelcontextprotocol/clientCapabilities": { elicitation: { form: {} } },
 };
 
-/** A failure of the server: `refused` when it does not take this account's token at all. */
+/**
+ * A failure of the server: `refused` when it does not take this account's token at all,
+ * `unreachable` when it gave no answer of its own (no network, a timeout, a 5xx).
+ */
 export class GmailMcpError extends Error {
-  constructor(public kind: "refused" | "not_found" | "rate_limited" | "needs_confirmation" | "failed", message: string, public status = 502) { super(message); }
+  constructor(public kind: "refused" | "unreachable" | "not_found" | "rate_limited" | "needs_confirmation" | "failed", message: string, public status = 502) { super(message); }
+  /** The call was sent and no answer came in time: whether the server did it is not known. */
+  timedOut = false;
 }
 
 const textOfResult = (result: any): string => (Array.isArray(result?.content) ? result.content : []).filter((c: any) => c?.type === "text").map((c: any) => String(c.text ?? "")).join("\n").trim();
@@ -93,12 +98,19 @@ export async function callTool(token: string, name: string, args: Record<string,
 async function once(token: string, name: string, params: Record<string, unknown>, timeoutMs: number): Promise<any> {
   let r: { status: number; body: any };
   try { r = await rpc(token, "tools/call", params, timeoutMs); }
-  catch (e: any) { throw new GmailMcpError("failed", `Google's Gmail MCP server did not answer (${e?.name === "TimeoutError" ? "timed out" : e?.message ?? e}).`, 503); }
+  catch (e: any) {
+    const timedOut = e?.name === "TimeoutError";
+    const err = new GmailMcpError("unreachable", `Google's Gmail MCP server did not answer (${timedOut ? "timed out" : e?.message ?? e}).`, 503);
+    err.timedOut = timedOut;
+    throw err;
+  }
   const result = r.body?.result;
   const said = (textOfResult(result) || String(r.body?.error?.message ?? "")).slice(0, 300);
   // The token is not taken: the client is not marked as an agent, the Gmail MCP API is not
   // enabled in its project, or the sign-in lacks a permission the tool needs.
   if (r.status === 401 || r.status === 403) throw new GmailMcpError("refused", said || `Google's Gmail MCP server refused the connection (${r.status}).`, r.status);
+  // A 5xx is the server (or what stands in front of it) in trouble, not its word on this account.
+  if (r.status >= 500) throw new GmailMcpError("unreachable", `Google's Gmail MCP server is not answering for the moment (${r.status}${said ? `: ${said.slice(0, 120)}` : ""}).`, 503);
   if (r.status === 429) throw new GmailMcpError("rate_limited", said || "Google is rate limiting this for the moment.", 429);
   if (r.status === 404 || ((result?.isError || r.body?.error) && /not found|no such|does not exist/i.test(said))) throw new GmailMcpError("not_found", said || "Not found.", 404);
   if (r.body?.error) throw new GmailMcpError("failed", said || `Google's Gmail MCP server answered an error (${r.body.error.code ?? r.status}).`, r.status >= 400 ? r.status : 502);

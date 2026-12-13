@@ -405,6 +405,16 @@ export interface GmailCallOptions { approved?: boolean }
  * a failure there is told as it is.
  */
 const notTaken = (e: GmailMcpError, a: GmailAccount): boolean => e.kind === "refused" || (!a.mcp?.ok && e.kind === "failed");
+/**
+ * Whether the server could not be reached (no network, a timeout, a 5xx) for an account it has
+ * not taken. That says nothing about the account: the Gmail API answers this call, nothing is
+ * recorded, so no notice sends the user to Google Cloud, and the server is asked at the next call.
+ */
+function outOfReach(e: GmailMcpError, a: GmailAccount): boolean {
+  if (a.mcp?.ok || e.kind !== "unreachable" || VIA === "mcp") return false;
+  console.log(`[key-proxy] gmail: Google's Gmail MCP server could not be reached for ${a.email} (${e.message.slice(0, 120)}); the Gmail API answers this call and the server is asked again at the next one`);
+  return true;
+}
 /** A failure of Google's MCP server, as the error the rest of HydraOps knows. */
 function mcpFailure(e: GmailMcpError, what: string, email: string): GmailError {
   if (e.kind === "not_found") return new GmailError("not_found", `Gmail has no such ${what} in ${email}.`, 404);
@@ -495,7 +505,7 @@ export async function callOp(accountId: string, opName: unknown, params: unknown
     } catch (e) {
       if (!(e instanceof GmailMcpError)) throw e;
       if (notTaken(e, account) && VIA !== "mcp") await setMcp(accountId, { ok: false, at: new Date().toISOString(), why: e.message.slice(0, 300) }, account.email);
-      else throw mcpFailure(e, op.name.startsWith("thread") ? "thread" : op.name.startsWith("draft") ? "draft" : "message", account.email);
+      else if (!outOfReach(e, account)) throw mcpFailure(e, op.name.startsWith("thread") ? "thread" : op.name.startsWith("draft") ? "draft" : "message", account.email);
     }
   }
   // Writing too: labels, the bin, a new label. A confirmation Google asks for (archiving, the
@@ -511,7 +521,7 @@ export async function callOp(accountId: string, opName: unknown, params: unknown
       if (!(e instanceof GmailMcpError)) throw e;
       if (notTaken(e, account) && VIA !== "mcp") await setMcp(accountId, { ok: false, at: new Date().toISOString(), why: e.message.slice(0, 300) }, account.email);
       else if (op.name === "label_create" && /exist|conflict|duplicate/i.test(e.message)) throw new GmailError("label_exists", "A label with that name already exists.", 409);
-      else throw mcpFailure(e, op.name.startsWith("thread") ? "thread" : "message", account.email);
+      else if (!outOfReach(e, account)) throw mcpFailure(e, op.name.startsWith("thread") ? "thread" : "message", account.email);
     }
   }
   const { ok, status, body } = await fetchJson(url.toString(), {
@@ -678,7 +688,9 @@ export async function compose(accountId: string, kind: "draft" | "draft_update" 
     } catch (e) {
       if (!(e instanceof GmailMcpError)) throw e;
       if (notTaken(e, account) && VIA !== "mcp") await setMcp(accountId, { ok: false, at: new Date().toISOString(), why: e.message.slice(0, 300) }, account.email);
-      else throw mcpFailure(e, kind === "draft_update" ? "draft" : "message", account.email);
+      // A send that got no answer in time may have gone out: it is not sent again by the other road.
+      else if (kind === "send" && e.timedOut) throw new GmailError("mcp_failed", `Google's Gmail MCP server did not answer in time, so it is not known whether the message was sent. Look in the Sent folder of ${account.email} before sending it again.`, 503);
+      else if (!outOfReach(e, account)) throw mcpFailure(e, kind === "draft_update" ? "draft" : "message", account.email);
     }
   }
   if (replyTo) {
