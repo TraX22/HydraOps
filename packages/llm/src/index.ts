@@ -1,6 +1,7 @@
 import { generateText as vercelGenerateText, stepCountIs, CoreMessage, tool, NoSuchToolError, asSchema } from 'ai';
 import { Agent } from "undici";
 import { createOpenAI } from '@ai-sdk/openai';
+import { withRepetitionCut, repetitionCutOn, type RepeatFound } from './repetition.js';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createMistral } from '@ai-sdk/mistral';
@@ -550,7 +551,7 @@ function isAnthropicOnOpenRouter(config: LLMConfig): boolean {
 /**
  * Factory function that returns the appropriate model based on the configuration
  */
-function getModel(config: LLMConfig, call: { stableTools?: string[] } = {}) {
+function getModel(config: LLMConfig, call: { stableTools?: string[]; onRepeat?: (found: RepeatFound) => void } = {}) {
   const modelName = config.provider === 'google' 
     ? config.model.replace('models/', '') 
     : config.model;
@@ -565,7 +566,9 @@ function getModel(config: LLMConfig, call: { stableTools?: string[] } = {}) {
         apiKey: config.apiKey,
         // Explicit default so the proxy rewrite also applies when baseURL is unset
         baseURL: proxied(config.baseURL || 'https://api.openai.com/v1'),
-        fetch: isAnthropicOnOpenRouter(config) ? withPromptCache(patientFetch()) : patientFetch(),
+        // A local model that loops is stopped as soon as it is seen repeating itself (see repetition.ts).
+        fetch: isAnthropicOnOpenRouter(config) ? withPromptCache(patientFetch())
+          : config.provider === 'local' && call.onRepeat ? withRepetitionCut(patientFetch(), call.onRepeat) : patientFetch(),
       });
       // The default callable targets OpenAI's Responses API (/v1/responses).
       // Compatible servers (llama.cpp, Groq, xAI, OpenRouter) only implement
@@ -1111,7 +1114,12 @@ async function generateTextInner(
   // The round watchdog aborts through its own controller, joined with the caller's signal.
   const roundMs = Number(opts.roundTimeoutMs) > 0 ? Number(opts.roundTimeoutMs) : 0;
   const watchdog = roundMs ? new AbortController() : null;
-  const abortSignal = watchdog ? joinSignals(opts.abortSignal, watchdog.signal) : opts.abortSignal;
+  // A local model found repeating itself is stopped through a controller of its own too.
+  const repeatCut = config.provider === 'local' && repetitionCutOn() ? new AbortController() : null;
+  let repeated: RepeatFound | undefined;
+  const onRepeat = repeatCut ? (found: RepeatFound) => { repeated = found; repeatCut.abort(new Error('model repeating')); } : undefined;
+  const timed = watchdog ? joinSignals(opts.abortSignal, watchdog.signal) : opts.abortSignal;
+  const abortSignal = repeatCut ? joinSignals(timed, repeatCut.signal) : timed;
   let roundTimer: ReturnType<typeof setTimeout> | undefined;
   let round = 0;
   let toolsRunning = 0;
@@ -1233,7 +1241,7 @@ async function generateTextInner(
       );
     }
 
-    const model = getModel(config, { stableTools: opts.stableTools });
+    const model = getModel(config, { stableTools: opts.stableTools, onRepeat });
 
     const isThinkingModel = config.model.toLowerCase().includes('thinking') || config.model.toLowerCase().includes('thought');
     const providerOptions: any = (config.provider === 'google' && isThinkingModel)
@@ -1514,6 +1522,11 @@ async function generateTextInner(
       const minutes = Math.round(roundMs / 6000) / 10;
       console.warn(`[LLM] ${config.model} gave no answer in ${minutes} min (round ${round}): call aborted.`);
       return { text: '', usage: spent, success: false, errorCode: 'llm_timeout', error: `The model gave no answer within ${minutes} minutes (round ${round}).` };
+    }
+    if (repeatCut?.signal.aborted && repeated) {
+      const detail = `the same ${repeated.period} characters ${repeated.times} times in a row in its ${repeated.where}, round ${round}`;
+      console.warn(`[LLM] ${config.model} was repeating itself (${detail}): call stopped.`);
+      return { text: '', usage: spent, success: false, errorCode: 'model_repeating', error: `The model got stuck repeating itself (${detail}) and the call was stopped. Try again, or give this agent another model if it happens again.` };
     }
     if (abortSignal?.aborted) {
       console.log(`[LLM] Call to ${config.model} aborted.`);
