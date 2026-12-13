@@ -1035,6 +1035,8 @@
     },
     "docker": {
       "state": {"running": "andando", "exited": "parado", "created": "creado", "restarting": "reiniciándose", "paused": "en pausa"},
+      "noWeb": "sin salida a la web",
+      "noWebHelp": "El filtro web de HydraOps no está corriendo, así que este servicio no llega a nada en internet. HydraOps intenta arrancarlo solo; si sigue así, pará el servicio y arrancalo de nuevo.",
       "description": "Servicios que HydraOps corre para vos en contenedores",
       "not_installed": "No instalado",
       "not_running": "No está corriendo",

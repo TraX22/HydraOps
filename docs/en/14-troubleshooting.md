@@ -79,6 +79,12 @@ A service that goes out to the web (SearXNG, Crawl4AI) does it through HydraOps'
 docker restart hydraops-egress
 ```
 
+There is a second way to the same result. When the engine starts every container at boot, it can hand the filter's address to a service before the filter starts, and the filter then stays stopped: `docker ps -a` shows `hydraops-egress` as exited. The Docker card marks each service this leaves cut off as **no way out to the web**. From 0.1.131 HydraOps keeps that address out of the services' reach and starts the filter by itself. On an older version, stop in **Tools → Docker** the services that go out to the web, start the filter, and start the services again:
+
+```bash
+docker start hydraops-egress
+```
+
 ## A connection (MCP server) does not connect
 
 Open **Tools → Connections** and look at its state. *No agent uses it yet*: give it to an agent in Agents → Tools; a worker only starts the servers its agents were given. *No answer · retried automatically*: the application it drives is closed (open Blender, start the add-on's server) or the launcher is missing; **View** says whether `uvx`, `npx` or `docker` is installed and how to get it. Nothing needs restarting: it is retried on the next task. The first start of a server can take a minute or more, while it downloads itself.
