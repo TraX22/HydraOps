@@ -17,6 +17,7 @@
       "malformed_model_response": "⚠️ The model returned a malformed response (internal tool syntax). Try again or rephrase your request.",
       "task_timed_out": "⚠️ The task timed out: its worker never finished it (it may have restarted mid-task). Please send it again.",
       "llm_timeout": "⏱️ The model did not answer in time: one round went past the longest answer allowed (10 minutes in the cloud, 15 with the local model; set in Config). Try again, with a narrower request or a faster model for this agent.",
+      "model_repeating": "🔁 The model got stuck repeating the same text and the call was stopped, so it did not keep the computer busy until the time limit. Try again; if it happens again with this task, give this agent another model.",
       "cron_sources_unread": "📭 The scheduled task did not open its sources this time, so it delivered nothing: an answer written without reading them could be made up. It will try again at its next run.",
       "chatgpt_limit": "⚠️ The weekly cap you set for HydraOps in your ChatGPT plan is used up. Raise it in ChatGPT → Settings → Usage, or switch this agent to another model (/model). Nothing was charged.",
       "continuation_limit": "ℹ️ This task already chained 20 continuations after your decisions, so the agent is not called again. The calls you approved did run: {{reason}}. To go on, send a new message."
