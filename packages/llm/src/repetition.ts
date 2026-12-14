@@ -75,9 +75,13 @@ export const repetitionCutOn = (): boolean => process.env.HYDRA_LLM_REPEAT_CUT !
  * plain answer it would have been. When the model is found repeating itself, `onRepeat` is
  * called and the call ends there. A server that does not take the stream gets the call as
  * it was.
+ *
+ * A model that stops by itself with no answer and no tool call is asked once more: a local
+ * model now and then writes its tool call inside its reasoning, where the server does not
+ * read it, and the same request seldom ends that way twice.
  */
 export function withRepetitionCut(baseFetch: typeof fetch, onRepeat: (found: RepeatFound) => void): typeof fetch {
-  return (async (input: any, init?: any) => {
+  const send = async (input: any, init: any, again: boolean): Promise<Response> => {
     const url = typeof input === 'string' ? input : String(input?.url ?? input);
     let body: any = null;
     try { body = typeof init?.body === 'string' ? JSON.parse(init.body) : null; } catch { body = null; }
@@ -161,7 +165,12 @@ export function withRepetitionCut(baseFetch: typeof fetch, onRepeat: (found: Rep
     if (reasoning) message[reasoningKey] = reasoning;
     const made = calls.filter(Boolean);
     // An answer with nothing in it is told apart from one lost on the way.
-    if (!content && !made.length) console.warn(`[LLM] The local model ended with no answer and no tool call (${reasoning.length} characters of reasoning, finish_reason ${finish ?? "none"}).`);
+    if (!content && !made.length) {
+      // Out of tokens is not a slip: asking again would end the same way.
+      const retry = !again && finish !== "length" && !init?.signal?.aborted;
+      console.warn(`[LLM] The local model ended with no answer and no tool call (${reasoning.length} characters of reasoning, finish_reason ${finish ?? "none"})${retry ? ": asking once more" : ""}.`);
+      if (retry) return send(input, init, true);
+    }
     if (made.length) message.tool_calls = made;
     const whole = {
       ...head,
@@ -174,5 +183,6 @@ export function withRepetitionCut(baseFetch: typeof fetch, onRepeat: (found: Rep
     headers.delete('content-length');
     headers.delete('content-encoding');
     return new Response(JSON.stringify(whole), { status: 200, headers });
-  }) as typeof fetch;
+  };
+  return ((input: any, init?: any) => send(input, init, false)) as typeof fetch;
 }
