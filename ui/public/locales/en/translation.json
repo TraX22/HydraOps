@@ -1246,6 +1246,35 @@
       },
       "newScopes": "X added read permissions (lists, Spaces) this account does not have yet: connect it again so the agents can use them ({{scopes}})."
     },
+    "drive": {
+      "name": "Google Drive",
+      "description": "Your files: the agents search, read and download them, as far as you allow",
+      "sameClient": "It is the client the Gmail card uses, and it is changed there. In its Google Cloud project, enable the Google Drive API and the",
+      "appHint": "The same client serves Gmail and Drive. Create it in your own Google Cloud project (type \"Desktop app\", with \"Use this client for an AI-powered agent\" ticked) and, in that project, enable the Google Drive API and the",
+      "connectTitle": "Connect a Google Drive account",
+      "levelsHint": "How far may the agents reach in this Drive? Google is asked for that and nothing more. It is changed later by signing in again.",
+      "levels": {
+        "own": "Only HydraOps' files",
+        "read": "The whole Drive, read only",
+        "full": "The whole Drive"
+      },
+      "levelsHelp": {
+        "own": "The files HydraOps creates itself. The rest of your Drive stays out of its sight. Recommended to start with.",
+        "read": "Search, read and download any of your files and those shared with you. Nothing can be changed.",
+        "full": "Any of your files, to read and to change. Google gives this permission in one piece: choose it only if the agents have to work on files you already have."
+      },
+      "reaches": "Reaches:",
+      "change": "change",
+      "refused": "Google's Drive server refused this account. In the Google Cloud project of your client, enable the Google Drive API and the Google Drive MCP API, and check that the client has \"Use this client for an AI-powered agent\" ticked.",
+      "checkAgain": "Check again",
+      "disconnectConfirm": "Disconnect {{email}} from Drive? Its Drive tokens are deleted here and no agent can use it until you connect it again. Gmail is not touched.",
+      "approvalHint": "Searching, reading and downloading ask for no approval: nothing changes in your Drive. A file may have been written by someone else, so what is read reaches the agents as outside content.",
+      "errors": {
+        "scope_missing": "Google did not grant access to Drive. Connect again and tick the permission.",
+        "other_account": "You signed in with another account. Start again and choose the right one on Google's account picker.",
+        "drive_reauth_required": "That account's session expired: connect it again."
+      }
+    },
     "gmail": {
       "name": "Gmail",
       "description": "Your mailboxes: the agents read them, write drafts and, with your approval, send",

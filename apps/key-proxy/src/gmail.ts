@@ -27,15 +27,12 @@ import { readFile, realpath, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import { KeystoreError, keyStoreDir, readStore, uploadsDir, writeStore } from "@hydraops/config";
 import { grantsCoveredBy, isGrant, missingScopes, opNamed, opsPublic, scopesFor, type GmailGrant, type GmailOp } from "./gmail-ops.js";
-import { GmailMcpError, type GoogleAnswer, type GoogleQuestion, canRead, canWrite, composeOp, readOp, writeOp } from "./gmail-mcp.js";
+import { GoogleError as GmailError, REAUTH_CODES, authBase, checkRedirectUri, errorCode, errorMessage, fetchJson, fromApi, readBody, registerService, sendJson, tokenBase, tokenRequest, usedElsewhere, whoAmI, type GoogleClient } from "./google-client.js";
+import { GmailMcpError, type GoogleAnswer, canRead, canWrite, composeOp, readOp, writeOp } from "./gmail-mcp.js";
 
-const authBase = () => (process.env.GOOGLE_AUTH_BASE || "https://accounts.google.com").replace(/\/$/, "");
-const tokenBase = () => (process.env.GOOGLE_TOKEN_BASE || process.env.GOOGLE_API_BASE || "https://oauth2.googleapis.com").replace(/\/$/, "");
 const apiBase = () => (process.env.GOOGLE_API_BASE || "https://gmail.googleapis.com").replace(/\/$/, "");
-const userinfoBase = () => (process.env.GOOGLE_API_BASE || "https://www.googleapis.com").replace(/\/$/, "");
 const SIGNIN_TIMEOUT_MS = 10 * 60_000;
 const REFRESH_AHEAD_MS = 5 * 60_000;
-const FETCH_TIMEOUT_MS = 20_000;
 export const STORE_FILE = path.join(keyStoreDir, "gmail.json");
 
 export interface GmailAccount {
@@ -76,11 +73,7 @@ export interface GmailStatus {
   lastError?: string;
 }
 
-export class GmailError extends Error {
-  constructor(public code: string, message: string, public status = 400) { super(message); }
-  /** With `google_confirmation`: the question Google asks the user, to be shown and answered. Nothing has run. */
-  question?: GoogleQuestion;
-}
+export { GmailError };
 function safeMessage(e: unknown, fallback: string): string {
   if (e instanceof GmailError) return e.message;
   console.error(`[key-proxy] gmail: ${fallback}:`, e instanceof Error ? e.message : e);
@@ -106,6 +99,9 @@ async function save(store: Store): Promise<void> {
   cache = store;
   await writeStore(STORE_FILE, store);
 }
+/** The user's OAuth client, for the other Google services (drive.ts). */
+export async function googleClient(): Promise<GoogleClient> { const s = await load(); return { clientId: s.clientId, clientSecret: s.clientSecret }; }
+registerService("gmail", async (id) => (await load()).accounts.some((a) => a.id === id && a.status === "connected"));
 /** Test hooks: forget the cached store, or delete the file. */
 export function resetGmailCache(): void { cache = null; }
 export async function forgetGmail(): Promise<void> { cancelConnect(); cache = null; lastError = undefined; await unlink(STORE_FILE).catch(() => {}); }
@@ -121,46 +117,6 @@ export async function setApp(clientId: string, clientSecret?: string): Promise<v
   if (!secret) throw new GmailError("no_secret", "The client secret is needed with a new client id.");
   await save({ ...store, clientId: id, clientSecret: secret });
   lastError = undefined;
-}
-
-// ─── HTTP helpers ───────────────────────────────────────────────────────────
-
-async function fetchJson(url: string, init: RequestInit = {}, timeoutMs = FETCH_TIMEOUT_MS): Promise<{ ok: boolean; status: number; body: any }> {
-  const res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
-  const text = await res.text();
-  let body: any = null;
-  try { body = text ? JSON.parse(text) : null; } catch { body = { raw: text.slice(0, 500) }; }
-  return { ok: res.ok, status: res.status, body };
-}
-const errorCode = (b: any): string | undefined => (typeof b?.error === "string" ? b.error : typeof b?.error?.status === "string" ? b.error.status.toLowerCase() : typeof b?.error?.code === "number" ? `http_${b.error.code}` : undefined);
-const errorMessage = (b: any, fallback: string): string => (typeof b?.error_description === "string" ? b.error_description : typeof b?.error?.message === "string" ? b.error.message : fallback);
-
-const REAUTH_CODES = new Set(["invalid_grant", "invalid_client", "unauthorized_client"]);
-
-/** The token endpoint, with the client's id and secret in the form (Google's way). */
-async function tokenRequest(store: Store, form: Record<string, string>): Promise<any> {
-  if (!store.clientId || !store.clientSecret) throw new GmailError("app_not_configured", "The Google OAuth client's id and secret are not set.", 400);
-  const { ok, status, body } = await fetchJson(`${tokenBase()}/token`, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
-    body: new URLSearchParams({ ...form, client_id: store.clientId, client_secret: store.clientSecret }).toString(),
-  });
-  if (!ok) throw new GmailError(errorCode(body) || `http_${status}`, errorMessage(body, `Google's token endpoint answered ${status}.`), status);
-  if (typeof body?.access_token !== "string" || typeof body?.expires_in !== "number") {
-    throw new GmailError("invalid_token_response", "Google returned incomplete credentials; connect the account again.");
-  }
-  return body;
-}
-
-/** Who the token belongs to: Google's account id, the address, the name and the picture. */
-async function whoAmI(accessToken: string): Promise<{ id: string; email: string; name: string; avatar?: string }> {
-  const { ok, status, body } = await fetchJson(`${userinfoBase()}/oauth2/v3/userinfo`, {
-    headers: { authorization: `Bearer ${accessToken}`, accept: "application/json" },
-  });
-  if (!ok || typeof body?.sub !== "string" || typeof body?.email !== "string") {
-    throw new GmailError(errorCode(body) || `http_${status}`, errorMessage(body, `Google did not say which account signed in (${status}).`), status);
-  }
-  return { id: body.sub, email: body.email.toLowerCase(), name: typeof body.name === "string" && body.name ? body.name : body.email, avatar: typeof body.picture === "string" ? body.picture : undefined };
 }
 
 // ─── Connecting an account ──────────────────────────────────────────────────
@@ -181,18 +137,6 @@ function cleanGrants(raw: unknown): GmailGrant[] {
   const list = Array.isArray(raw) ? raw.filter(isGrant) : [];
   return [...new Set<GmailGrant>(["read", ...list])];
 }
-/** A loopback http address, or https: where a Desktop client may send the browser back. */
-function checkRedirectUri(raw: string): string {
-  const v = String(raw || "").trim();
-  let u: URL;
-  try { u = new URL(v); } catch { throw new GmailError("bad_redirect_uri", "The callback address is not a valid address."); }
-  const loopback = u.hostname === "127.0.0.1" || u.hostname === "localhost" || u.hostname === "[::1]";
-  if (!(u.protocol === "https:" || (u.protocol === "http:" && loopback)) || u.hash || u.username || u.password) {
-    throw new GmailError("bad_redirect_uri", "The callback address must be this computer's loopback (http://127.0.0.1:…) or an https address.");
-  }
-  return v;
-}
-
 /**
  * Starts the sign-in of one more account, for the grants given: returns the URL the user
  * opens in a browser, signed in to Google as the account to connect. Google sends the
@@ -304,13 +248,18 @@ export async function setGrants(id: string, grants: unknown): Promise<GmailAccou
   return publicAccount(next);
 }
 
-/** Forgets one account's tokens (revoking them at Google, best effort). The client stays. */
+/**
+ * Forgets one account's tokens. They are revoked at Google (best effort) unless another service
+ * still uses the account: the permission is one for the whole project. The client stays.
+ */
 export async function disconnect(id: string): Promise<void> {
   const store = await load();
   const account = store.accounts.find((a) => a.id === id);
   if (!account) throw new GmailError("no_such_account", "That account is not connected.", 404);
   const token = account.refreshToken || account.accessToken;
-  if (token) {
+  const other = await usedElsewhere("gmail", id);
+  if (other) console.log(`[key-proxy] gmail: ${account.email} stays authorised at Google, where ${other} uses the same permission`);
+  if (token && !other) {
     try {
       await fetch(`${tokenBase()}/revoke`, {
         method: "POST",
@@ -763,24 +712,6 @@ export async function status(): Promise<GmailStatus> {
       : finishing ? { url: finishing.url, expiresAt: new Date(finishing.expiresAt).toISOString(), finishing: true } : null,
     lastError,
   };
-}
-
-function sendJson(res: import("node:http").ServerResponse, status: number, body: unknown): void {
-  res.writeHead(status, { "content-type": "application/json" });
-  res.end(JSON.stringify(body));
-}
-/** The control endpoints take the API's own JSON requests only, never a browser's (see x.ts). */
-function fromApi(req: import("node:http").IncomingMessage): boolean {
-  if (req.headers.origin !== undefined || req.headers["sec-fetch-site"] !== undefined) return false;
-  if (req.method !== "GET" && !String(req.headers["content-type"] || "").toLowerCase().startsWith("application/json")) return false;
-  return true;
-}
-async function readBody(req: import("node:http").IncomingMessage): Promise<any> {
-  const chunks: Buffer[] = [];
-  for await (const c of req) { chunks.push(c as Buffer); if (chunks.reduce((n, b) => n + b.length, 0) > 64 * 1024) throw new GmailError("body_too_large", "Request too large.", 413); }
-  const text = Buffer.concat(chunks).toString("utf-8");
-  if (!text.trim()) return {};
-  try { return JSON.parse(text); } catch { throw new GmailError("bad_json", "The request body is not JSON."); }
 }
 
 /** The control endpoints under /gmail/… (the API relays them; nothing here is reachable from the network). */

@@ -116,6 +116,8 @@ Leonardo, Google Imagen and Veo, xAI Grok Imagine, or from your own ComfyUI.
   you set, and answer direct messages.
 - **Gmail.** Agents search and read the mailboxes you connect, write drafts, and send
   only with your approval. New mail can go to an agent as a task.
+- **Google Drive.** Agents search, read and download your files, as far as you allow in
+  each account: only the files HydraOps creates, the whole Drive to read, or all of it.
 - **A shared calendar.** Notes the agents read as context, and actions that become tasks
   when their time comes, with Telegram reminders.
 - **Telegram bot.** Pair a chat with a code and talk to any agent from your phone;

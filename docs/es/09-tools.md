@@ -277,7 +277,7 @@ Pulsá **Conectar una cuenta** y abrí el enlace en un navegador **de esta compu
 
 Cuando HydraOps corre en un servidor y tu navegador está en otra parte, el navegador cae en el `127.0.0.1` de su propia máquina y no encuentra nada: copiá la dirección completa de su barra y pegala en el campo de la tarjeta. Mismo resultado.
 
-La fila de cada cuenta muestra para qué puede usarse, como etiquetas (**Leer**, **Borradores**, **Enviar**; ver el punto 5). **Conectar de nuevo** renueva sus tokens, y es también la forma de agregar un permiso más adelante; **Desconectar** la olvida y revoca sus tokens en Google.
+La fila de cada cuenta muestra para qué puede usarse, como etiquetas (**Leer**, **Borradores**, **Enviar**; ver el punto 5). **Conectar de nuevo** renueva sus tokens, y es también la forma de agregar un permiso más adelante; **Desconectar** la olvida y revoca sus tokens en Google (salvo que la misma cuenta esté conectada en Google Drive, que también se cortaría).
 
 ### 3. Quién puede usar qué cuenta
 
@@ -346,6 +346,38 @@ Los términos de Google para herramientas de IA piden que, desde el **1 de febre
 - **Un borrador no se puede borrar** desde un agente; lo borrás en Gmail. Un borrador que reenvía lleva el texto del original, no sus adjuntos (un reenvío que se envía sí los lleva).
 - **Un cupo diario.** Google le da a cada proyecto 5.000 pedidos por día en este servidor, y una búsqueda cuenta como diez. Por eso el correo nuevo se revisa cada cinco minutos como máximo.
 
+
+## Google Drive: tus archivos
+
+Los agentes pueden buscar, leer y descargar los archivos de las cuentas de Google Drive que conectes, hasta donde permitas en cada una. Van por **el servidor de Google para agentes de IA** (el servidor MCP de Drive); es gratis, dentro de un cupo de 5.000 pedidos por día por proyecto.
+
+### 1. El cliente de Google
+
+Es el mismo que usa Gmail: un solo cliente OAuth tuyo sirve para los dos. Si todavía no lo creaste, seguí [Gmail, sección 1](#1-crear-el-cliente-oauth-en-google-cloud), con *Use this client for an AI-powered agent* marcado. Después, en ese proyecto, en **APIs & Services → Library**, activá dos más: **Google Drive API** y **Google Drive MCP API**.
+
+### 2. Conectar una cuenta, y hasta dónde llega
+
+En **Herramientas → Google Drive** pulsá **Conectar una cuenta** y elegí hasta dónde pueden llegar los agentes. A Google se le pide eso y nada más:
+
+- **Solo los archivos de HydraOps**: los que crea el propio HydraOps. El resto de tu Drive queda fuera de su vista, así que una búsqueda no encuentra nada hasta que haya archivos de esos.
+- **Todo el Drive, solo lectura**: cualquiera de tus archivos y los que te compartieron. No se puede cambiar nada.
+- **Todo el Drive**: los mismos archivos, con permiso para cambiarlos. Google lo da en una sola pieza.
+
+Abrí el enlace, iniciá sesión y aceptá, igual que con Gmail. **Cambiar**, en la fila de la cuenta, inicia sesión de nuevo con otro alcance. Después elegí qué agentes pueden usar la cuenta: una nueva arranca con **nadie**.
+
+**Desconectar** borra de HydraOps los tokens de Drive de la cuenta. No los revoca en Google, porque Google guarda un solo permiso para todo el proyecto y revocarlo cortaría también Gmail. Para quitarlo también en Google, entrá a [myaccount.google.com/connections](https://myaccount.google.com/connections).
+
+### 3. Qué hacen los agentes con eso
+
+Dale al agente las herramientas en la vista Agentes (una línea `drive` le da todas) y pedile: "buscá en mi Drive la propuesta de Galaxy y decime el precio", "guardame acá la planilla de costos". Tiene:
+
+- `drive_search`: archivos y carpetas por palabras del nombre o del contenido, por tipo, por carpeta, por fecha, compartidos con vos o destacados; o lo que hay en una carpeta.
+- `drive_read`: el texto de un documento, una planilla, una presentación, un PDF o un archivo de texto.
+- `drive_download`: guarda el archivo en la tarea; lo recibís debajo de la respuesta. Hasta **10 MB**, que es el límite de Google en este servidor. Un documento, una planilla o una presentación de Google se guarda como `.docx`, `.xlsx` o `.pptx`, o como PDF, texto o CSV si lo pedís.
+
+Nada de esto pide aprobación, porque nada cambia en tu Drive. Un archivo puede haberlo escrito otra persona, así que lo leído queda marcado como **contenido ajeno**: si después el agente quiere hacer algo con efectos, eso te espera.
+
+Si la fila dice que el servidor de Google rechazó la cuenta, mirá [Problemas frecuentes](./14-troubleshooting.md).
 
 ## Docker: servicios en contenedores
 

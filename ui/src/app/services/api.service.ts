@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { Observable, shareReplay } from 'rxjs';
+import { Observable, Subject, shareReplay, tap } from 'rxjs';
 import { environment } from '../../environments/environment';
 
 export interface Agent {
@@ -536,6 +536,34 @@ export interface XIntegration {
   lastError?: string;
   /** Set by the manual finish: the account that just came in. */
   connected?: { username: string };
+}
+
+// ── Google Drive (Herramientas → Google Drive): the user's Drive accounts, through the same OAuth client ──
+/** How far an account reaches: the files HydraOps creates, the whole Drive to read, the whole Drive. */
+export type DriveLevel = 'own' | 'read' | 'full';
+export const DRIVE_LEVELS: DriveLevel[] = ['own', 'read', 'full'];
+export interface DriveAccount {
+  /** Google's stable account id. */
+  id: string;
+  email: string;
+  name: string;
+  avatar?: string;
+  level: DriveLevel;
+  status: 'connected' | 'reauth';
+  connectedAt: string;
+  /** Why Google's Drive MCP server refuses the account, in Google's words, while it does. */
+  refused?: string;
+  /** The agents allowed to use this account (kept by the API). */
+  agents: string[];
+}
+export interface DriveIntegration {
+  enabled: boolean;
+  /** Whether there is a Google OAuth client: the one Gmail uses too. */
+  appConfigured: boolean;
+  redirectUri: string;
+  accounts: DriveAccount[];
+  pending: { url: string; expiresAt: string; level: DriveLevel; finishing?: boolean } | null;
+  lastError?: string;
 }
 
 // ── Gmail (Herramientas → Gmail): the user's Gmail accounts, connected to their own Google OAuth client ──
@@ -1652,6 +1680,37 @@ export class ApiService {
     return this.http.post<XIntegration>(`${this.base}/system/integrations/x/cancel`, {});
   }
 
+  /** The Google OAuth client was saved in one of the cards that share it: the other one asks again. */
+  readonly googleClientSaved = new Subject<void>();
+
+  // ── Google Drive ──
+  getDriveIntegration(): Observable<DriveIntegration> {
+    return this.http.get<DriveIntegration>(`${this.base}/system/integrations/drive`);
+  }
+  saveDriveIntegration(cfg: { enabled?: boolean; accounts?: { id: string; agents: string[] }[] }): Observable<DriveIntegration> {
+    return this.http.post<DriveIntegration>(`${this.base}/system/integrations/drive`, cfg);
+  }
+  /** The Google OAuth client, for Gmail and Drive alike: straight to the key store. */
+  saveDriveApp(clientId: string, clientSecret: string): Observable<DriveIntegration> {
+    return this.http.post<DriveIntegration>(`${this.base}/system/integrations/drive/app`, { clientId, clientSecret }).pipe(tap(() => this.googleClientSaved.next()));
+  }
+  /** Starts a sign-in at a level: a new account, or the one of `id` again. */
+  connectDriveAccount(level: DriveLevel, id?: string): Observable<{ url: string; expiresAt: string; level: DriveLevel }> {
+    return this.http.post<{ url: string; expiresAt: string; level: DriveLevel }>(`${this.base}/system/integrations/drive/connect`, { level, id });
+  }
+  finishDriveConnect(url: string): Observable<DriveIntegration> {
+    return this.http.post<DriveIntegration>(`${this.base}/system/integrations/drive/finish`, { url });
+  }
+  cancelDriveConnect(): Observable<DriveIntegration> {
+    return this.http.post<DriveIntegration>(`${this.base}/system/integrations/drive/cancel`, {});
+  }
+  checkDriveAccount(id: string): Observable<DriveIntegration> {
+    return this.http.post<DriveIntegration>(`${this.base}/system/integrations/drive/check`, { id });
+  }
+  disconnectDriveAccount(id: string): Observable<DriveIntegration> {
+    return this.http.post<DriveIntegration>(`${this.base}/system/integrations/drive/disconnect`, { id });
+  }
+
   // ── Gmail ──
   /** Looks for one account's new mail now; `checked` says how many messages became tasks. */
   checkGmailMail(id: string): Observable<GmailIntegration & { checked?: { id: string; newTasks: number } }> {
@@ -1665,7 +1724,7 @@ export class ApiService {
   }
   /** The OAuth client's id and secret go straight to the key store; an empty secret keeps the stored one. */
   saveGmailApp(clientId: string, clientSecret: string): Observable<GmailIntegration> {
-    return this.http.post<GmailIntegration>(`${this.base}/system/integrations/gmail/app`, { clientId, clientSecret });
+    return this.http.post<GmailIntegration>(`${this.base}/system/integrations/gmail/app`, { clientId, clientSecret }).pipe(tap(() => this.googleClientSaved.next()));
   }
   /** Starts the sign-in of one more account for the given grants: the link to open in a browser. */
   connectGmailAccount(grants: GmailGrant[]): Observable<{ url: string; expiresAt: string; grants: GmailGrant[] }> {

@@ -32,6 +32,7 @@ import { resolveLatestRelease, type LatestFailure } from "./latest-release.js";
 import { changedAppFiles, STATUS_ARGS } from "./update-check.js";
 import { LmStudioError, lmStudioBase, listLmStudioModels, switchLmStudioModel, parseLmStudioContext } from "./lmstudio.js";
 import { healEgressNames, hasWebServices, engineStatus, managedContainers, installedServices, providedSettings, installService, myRecipes, saveMyRecipe, deleteMyRecipe, installMyRecipe, installAgentRecipe, serviceConnection, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus, installsInProgress } from "./docker-services.js";
+import { mountDrive } from "./drive.js";
 // Copies of the installation and their restore requests: one module shared with both
 // supervisors (tools/serve.mjs and the desktop's main.js), plain CommonJS so the packaged
 // build ships it next to the services (see tools/build-backend.mjs). The .cjs extension is
@@ -698,10 +699,21 @@ function agentDir(id: string): string | null {
 }
 
 // Serve agent directories statically to access avatars
-app.use("/avatars", express.static(agentsDir));
-app.use("/storage", express.static(storageDir));
-app.use("/img", express.static(imgDir));
-app.use("/users", express.static(usersDir));
+// What these folders hold may come from outside (a mail's attachment, a file from Drive, a page
+// an agent saved) and is served from the interface's own origin: opened in a tab, an .html or
+// an .svg would run its scripts as HydraOps. The sandbox gives it an origin of its own, where
+// it still works and cannot reach the API. A PDF is left out: the browser's viewer does not
+// open in a sandbox, and it runs nothing in this origin.
+const keptFiles = {
+  setHeaders: (res: express.Response, file: string) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    if (path.extname(file).toLowerCase() !== ".pdf") res.setHeader("Content-Security-Policy", "sandbox allow-scripts allow-popups allow-downloads");
+  },
+};
+app.use("/avatars", express.static(agentsDir, keptFiles));
+app.use("/storage", express.static(storageDir, keptFiles));
+app.use("/img", express.static(imgDir, keptFiles));
+app.use("/users", express.static(usersDir, keptFiles));
 // El manual va en el router api (=> /api/docs): "/docs" a secas chocaría con la
 // ruta de Angular, y bajo /api queda tras el token cuando la API está en red.
 api.use("/docs", express.static(docsDir));
@@ -6502,8 +6514,8 @@ api.post("/system/integrations/gmail/finish", async (req, res) => {
   } catch (e: any) { gmailFailure(res, e); }
 });
 
-// The automatic road: Google sends the browser straight here (loopback, this computer's HydraOps).
-api.get("/integrations/gmail/callback", async (req, res) => {
+// The page a Google sign-in (Gmail, Drive) leaves the browser on, once `finish` has taken its code.
+async function googleCallbackPage(req: express.Request, res: express.Response, finish: (params: { code: string; state: string }) => Promise<any>): Promise<void> {
   const esc = (v: unknown) => String(v ?? "").slice(0, 200).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
   const page = (text: string) => `<!doctype html><html lang="es"><meta charset="utf-8"><title>HydraOps</title><style>body{font:17px system-ui,sans-serif;max-width:32rem;margin:18vh auto;padding:24px;color:#1a1a2e}h1{font-size:24px}p{color:#4b5563}</style><h1>HydraOps</h1><p>${text}</p></html>`;
   res.setHeader("cache-control", "no-store");
@@ -6511,16 +6523,25 @@ api.get("/integrations/gmail/callback", async (req, res) => {
   res.setHeader("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'");
   try {
     if (typeof req.query.error === "string") {
-      return res.status(200).type("html").send(page(`Google no autorizó la cuenta (${esc(req.query.error_description || req.query.error)}). Volvé a HydraOps e intentá de nuevo. · Google declined; go back to HydraOps and try again.`));
+      res.status(200).type("html").send(page(`Google no autorizó la cuenta (${esc(req.query.error_description || req.query.error)}). Volvé a HydraOps e intentá de nuevo. · Google declined; go back to HydraOps and try again.`));
+      return;
     }
     const code = typeof req.query.code === "string" ? req.query.code : "";
     const state = typeof req.query.state === "string" ? req.query.state : "";
-    const out = await gmailProxy("POST", "/finish", { code, state });
+    const out = await finish({ code, state });
     const who = out?.account?.email ? esc(out.account.email) : "la cuenta";
     res.status(200).type("html").send(page(`Listo: ${who} quedó conectada. Podés cerrar esta pestaña y volver a HydraOps. · Connected; you can close this tab.`));
   } catch (e: any) {
     res.status(200).type("html").send(page(`No se pudo conectar: ${esc(e?.message || "error")}. Volvé a HydraOps y empezá de nuevo. · Not connected; go back to HydraOps and start again.`));
   }
+}
+// The automatic road: Google sends the browser straight here (loopback, this computer's HydraOps).
+api.get("/integrations/gmail/callback", (req, res) => googleCallbackPage(req, res, (params) => gmailProxy("POST", "/finish", params)));
+
+// ── Google Drive (see drive.ts): its accounts sign in with the same OAuth client ──
+mountDrive(api, {
+  db, sameSiteOnly, callbackParams: xCallbackParams, callbackPage: googleCallbackPage,
+  saveGoogleClient: (clientId, clientSecret) => gmailProxy("POST", "/app", { clientId, clientSecret }),
 });
 
 // ── The gmail_* tools' door ──

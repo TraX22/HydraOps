@@ -1246,6 +1246,35 @@
       },
       "newScopes": "X a ajouté des permissions de lecture (listes, Spaces) que ce compte n'a pas encore : reconnectez-le pour que les agents puissent les utiliser ({{scopes}})."
     },
+    "drive": {
+      "name": "Google Drive",
+      "description": "Vos fichiers : les agents les cherchent, les lisent et les téléchargent, dans la limite que vous fixez",
+      "sameClient": "C'est le client utilisé par la carte Gmail, et il se change là-bas. Dans son projet Google Cloud, activez la Google Drive API et la",
+      "appHint": "Le même client sert à Gmail et à Drive. Créez-le dans votre propre projet Google Cloud (type « Desktop app », avec « Use this client for an AI-powered agent » coché) et, dans ce projet, activez la Google Drive API et la",
+      "connectTitle": "Connecter un compte Google Drive",
+      "levelsHint": "Jusqu'où les agents peuvent-ils aller dans ce Drive ? C'est ce qui est demandé à Google, et rien de plus. Cela se change ensuite en se reconnectant.",
+      "levels": {
+        "own": "Seulement les fichiers de HydraOps",
+        "read": "Tout le Drive, lecture seule",
+        "full": "Tout le Drive"
+      },
+      "levelsHelp": {
+        "own": "Les fichiers créés par HydraOps lui-même. Le reste de votre Drive reste hors de sa vue. Recommandé pour commencer.",
+        "read": "Chercher, lire et télécharger tous vos fichiers et ceux qu'on a partagés avec vous. Rien ne peut être modifié.",
+        "full": "Tous vos fichiers, en lecture et en modification. Google donne cette autorisation d'un seul bloc : ne la choisissez que si les agents doivent travailler sur des fichiers que vous avez déjà."
+      },
+      "reaches": "Accès :",
+      "change": "changer",
+      "refused": "Le serveur Drive de Google a refusé ce compte. Dans le projet Google Cloud de votre client, activez la Google Drive API et la Google Drive MCP API et vérifiez que le client a la case « Use this client for an AI-powered agent » cochée.",
+      "checkAgain": "Vérifier à nouveau",
+      "disconnectConfirm": "Déconnecter {{email}} de Drive ? Ses jetons Drive sont supprimés ici et aucun agent ne pourra l'utiliser tant que vous ne le reconnectez pas. Gmail n'est pas touché.",
+      "approvalHint": "Chercher, lire et télécharger ne demandent aucune approbation : rien ne change dans votre Drive. Un fichier peut avoir été écrit par quelqu'un d'autre ; ce qui est lu arrive donc aux agents comme du contenu externe.",
+      "errors": {
+        "scope_missing": "Google n'a pas accordé l'accès à Drive. Reconnectez et cochez l'autorisation.",
+        "other_account": "Vous vous êtes connecté avec un autre compte. Recommencez et choisissez le bon dans le sélecteur de comptes de Google.",
+        "drive_reauth_required": "La session de ce compte a expiré : reconnectez-le."
+      }
+    },
     "gmail": {
       "name": "Gmail",
       "description": "Vos boîtes mail : les agents les lisent, écrivent des brouillons et, avec votre accord, envoient",

@@ -21,6 +21,9 @@
     <!-- Gmail: the user's mailboxes -->
     <app-gmail-card />
 
+    <!-- Google Drive: the user's files -->
+    <app-drive-card />
+
     <!-- Telegram -->
     @if (telegram(); as t) {
       <div class="tool-card" appFoldCard="tool:telegram">

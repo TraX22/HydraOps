@@ -111,6 +111,10 @@ Un comando conserva el principio y el final de lo que imprimió y deja afuera el
 
 El servidor de Google para agentes de IA rechazó esa cuenta, y el aviso cita su respuesta. Dos cosas hacen que la acepte: la **Gmail MCP API** activada en tu proyecto de Google Cloud, y un cliente OAuth con **Use this client for an AI-powered agent** marcada (mirá [Gmail, sección 8](./09-tools.md)). Después pulsá **conectar de nuevo** en la fila de la cuenta. Hasta entonces la cuenta funciona como siempre; los términos de Google dejan de permitírselo a los agentes de IA el 1 de febrero de 2027.
 
+## El servidor de Drive de Google rechazó una cuenta
+
+La fila de la cuenta en **Herramientas → Google Drive** cita la respuesta de Google. Revisá tres cosas en el proyecto de Google Cloud de tu cliente OAuth: que la **Google Drive API** esté activada, que la **Google Drive MCP API** esté activada, y que el cliente tenga marcada la casilla **Use this client for an AI-powered agent**. Un cambio ahí puede tardar unos minutos. Después pulsá **Revisar de nuevo** en la fila.
+
 ## ¿Reinstalar borra mis datos?
 
 No. Datos y claves viven fuera de la instalación (`%APPDATA%\HydraOps` y `%APPDATA%\hydraops\keys.json`). Desinstalar y reinstalar te devuelve tus agentes, tu historial y tus claves. Eso también significa que **borrar la aplicación no borra tus claves**: para eso, borrá esas dos carpetas.

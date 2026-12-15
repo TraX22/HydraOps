@@ -1246,6 +1246,35 @@
       },
       "newScopes": "O X somou permissões de leitura (listas, Spaces) que esta conta ainda não tem: conecte-a de novo para que os agentes possam usá-las ({{scopes}})."
     },
+    "drive": {
+      "name": "Google Drive",
+      "description": "Seus arquivos: os agentes os buscam, leem e baixam, até onde você permitir",
+      "sameClient": "É o cliente que o cartão do Gmail usa, e é trocado lá. No projeto dele no Google Cloud, ative a Google Drive API e a",
+      "appHint": "O mesmo cliente serve para o Gmail e o Drive. Crie-o no seu próprio projeto do Google Cloud (tipo \"Desktop app\", com \"Use this client for an AI-powered agent\" marcado) e, nesse projeto, ative a Google Drive API e a",
+      "connectTitle": "Conectar uma conta do Google Drive",
+      "levelsHint": "Até onde os agentes podem chegar neste Drive? Ao Google se pede isso e nada mais. Muda-se depois entrando de novo.",
+      "levels": {
+        "own": "Só os arquivos do HydraOps",
+        "read": "Todo o Drive, somente leitura",
+        "full": "Todo o Drive"
+      },
+      "levelsHelp": {
+        "own": "Os arquivos que o próprio HydraOps cria. O resto do seu Drive fica fora da vista dele. Recomendado para começar.",
+        "read": "Buscar, ler e baixar qualquer arquivo seu e os compartilhados com você. Nada pode ser alterado.",
+        "full": "Qualquer arquivo seu, para ler e para alterar. O Google dá essa permissão em uma só peça: escolha-a só se os agentes precisam trabalhar em arquivos que você já tem."
+      },
+      "reaches": "Alcança:",
+      "change": "mudar",
+      "refused": "O servidor do Drive do Google recusou esta conta. No projeto do Google Cloud do seu cliente, ative a Google Drive API e a Google Drive MCP API e confira se o cliente tem marcada a caixa \"Use this client for an AI-powered agent\".",
+      "checkAgain": "Verificar de novo",
+      "disconnectConfirm": "Desconectar {{email}} do Drive? Os tokens do Drive dela são apagados daqui e nenhum agente poderá usá-la até você conectá-la de novo. O Gmail não é afetado.",
+      "approvalHint": "Buscar, ler e baixar não pedem aprovação: nada muda no seu Drive. Um arquivo pode ter sido escrito por outra pessoa, então o que é lido chega aos agentes como conteúdo externo.",
+      "errors": {
+        "scope_missing": "O Google não concedeu o acesso ao Drive. Conecte de novo e marque a permissão.",
+        "other_account": "Você entrou com outra conta. Comece de novo e escolha a certa no seletor de contas do Google.",
+        "drive_reauth_required": "A sessão dessa conta expirou: conecte-a de novo."
+      }
+    },
     "gmail": {
       "name": "Gmail",
       "description": "Suas caixas de e-mail: os agentes leem, escrevem rascunhos e, com sua aprovação, enviam",

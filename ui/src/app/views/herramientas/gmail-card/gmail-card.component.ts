@@ -1,6 +1,7 @@
 import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
+import { Subscription } from 'rxjs';
 import { IconComponent } from '../../../components/icon/icon.component';
 import { ApiService, Agent, GmailAccount, GmailGrant, GmailIntegration, GmailListen, GmailListenMode, GMAIL_GRANTS } from '../../../services/api.service';
 import { FoldCardDirective } from '../../../shared/fold-card.directive';
@@ -52,6 +53,8 @@ export class GmailCardComponent implements OnInit, OnDestroy {
   /** A grant the user switched on that the account's scopes do not cover: offer the sign-in that adds it. */
   needsReconnect = signal<{ account: GmailAccount; grant: GmailGrant } | null>(null);
   private pollTimer: ReturnType<typeof setInterval> | null = null;
+  /** The client is the Google Drive card's too, and may be saved there. */
+  private clientSaved?: Subscription;
 
   /** Agents not yet allowed on a given account, for its "+ agent" picker. */
   pickable = computed(() => {
@@ -61,10 +64,11 @@ export class GmailCardComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.reload();
+    this.clientSaved = this.api.googleClientSaved.subscribe(() => this.reload());
     this.api.getAgents().subscribe({ next: a => this.agents.set(a), error: () => {} });
   }
 
-  ngOnDestroy(): void { this.stopPolling(); }
+  ngOnDestroy(): void { this.stopPolling(); this.clientSaved?.unsubscribe(); }
 
   reload(): void {
     this.api.getGmailIntegration().subscribe({
