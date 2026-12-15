@@ -1,0 +1,155 @@
+@if (d(); as d) {
+  <div class="tool-card" appFoldCard="tool:drive">
+    <div class="tool-head">
+      <div class="tool-title">
+        <app-icon name="storage" class="tool-icon drive-icon" />
+        <div class="tool-title-text">
+          <span class="addon-name">{{ 'herramientas.drive.name' | translate }}</span>
+          <span class="addon-type">{{ 'herramientas.drive.description' | translate }}</span>
+        </div>
+      </div>
+      <button class="toggle-btn" [class.on]="d.enabled" [disabled]="busy()" (click)="toggleEnabled()">{{ d.enabled ? 'ON' : 'OFF' }}</button>
+    </div>
+
+    <!-- The Google OAuth client: one for Gmail and Drive, typed here only when there is none -->
+    <div class="tool-field">
+      <label class="tool-label">
+        {{ 'herramientas.gmail.app' | translate }}
+        <span class="addon-badge" [class.key-ok]="d.appConfigured">{{ (d.appConfigured ? 'herramientas.gmail.appSet' : 'herramientas.gmail.appMissing') | translate }}</span>
+      </label>
+      @if (!d.appConfigured) {
+        <div class="app-row">
+          <input type="text" class="key-input" autocomplete="off" spellcheck="false" [placeholder]="'herramientas.gmail.clientId' | translate"
+                 [value]="clientId()" (input)="clientId.set($any($event.target).value)" />
+          <input type="password" class="key-input" autocomplete="off" [placeholder]="'herramientas.gmail.clientSecret' | translate"
+                 [value]="clientSecret()" (input)="clientSecret.set($any($event.target).value)" (keyup.enter)="saveApp()" />
+          <button class="btn-primary key-save" [disabled]="busy() || !clientId().trim() || !clientSecret().trim()" (click)="saveApp()">{{ 'common.save' | translate }}</button>
+        </div>
+      }
+      <p class="tool-hint">
+        {{ (d.appConfigured ? 'herramientas.drive.sameClient' : 'herramientas.drive.appHint') | translate }}
+        <a href="https://console.cloud.google.com/apis/library/drivemcp.googleapis.com" target="_blank" rel="noopener noreferrer">Google Drive MCP API</a>
+        · <a routerLink="/docs" [queryParams]="{ page: 'tools' }">{{ 'herramientas.gmail.howTo' | translate }}</a>
+      </p>
+    </div>
+
+    <!-- Accounts -->
+    <div class="sec">
+      <h3>{{ 'herramientas.gmail.accounts' | translate }} <span class="count">{{ d.accounts.length }}</span></h3>
+      @if (saved()) { <span class="saved-msg">✓ {{ 'common.saved' | translate }}</span> }
+      <button class="btn-secondary" [disabled]="busy() || !d.appConfigured || !!link() || choosing()" (click)="connect()">+ {{ 'herramientas.gmail.connect' | translate }}</button>
+    </div>
+
+    <!-- Step one of a sign-in: how far the account reaches -->
+    @if (choosing()) {
+      <div class="connect-box">
+        <div class="connect-head">
+          <strong>{{ (reconnecting() ? 'herramientas.gmail.reconnectTitle' : 'herramientas.drive.connectTitle') | translate:{ email: reconnecting()?.email } }}</strong>
+        </div>
+        <p class="tool-hint grants-hint">{{ 'herramientas.drive.levelsHint' | translate }}</p>
+        <div class="grant-list">
+          @for (l of levels; track l) {
+            <label class="grant">
+              <input type="radio" name="drive-level" [value]="l" [checked]="level() === l" (change)="level.set(l)" />
+              <span class="grant-text">
+                <strong>{{ 'herramientas.drive.levels.' + l | translate }}</strong>
+                <span class="tool-hint">{{ 'herramientas.drive.levelsHelp.' + l | translate }}</span>
+              </span>
+            </label>
+          }
+        </div>
+        <div class="connect-foot">
+          <span class="tool-hint">{{ 'herramientas.gmail.tokensHint' | translate }}</span>
+          <span class="foot-btns">
+            <button class="btn-secondary" type="button" (click)="cancel()">{{ 'common.cancel' | translate }}</button>
+            <button class="btn-primary" type="button" [disabled]="busy()" (click)="startConnect()">{{ 'herramientas.gmail.getLink' | translate }}</button>
+          </span>
+        </div>
+      </div>
+    }
+
+    <!-- Step two: the link, and the address pasted by hand when the browser was elsewhere -->
+    @if (link(); as l) {
+      <div class="connect-box">
+        <div class="connect-head">
+          <strong>{{ (reconnecting() ? 'herramientas.gmail.reconnectTitle' : 'herramientas.drive.connectTitle') | translate:{ email: reconnecting()?.email } }}</strong>
+          <span class="chip warn">{{ (d.pending?.finishing ? 'herramientas.gmail.finishing' : 'herramientas.gmail.waiting') | translate }}</span>
+          <span class="picked"><span class="chip grant-chip on">{{ 'herramientas.drive.levels.' + l.level | translate }}</span></span>
+        </div>
+        <ol class="steps">
+          <li>
+            {{ 'herramientas.gmail.step1' | translate }}
+            <div class="link-row">
+              <code class="link">{{ l.url }}</code>
+              <button class="btn-secondary" type="button" (click)="copyLink()">{{ (copied() ? 'herramientas.gmail.copied' : 'herramientas.gmail.copy') | translate }}</button>
+              <a class="btn-primary open" [href]="l.url" target="_blank" rel="noopener noreferrer">{{ 'herramientas.gmail.open' | translate }}</a>
+            </div>
+          </li>
+          <li>{{ 'herramientas.gmail.step2' | translate }}</li>
+          <li>{{ 'herramientas.gmail.step3' | translate }}</li>
+          <li>{{ 'herramientas.gmail.step4' | translate }}</li>
+        </ol>
+        <div class="paste">
+          <span class="tool-hint">{{ 'herramientas.gmail.pasteHint' | translate }}</span>
+          <div class="link-row">
+            <input type="url" class="key-input" autocomplete="off" spellcheck="false" [placeholder]="d.redirectUri + '?state=…&code=…'"
+                   [value]="pasteUrl()" (input)="pasteUrl.set($any($event.target).value)" (keyup.enter)="finishByHand()" />
+            <button class="btn-primary" type="button" [disabled]="busy() || !pasteUrl().trim()" (click)="finishByHand()">{{ 'herramientas.gmail.finish' | translate }}</button>
+          </div>
+        </div>
+        <div class="connect-foot">
+          <span class="tool-hint">{{ 'herramientas.gmail.tokensHint' | translate }}</span>
+          <button class="btn-secondary" type="button" (click)="cancel()">{{ 'common.cancel' | translate }}</button>
+        </div>
+      </div>
+    }
+
+    <div class="accounts">
+      @for (a of d.accounts; track a.id) {
+        <article class="account" [class.reauth]="a.status === 'reauth'">
+          @if (a.avatar) { <img class="avatar" [src]="a.avatar" alt="" referrerpolicy="no-referrer" /> } @else { <div class="avatar initial">{{ initial(a) }}</div> }
+          <div class="who">
+            <div class="names">
+              <strong>{{ a.name }}</strong>
+              <span class="handle">{{ a.email }}</span>
+              @if (a.status === 'reauth') { <span class="chip bad">{{ 'herramientas.gmail.reauth' | translate }}</span> }
+              <span class="meta">{{ 'herramientas.gmail.connectedOn' | translate:{ date: dateOf(a) } }}</span>
+            </div>
+            <div class="grants-row">
+              <span class="tool-hint">{{ 'herramientas.drive.reaches' | translate }}</span>
+              <span class="chip grant-chip on" [title]="'herramientas.drive.levelsHelp.' + a.level | translate">{{ 'herramientas.drive.levels.' + a.level | translate }}</span>
+              <button type="button" class="relink" [disabled]="busy() || !!link()" (click)="connect(a)">{{ (a.status === 'reauth' ? 'herramientas.gmail.reconnect' : 'herramientas.drive.change') | translate }}</button>
+            </div>
+            <!-- Google's server refused this account: what to enable, and its own words -->
+            @if (a.refused) {
+              <p class="notice warn inline">
+                {{ 'herramientas.drive.refused' | translate }}
+                <button type="button" class="btn-primary small" [disabled]="busy()" (click)="check(a)">{{ 'herramientas.drive.checkAgain' | translate }}</button>
+                <span class="tool-hint">{{ 'herramientas.gmail.mcpRefusedWhy' | translate:{ why: a.refused } }}</span>
+              </p>
+            }
+            <div class="agents">
+              <span class="tool-hint">{{ 'herramientas.gmail.canUse' | translate }}</span>
+              @for (id of a.agents; track id) {
+                <span class="chip agent">{{ agentName(id) }} <button type="button" class="chip-x" [disabled]="busy()" (click)="removeAgent(a, id)" [attr.aria-label]="'common.delete' | translate">×</button></span>
+              }
+              @if (!a.agents.length) { <span class="nobody">{{ 'herramientas.gmail.nobody' | translate }}</span> }
+              @if (pickable()(a).length) {
+                <select class="add-agent" [disabled]="busy()" (change)="addAgent(a, $event)" [attr.aria-label]="'herramientas.gmail.addAgent' | translate">
+                  <option value="">+ {{ 'herramientas.gmail.addAgent' | translate }}</option>
+                  @for (ag of pickable()(a); track ag.id) { <option [value]="ag.id">{{ ag.name }}</option> }
+                </select>
+              }
+            </div>
+          </div>
+          <button class="btn-secondary danger" type="button" [disabled]="busy()" (click)="disconnect(a)">{{ 'herramientas.gmail.disconnect' | translate }}</button>
+        </article>
+      } @empty {
+        <p class="empty-msg">{{ (d.appConfigured ? 'herramientas.gmail.noAccounts' : 'herramientas.gmail.noApp') | translate }}</p>
+      }
+    </div>
+
+    <p class="tool-hint">{{ 'herramientas.drive.approvalHint' | translate }}</p>
+    @if (error()) { <p class="notice bad">{{ error() }}</p> }
+  </div>
+}

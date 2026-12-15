@@ -8,13 +8,14 @@ import { DockerCardComponent } from './docker-card/docker-card.component';
 import { WebSearchCardComponent } from './web-search-card/web-search-card.component';
 import { XCardComponent } from './x-card/x-card.component';
 import { GmailCardComponent } from './gmail-card/gmail-card.component';
+import { DriveCardComponent } from './drive-card/drive-card.component';
 import { ApiService, Agent, AppConfig, TelegramIntegration, GitHubIntegration, GitIntegration, HuggingFaceIntegration, CivitaiIntegration } from '../../services/api.service';
 import { FoldCardDirective } from '../../shared/fold-card.directive';
 
 @Component({
   selector: 'app-herramientas',
   standalone: true,
-  imports: [FormsModule, TranslatePipe, IconComponent, SkillsCardComponent, ConnectionsCardComponent, DockerCardComponent, WebSearchCardComponent, XCardComponent, GmailCardComponent, FoldCardDirective],
+  imports: [FormsModule, TranslatePipe, IconComponent, SkillsCardComponent, ConnectionsCardComponent, DockerCardComponent, WebSearchCardComponent, XCardComponent, GmailCardComponent, DriveCardComponent, FoldCardDirective],
   templateUrl: './herramientas.component.html',
   styleUrl: './herramientas.component.css',
 })

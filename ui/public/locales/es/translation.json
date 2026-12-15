@@ -1246,6 +1246,35 @@
       },
       "newScopes": "X sumó permisos de lectura (listas, Spaces) que esta cuenta no tiene todavía: volvé a conectarla para que los agentes puedan usarlos ({{scopes}})."
     },
+    "drive": {
+      "name": "Google Drive",
+      "description": "Tus archivos: los agentes los buscan, los leen y los descargan, hasta donde vos permitas",
+      "sameClient": "Es el cliente que usa la tarjeta de Gmail, y se cambia ahí. En su proyecto de Google Cloud, activá la Google Drive API y la",
+      "appHint": "El mismo cliente sirve para Gmail y Drive. Crealo en tu propio proyecto de Google Cloud (tipo «Desktop app», con «Use this client for an AI-powered agent» marcado) y, en ese proyecto, activá la Google Drive API y la",
+      "connectTitle": "Conectar una cuenta de Google Drive",
+      "levelsHint": "¿Hasta dónde pueden llegar los agentes en este Drive? A Google se le pide eso y nada más. Se cambia después iniciando sesión de nuevo.",
+      "levels": {
+        "own": "Solo los archivos de HydraOps",
+        "read": "Todo el Drive, solo lectura",
+        "full": "Todo el Drive"
+      },
+      "levelsHelp": {
+        "own": "Los archivos que crea el propio HydraOps. El resto de tu Drive queda fuera de su vista. Recomendado para empezar.",
+        "read": "Buscar, leer y descargar cualquiera de tus archivos y los que te compartieron. No se puede cambiar nada.",
+        "full": "Cualquiera de tus archivos, para leer y para cambiar. Google da este permiso en una sola pieza: elegilo solo si los agentes tienen que trabajar sobre archivos que ya tenés."
+      },
+      "reaches": "Alcanza:",
+      "change": "cambiar",
+      "refused": "El servidor de Drive de Google rechazó esta cuenta. En el proyecto de Google Cloud de tu cliente, activá la Google Drive API y la Google Drive MCP API y revisá que el cliente tenga marcada la casilla «Use this client for an AI-powered agent».",
+      "checkAgain": "Revisar de nuevo",
+      "disconnectConfirm": "¿Desconectar {{email}} de Drive? Sus tokens de Drive se borran de acá y ningún agente podrá usarla hasta que la conectes de nuevo. Gmail no se toca.",
+      "approvalHint": "Buscar, leer y descargar no piden aprobación: nada cambia en tu Drive. Un archivo puede haberlo escrito otra persona, así que lo leído les llega a los agentes como contenido ajeno.",
+      "errors": {
+        "scope_missing": "Google no concedió el acceso a Drive. Conectá de nuevo y marcá el permiso.",
+        "other_account": "Iniciaste sesión con otra cuenta. Empezá de nuevo y elegí la correcta en el selector de cuentas de Google.",
+        "drive_reauth_required": "La sesión de esa cuenta venció: conectala de nuevo."
+      }
+    },
     "gmail": {
       "name": "Gmail",
       "description": "Tus buzones: los agentes los leen, escriben borradores y, con tu aprobación, envían",

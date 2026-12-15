@@ -111,6 +111,10 @@ A command keeps the start and the end of what it printed and leaves out the midd
 
 Google's server for AI agents refused that account, and the notice quotes its answer. Two things make it accept: the **Gmail MCP API** enabled in your Google Cloud project, and an OAuth client with **Use this client for an AI-powered agent** ticked (see [Gmail, section 8](./09-tools.md)). Then press **connect again** on the account's row. Until then the account works as it always did; Google's terms stop allowing that for AI agents on 1 February 2027.
 
+## Google's Drive server refused an account
+
+The account's row in **Tools → Google Drive** quotes Google's answer. Check three things in the Google Cloud project of your OAuth client: the **Google Drive API** is enabled, the **Google Drive MCP API** is enabled, and the client has **Use this client for an AI-powered agent** ticked. A change there can take a few minutes. Then press **Check again** on the row.
+
 ## Does reinstalling erase my data?
 
 No. Data and keys live outside the installation (`%APPDATA%\HydraOps` and `%APPDATA%\hydraops\keys.json`). Uninstalling and reinstalling gives you back your agents, your history and your keys. That also means **deleting the application does not delete your keys**: for that, delete those two folders.

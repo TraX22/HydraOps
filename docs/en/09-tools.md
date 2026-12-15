@@ -277,7 +277,7 @@ Press **Connect an account** and open the link in a browser **on this computer**
 
 When HydraOps runs on a server and your browser is elsewhere, the browser lands on its own machine's `127.0.0.1` and finds nothing there: copy the whole address from its bar and paste it in the card's field. Same result.
 
-Each account's row shows what it may be used for as chips (**Read**, **Drafts**, **Send**; see section 5). **Connect again** renews its tokens, and is also how a permission is added later; **Disconnect** forgets it and revokes its tokens at Google.
+Each account's row shows what it may be used for as chips (**Read**, **Drafts**, **Send**; see section 5). **Connect again** renews its tokens, and is also how a permission is added later; **Disconnect** forgets it and revokes its tokens at Google (unless the same account is connected in Google Drive, which would be cut off too).
 
 ### 3. Who may use which account
 
@@ -346,6 +346,38 @@ Google's terms for AI tools ask that, from **1 February 2027**, an AI agent reac
 - **A draft cannot be deleted** by an agent; you delete it in Gmail. A draft that forwards carries the original's text, not its attachments (a forward that is sent does carry them).
 - **A daily allowance.** Google gives each project 5,000 requests a day on this server, and a search counts as ten. That is why new mail is checked every five minutes at the most often.
 
+
+## Google Drive: your files
+
+The agents can search, read and download the files of the Google Drive accounts you connect, as far as you allow in each one. They go through **Google's own server for AI agents** (the Drive MCP server); it is free, within an allowance of 5,000 requests a day per project.
+
+### 1. The Google client
+
+It is the same one Gmail uses: one OAuth client of your own serves both. If you have not created it, follow [Gmail, section 1](#1-create-the-oauth-client-in-google-cloud), with *Use this client for an AI-powered agent* ticked. Then, in that project, under **APIs & Services → Library**, enable two more: **Google Drive API** and **Google Drive MCP API**.
+
+### 2. Connect an account, and how far it reaches
+
+In **Tools → Google Drive** press **Connect an account** and choose how far the agents may reach. Google is asked for that and nothing more:
+
+- **Only HydraOps' files**: the files HydraOps creates itself. The rest of your Drive stays out of its sight, so a search finds nothing until there are such files.
+- **The whole Drive, read only**: any of your files, and those shared with you. Nothing can be changed.
+- **The whole Drive**: the same files, with permission to change them. Google gives it in one piece.
+
+Open the link, sign in and accept, as with Gmail. **Change**, on the account's row, signs in again at another level. Then choose which agents may use the account: a new one starts with **nobody**.
+
+**Disconnect** deletes the account's Drive tokens from HydraOps. It does not revoke them at Google, because Google keeps one permission for the whole project and revoking it would cut Gmail off too. To remove it at Google as well, go to [myaccount.google.com/connections](https://myaccount.google.com/connections).
+
+### 3. What the agents do with it
+
+Give the agent the tools in the Agents view (one line `drive` gives it all of them) and ask: "find the Galaxy proposal in my Drive and tell me the price", "save me the costs sheet here". It has:
+
+- `drive_search`: files and folders by words in the name or the content, by kind, by folder, by date, shared with you or starred; or what is in a folder.
+- `drive_read`: the text of a document, a sheet, slides, a PDF or a text file.
+- `drive_download`: saves the file into the task; you get it under the reply. Up to **10 MB**, which is Google's limit on this server. A Google document, sheet or slides is saved as `.docx`, `.xlsx` or `.pptx`, or as PDF, text or CSV if you ask.
+
+None of this asks for approval, because nothing changes in your Drive. A file may have been written by someone else, so what is read is marked as **outside content**: if the agent then wants to do something with effects, that waits for you.
+
+If the row says that Google's server refused the account, see [Troubleshooting](./14-troubleshooting.md).
 
 ## Docker: services in containers
 

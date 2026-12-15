@@ -32,6 +32,7 @@ import { resolveLatestRelease, type LatestFailure } from "./latest-release.js";
 import { changedAppFiles, STATUS_ARGS } from "./update-check.js";
 import { LmStudioError, lmStudioBase, listLmStudioModels, switchLmStudioModel, parseLmStudioContext } from "./lmstudio.js";
 import { healEgressNames, hasWebServices, engineStatus, managedContainers, installedServices, providedSettings, installService, myRecipes, saveMyRecipe, deleteMyRecipe, installMyRecipe, installAgentRecipe, serviceConnection, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus, installsInProgress } from "./docker-services.js";
+import { mountDrive } from "./drive.js";
 // Copies of the installation and their restore requests: one module shared with both
 // supervisors (tools/serve.mjs and the desktop's main.js), plain CommonJS so the packaged
 // build ships it next to the services (see tools/build-backend.mjs). The .cjs extension is
@@ -6502,8 +6503,8 @@ api.post("/system/integrations/gmail/finish", async (req, res) => {
   } catch (e: any) { gmailFailure(res, e); }
 });
 
-// The automatic road: Google sends the browser straight here (loopback, this computer's HydraOps).
-api.get("/integrations/gmail/callback", async (req, res) => {
+// The page a Google sign-in (Gmail, Drive) leaves the browser on, once `finish` has taken its code.
+async function googleCallbackPage(req: express.Request, res: express.Response, finish: (params: { code: string; state: string }) => Promise<any>): Promise<void> {
   const esc = (v: unknown) => String(v ?? "").slice(0, 200).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
   const page = (text: string) => `<!doctype html><html lang="es"><meta charset="utf-8"><title>HydraOps</title><style>body{font:17px system-ui,sans-serif;max-width:32rem;margin:18vh auto;padding:24px;color:#1a1a2e}h1{font-size:24px}p{color:#4b5563}</style><h1>HydraOps</h1><p>${text}</p></html>`;
   res.setHeader("cache-control", "no-store");
@@ -6511,16 +6512,25 @@ api.get("/integrations/gmail/callback", async (req, res) => {
   res.setHeader("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'");
   try {
     if (typeof req.query.error === "string") {
-      return res.status(200).type("html").send(page(`Google no autorizó la cuenta (${esc(req.query.error_description || req.query.error)}). Volvé a HydraOps e intentá de nuevo. · Google declined; go back to HydraOps and try again.`));
+      res.status(200).type("html").send(page(`Google no autorizó la cuenta (${esc(req.query.error_description || req.query.error)}). Volvé a HydraOps e intentá de nuevo. · Google declined; go back to HydraOps and try again.`));
+      return;
     }
     const code = typeof req.query.code === "string" ? req.query.code : "";
     const state = typeof req.query.state === "string" ? req.query.state : "";
-    const out = await gmailProxy("POST", "/finish", { code, state });
+    const out = await finish({ code, state });
     const who = out?.account?.email ? esc(out.account.email) : "la cuenta";
     res.status(200).type("html").send(page(`Listo: ${who} quedó conectada. Podés cerrar esta pestaña y volver a HydraOps. · Connected; you can close this tab.`));
   } catch (e: any) {
     res.status(200).type("html").send(page(`No se pudo conectar: ${esc(e?.message || "error")}. Volvé a HydraOps y empezá de nuevo. · Not connected; go back to HydraOps and start again.`));
   }
+}
+// The automatic road: Google sends the browser straight here (loopback, this computer's HydraOps).
+api.get("/integrations/gmail/callback", (req, res) => googleCallbackPage(req, res, (params) => gmailProxy("POST", "/finish", params)));
+
+// ── Google Drive (see drive.ts): its accounts sign in with the same OAuth client ──
+mountDrive(api, {
+  db, sameSiteOnly, callbackParams: xCallbackParams, callbackPage: googleCallbackPage,
+  saveGoogleClient: (clientId, clientSecret) => gmailProxy("POST", "/app", { clientId, clientSecret }),
 });
 
 // ── The gmail_* tools' door ──

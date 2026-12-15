@@ -23,6 +23,7 @@ import { xEngageTool, xUsersTool } from './native/x/act.js';
 import { xDmTool } from './native/x/dm.js';
 import { xListsTool, xExploreTool } from './native/x/lists.js';
 import { gmailAccountsTool, gmailSearchTool, gmailReadTool, gmailDraftTool, gmailSendTool, gmailOrganizeTool, gmailTidyTool } from './native/gmail/index.js';
+import { driveTools } from './native/drive/index.js';
 import { delegateTaskTool } from './native/delegate_task/index.js';
 import { rememberTool } from './native/remember/index.js';
 import { recallTool } from './native/recall/index.js';
@@ -75,6 +76,7 @@ export async function createRegistry(): Promise<ToolRegistry> {
   registry.registerNative({ ...gmailSendTool, source: 'native' });
   registry.registerNative({ ...gmailOrganizeTool, source: 'native' });
   registry.registerNative({ ...gmailTidyTool, source: 'native' });
+  for (const t of driveTools) registry.registerNative({ ...t, source: 'native' });
   registry.registerNative({ ...delegateTaskTool, source: 'native' });
   registry.registerNative({ ...rememberTool, source: 'native' });
   registry.registerNative({ ...recallTool, source: 'native' });

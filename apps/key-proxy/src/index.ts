@@ -17,6 +17,7 @@ import { KeystoreError, keyStoreDir, keyStoreFile, readStore, securePrivateDir }
 import { handleControl as chatgptControl, isConnected as chatgptConnected, proxy as chatgptProxy } from "./chatgpt.js";
 import { handleControl as xControl, hasAccounts as xHasAccounts } from "./x.js";
 import { handleControl as gmailControl, hasAccounts as gmailHasAccounts } from "./gmail.js";
+import { handleControl as driveControl, hasAccounts as driveHasAccounts } from "./drive.js";
 import { proxyGit } from "./github-git.js";
 import { handLocalSecrets, proxyConnection, startProxyToken } from "./connections.js";
 import { proxyAddonService } from "./addon-services.js";
@@ -109,9 +110,16 @@ const server = http.createServer(async (req, res) => {
       if (await xHasAccounts()) configured.push("x");
       // "gmail" is the user's Gmail accounts (their own Google OAuth client), not a key.
       if (await gmailHasAccounts()) configured.push("gmail");
+      if (await driveHasAccounts()) configured.push("drive");
       return sendJson(res, 200, { ok: true, configured });
     }
 
+    // The user's Google Drive accounts: each one's sign-in, tokens and reading (drive.ts).
+    const drive = url.match(/^\/drive(\/.*)?$/);
+    if (drive) {
+      if (await driveControl(req, res, (drive[1] || "/").replace(/\?.*$/, ""))) return;
+      return sendJson(res, 404, { error: "Unknown drive path" });
+    }
     // The user's Gmail accounts: the OAuth client's credentials and each account's sign-in and tokens (gmail.ts).
     const gmail = url.match(/^\/gmail(\/.*)?$/);
     if (gmail) {

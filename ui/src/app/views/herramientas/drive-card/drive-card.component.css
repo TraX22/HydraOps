@@ -1,0 +1,3 @@
+/* What Google Drive adds to the X card vocabulary. */
+.drive-icon { color: #1e8e3e; }
+.grant-chip:not(button) { cursor: default; }
