@@ -699,10 +699,21 @@ function agentDir(id: string): string | null {
 }
 
 // Serve agent directories statically to access avatars
-app.use("/avatars", express.static(agentsDir));
-app.use("/storage", express.static(storageDir));
-app.use("/img", express.static(imgDir));
-app.use("/users", express.static(usersDir));
+// What these folders hold may come from outside (a mail's attachment, a file from Drive, a page
+// an agent saved) and is served from the interface's own origin: opened in a tab, an .html or
+// an .svg would run its scripts as HydraOps. The sandbox gives it an origin of its own, where
+// it still works and cannot reach the API. A PDF is left out: the browser's viewer does not
+// open in a sandbox, and it runs nothing in this origin.
+const keptFiles = {
+  setHeaders: (res: express.Response, file: string) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    if (path.extname(file).toLowerCase() !== ".pdf") res.setHeader("Content-Security-Policy", "sandbox allow-scripts allow-popups allow-downloads");
+  },
+};
+app.use("/avatars", express.static(agentsDir, keptFiles));
+app.use("/storage", express.static(storageDir, keptFiles));
+app.use("/img", express.static(imgDir, keptFiles));
+app.use("/users", express.static(usersDir, keptFiles));
 // El manual va en el router api (=> /api/docs): "/docs" a secas chocaría con la
 // ruta de Angular, y bajo /api queda tras el token cuando la API está en red.
 api.use("/docs", express.static(docsDir));
