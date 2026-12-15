@@ -502,6 +502,99 @@ export function repairObjectWidgets(graph: unknown, nodeInfo: (type: string) => 
   return fixed;
 }
 
+// ── Values on a subgraph's panel ───────────────────────────────────────────────
+
+/** One value a subgraph node shows on its own panel, by the address comfy-cli prints for it. */
+interface PanelWidget {
+  /** The input's name in the file: the one its address uses. */
+  name: string;
+  /** What the interface shows when the author renamed it ("prompt" for "text"). */
+  label: string;
+  /** Its place in the subgraph node's value list. */
+  index: number;
+  /** The link that feeds it from outside, when there is one. */
+  link: unknown;
+  /** The inner node and widget it sets. */
+  inner: { id: string; widget: string } | null;
+}
+
+const subgraphsOf = (graph: any): any[] => (Array.isArray(graph?.definitions?.subgraphs) ? graph.definitions.subgraphs : []).filter((s: any) => s && typeof s.id === "string");
+const widgetNameOf = (i: any): string => String(i?.widget?.name ?? i?.name ?? "");
+const hasLink = (i: any): boolean => i?.link !== null && i?.link !== undefined;
+
+/** The ends of a link, which the interface stores as an array at the top level and as an object inside a subgraph. */
+function linkEnds(links: unknown, id: unknown): { from: string; fromSlot: number; to: string; toSlot: number } | null {
+  for (const l of Array.isArray(links) ? links : []) {
+    if (Array.isArray(l) && String(l[0]) === String(id)) return { from: String(l[1]), fromSlot: Number(l[2]), to: String(l[3]), toSlot: Number(l[4]) };
+    if (l && typeof l === "object" && !Array.isArray(l) && String((l as any).id) === String(id)) return { from: String((l as any).origin_id), fromSlot: Number((l as any).origin_slot), to: String((l as any).target_id), toSlot: Number((l as any).target_slot) };
+  }
+  return null;
+}
+
+/**
+ * The values a subgraph node keeps on its panel. The node's type is the subgraph's id, which
+ * ComfyUI does not describe, so they are read from the file: each input of the subgraph that
+ * carries a widget takes one place of the node's value list, in the order the subgraph
+ * declares them.
+ */
+function panelWidgets(sg: any, node: any): PanelWidget[] {
+  const own: any[] = Array.isArray(node?.inputs) ? node.inputs : [];
+  const out: PanelWidget[] = [];
+  for (const declared of Array.isArray(sg?.inputs) ? sg.inputs : []) {
+    const input = own.find((i) => i?.name === declared?.name && i?.widget);
+    if (!input) continue;
+    let inner: PanelWidget["inner"] = null;
+    for (const id of Array.isArray(declared.linkIds) ? declared.linkIds : []) {
+      const ends = linkEnds(sg.links, id);
+      const target = ends && (sg.nodes ?? []).find((n: any) => String(n?.id) === ends.to);
+      const entry = target && (target.inputs ?? []).find((i: any) => i?.widget && String(i.link) === String(id));
+      if (entry) { inner = { id: ends!.to, widget: widgetNameOf(entry) }; break; }
+    }
+    out.push({ name: String(input.name), label: String(input.label ?? declared.label ?? ""), index: out.length, link: hasLink(input) ? input.link : null, inner });
+  }
+  return out;
+}
+
+/**
+ * Where the values of a panel are. "node": in the subgraph node's own list. "inside": that list
+ * is empty, as older versions of the interface saved it, and the inner nodes' values are the
+ * ones that run. "unknown": the list does not pair with the panel, so no place in it is sure.
+ */
+function panelStore(node: any, widgets: PanelWidget[]): "node" | "inside" | "unknown" {
+  const count = Array.isArray(node?.widgets_values) ? node.widgets_values.length : node?.widgets_values ? -1 : 0;
+  if (count === 0) return "inside";
+  return count === widgets.length && !node?.properties?.proxyWidgets?.length ? "node" : "unknown";
+}
+
+const MAX_PANEL_LINES = 40;
+
+/**
+ * The panel values of the workflow's subgraphs, as lines for the agent: in a template made of
+ * one subgraph they are the prompt, the size and the seed, and their addresses are not
+ * something it can guess from the node types.
+ */
+function describePanels(graph: unknown): string {
+  const g = graph as any;
+  if (!g || !Array.isArray(g.nodes)) return "";
+  const byId = new Map<string, any>(subgraphsOf(g).map((s) => [s.id, s]));
+  const lines: string[] = [];
+  for (const n of g.nodes) {
+    const sg = byId.get(String(n?.type ?? ""));
+    if (!sg) continue;
+    const widgets = panelWidgets(sg, n);
+    const store = panelStore(n, widgets);
+    if (store === "unknown") continue;
+    for (const w of widgets) {
+      if (w.link !== null) continue; // listed with the values another node feeds
+      const now = store === "node" ? n.widgets_values[w.index] : undefined;
+      lines.push(`- ${n.id}.${w.name}${w.label && w.label !== w.name ? ` ("${clip(w.label, 60)}")` : ""}${now !== undefined ? `, now ${clip(JSON.stringify(now), 120)}` : ""}`);
+    }
+  }
+  if (!lines.length) return "";
+  const more = lines.length - MAX_PANEL_LINES;
+  return [`Values on the panel of this workflow's subgraph, by the address action "set" takes:`, ...lines.slice(0, MAX_PANEL_LINES), ...(more > 0 ? [`- and ${more} more`] : [])].join("\n");
+}
+
 // ── The user's files ───────────────────────────────────────────────────────────
 
 /**
@@ -641,10 +734,11 @@ async function prepare(base: string, name: string, files: string[], ctx: Prepare
       ? `Still reading the file the workflow was saved with (pass the user's files in "files" to replace them, in this order):\n${pending.map((f) => `- ${f.address} (${f.type}), now "${clip(f.current, 80)}"`).join("\n")}`
       : "",
     describeWorkflow(graph),
+    describePanels(graph),
     models,
     [
       "What is left:",
-      `0. To change values on this copy (a prompt, a seed, a file name, a crop region…), comfy_workflows with action "set", "name" as above and "values": {"<node>.<input>": value} — the addresses are the ones the connection's list_workflow_slots prints. It keeps the record values above intact; the connection's set_workflow_slot works for plain values but breaks those.`,
+      `0. To change values on this copy (a prompt, a seed, a file name, a crop region…), comfy_workflows with action "set", "name" as above and "values": {"<node>.<input>": value} — the addresses are the ones listed above and the ones the connection's list_workflow_slots prints. It keeps the record values above intact; the connection's set_workflow_slot works for plain values but breaks those.`,
       `1. validate_workflow on that file (the ComfyUI connection's tool). If it or the list above reports a missing model or node, name what is missing to the user and stop: it has to be installed in ComfyUI. Do not look for another workflow because of it, and do not swap in another version of a model unless the user asks for one. If the user then asks you to get a missing model, comfy_download_model downloads it into the right folder with the user's approval: for a model listed above, pass exactly its link and its folder; otherwise the file's direct link from the model's official page.`,
       `2. run_workflow with that file and wait: false; keep the prompt_id.`,
       `3. comfy_workflows with action "collect" and that prompt_id (and "name": a short name for the result, e.g. "stone_tower"). It waits a little: when the job has finished it copies the result into this task's folder and tells you what it is; when the job is still going it says so, and then you tell the user the generation is running in ComfyUI and that they can ask you later whether it finished, and end your reply. Never wait with the connection's job tool, never run the workflow a second time.`,
@@ -656,7 +750,8 @@ async function prepare(base: string, name: string, files: string[], ctx: Prepare
 // ── set ────────────────────────────────────────────────────────────────────────
 
 const MAX_SET_VALUES = 40;
-const ADDRESS_RE = /^([\w-]+)\.([\w.\- ]+)$/;
+// "6.text", and "57/30.type" for a node inside the subgraph that node 57 is.
+const ADDRESS_RE = /^([\w-]+(?:\/[\w-]+)*)\.([\w.\- ]+)$/;
 
 /**
  * Changes values on the prepared copy, by the "<node>.<input>" addresses the ComfyUI
@@ -665,6 +760,9 @@ const ADDRESS_RE = /^([\w-]+)\.([\w.\- ]+)$/;
  * region) stays that way, and the repairs of "prepare" run again. The connection's own
  * set_workflow_slot rewrites such a node as a positional list, after which the record is
  * dropped on conversion and the server runs the node's default.
+ *
+ * A value on a subgraph's panel is written on the subgraph node, where it is the one that
+ * runs; the inner node it sets keeps only the template's default.
  */
 async function setValues(base: string, name: string, values: Record<string, unknown>, ctx: PrepareContext): Promise<string> {
   if (!isSavedWorkflowName(name)) return 'comfy_workflows: "name" must be the workflow\'s name, as given to "prepare".';
@@ -685,13 +783,87 @@ async function setValues(base: string, name: string, values: Record<string, unkn
     return infoCache.get(type);
   };
   const ui = Array.isArray(graph?.nodes);
-  const subgraphs: any[] = ui && Array.isArray(graph.definitions?.subgraphs) ? graph.definitions.subgraphs : [];
-  const findNode = (id: string): { node: any; where: string } | null => {
-    if (!ui) return graph && typeof graph === "object" && graph[id] ? { node: graph[id], where: "" } : null;
-    const top = graph.nodes.find((n: any) => String(n?.id) === id);
-    if (top) return { node: top, where: "" };
-    for (const s of subgraphs) { const n = (s.nodes ?? []).find((x: any) => String(x?.id) === id); if (n) return { node: n, where: `inside subgraph "${s.name ?? s.id}"` }; }
+  const subgraphs = ui ? subgraphsOf(graph) : [];
+  const subgraphOf = (node: any) => subgraphs.find((s) => s.id === node?.type);
+  const nodesIn = (scope: any): any[] => (Array.isArray(scope?.nodes) ? scope.nodes : []);
+  const instancesOf = (sg: any) => [graph, ...subgraphs].flatMap((scope) => nodesIn(scope).filter((n) => n?.type === sg.id).map((node) => ({ node, scope })));
+  // `scope` is what holds the node and its links: the workflow, or the subgraph it is in.
+  const findNode = (address: string): { node: any; scope: any; where: string } | string | null => {
+    if (!ui) return graph && typeof graph === "object" && graph[address] ? { node: graph[address], scope: graph, where: "" } : null;
+    const at = (scope: any, id: string) => nodesIn(scope).find((n: any) => String(n?.id) === id);
+    const whereOf = (sg: any) => `inside subgraph "${sg.name ?? sg.id}"`;
+    const [id, ...inner] = address.split("/");
+    if (!inner.length) {
+      const top = at(graph, id);
+      if (top) return { node: top, scope: graph, where: "" };
+      for (const s of subgraphs) { const n = at(s, id); if (n) return { node: n, scope: s, where: whereOf(s) }; }
+      return null;
+    }
+    let node = at(graph, id);
+    let scope: any = graph;
+    for (const next of inner) {
+      const sg = subgraphOf(node);
+      if (!sg) return node ? `node ${node.id} (${node.type}) is not a subgraph` : null;
+      // The inside of a subgraph is stored once, so a value there belongs to every node that uses it.
+      if (instancesOf(sg).length > 1) return `several nodes of this workflow use the subgraph "${sg.name ?? sg.id}", and a value inside it is the same for all of them; the connection's set_workflow_slot can change it for one`;
+      node = at(sg, next);
+      scope = sg;
+    }
+    return node ? { node, scope, where: whereOf(scope) } : null;
+  };
+  // The address of the panel value that sets an input inside `scope`, when one does.
+  const panelAddress = (scope: any, node: any, input: string): string | null => {
+    for (const host of instancesOf(scope)) {
+      const w = panelWidgets(scope, host.node).find((x) => x.inner && x.inner.id === String(node.id) && x.inner.widget === input);
+      if (!w) continue;
+      if (host.scope === graph) return `${host.node.id}.${w.name}`;
+      const outer = panelAddress(host.scope, host.node, w.name);
+      return outer ?? `${host.node.id}.${w.name}`;
+    }
     return null;
+  };
+  /** Writes a value on a node by the widget's name. Returns why it could not, or null. */
+  const writeWidget = async (node: any, input: string, value: unknown): Promise<string | null> => {
+    const id = node.id;
+    const type = String(node.type);
+    if (isRecord(node.widgets_values)) {
+      const names = widgetInputs(await nodeInfo(type)).map((w) => w.name);
+      if (!(input in node.widgets_values) && names.length && !names.includes(input)) return `node ${id} (${type}) has no widget "${input}"; its widgets: ${names.join(", ")}`;
+      node.widgets_values[input] = value;
+      return null;
+    }
+    if (!Array.isArray(node.widgets_values)) return `node ${id} (${type}) keeps no values`;
+    const widgets = widgetInputs(await nodeInfo(type));
+    if (!widgets.length) return `ComfyUI did not describe node type ${type}, so its values cannot be addressed by name; is it installed?`;
+    // The values pair with the widgets in order; a seed's control word takes a slot of its own.
+    let index = -1;
+    for (let i = 0, w = 0; w < widgets.length && i < node.widgets_values.length; w++, i++) {
+      if (widgets[w].name === input) { index = i; break; }
+      if (/seed/i.test(widgets[w].name) && typeof node.widgets_values[i + 1] === "string" && CONTROL_MARKERS.has(node.widgets_values[i + 1])) i++;
+    }
+    if (index < 0) return `node ${id} (${type}) has no widget "${input}"; its widgets: ${widgets.map((w) => w.name).join(", ")}`;
+    node.widgets_values[index] = value;
+    return null;
+  };
+  /** Writes a value on a subgraph's panel. Returns why it could not, or the name it was written under. */
+  const writePanel = async (sg: any, node: any, scope: any, input: string, value: unknown): Promise<{ problem: string } | { name: string }> => {
+    const title = `node ${node.id} (subgraph "${sg.name ?? sg.id}")`;
+    const widgets = panelWidgets(sg, node);
+    const labelled = widgets.filter((w) => w.label === input);
+    const w = widgets.find((x) => x.name === input) ?? (labelled.length === 1 ? labelled[0] : undefined);
+    if (!w) return { problem: `${title} has no value "${input}" on its panel; ${widgets.length ? `it has: ${widgets.map((x) => x.name).join(", ")}` : "it has none"}` };
+    if (w.link !== null) {
+      const from = linkEnds(scope.links, w.link)?.from;
+      const outer = from === "-10" ? panelAddress(scope, node, w.name) : null;
+      return { problem: outer ? `that value is set on the panel of the subgraph around it: use "${outer}"` : `${w.name} of ${title} is fed by ${from ? `node ${from}` : "another node"}; the stored value is not used, change the feeding node instead` };
+    }
+    const store = panelStore(node, widgets);
+    if (store === "node") { node.widgets_values[w.index] = value; return { name: w.name }; }
+    const source = store === "inside" && w.inner ? nodesIn(sg).find((n) => String(n?.id) === w.inner!.id) : null;
+    // A value kept inside is one for every node that uses the subgraph, and a subgraph in it has a panel of its own.
+    if (!source || subgraphOf(source) || instancesOf(sg).length > 1) return { problem: `${title} keeps its values in a form this action does not write; use the connection's set_workflow_slot, or ask the user to open the workflow in ComfyUI and save it again` };
+    const problem = await writeWidget(source, w.inner!.widget, value);
+    return problem ? { problem } : { name: w.name };
   };
 
   const applied: string[] = [];
@@ -701,8 +873,9 @@ async function setValues(base: string, name: string, values: Record<string, unkn
     if (!m) { problems.push(`"${address}": an address is "<node id>.<input name>", e.g. "6.text"`); continue; }
     const [, id, input] = m;
     const found = findNode(id);
+    if (typeof found === "string") { problems.push(`"${address}": ${found}`); continue; }
     if (!found) { problems.push(`"${address}": there is no node ${id} in this workflow`); continue; }
-    const { node, where } = found;
+    const { node, scope, where } = found;
     const type = String(ui ? node.type : node.class_type);
     const shown = clip(JSON.stringify(value), 80);
     if (!ui) {
@@ -713,27 +886,23 @@ async function setValues(base: string, name: string, values: Record<string, unkn
       applied.push(`node ${id} (${type}) ${input} = ${shown}`);
       continue;
     }
-    const fed = Array.isArray(node.inputs) ? node.inputs.find((i: any) => (i?.widget?.name ?? i?.name) === input && i?.widget && i.link !== null && i.link !== undefined) : null;
-    if (fed) { problems.push(`"${address}": ${input} of node ${id} is fed by another node (link ${fed.link}); the stored value is not used, change the feeding node instead`); continue; }
-    if (isRecord(node.widgets_values)) {
-      const widgets = widgetInputs(await nodeInfo(type)).map((w) => w.name);
-      if (!(input in node.widgets_values) && widgets.length && !widgets.includes(input)) { problems.push(`"${address}": node ${id} (${type}) has no widget "${input}"; its widgets: ${widgets.join(", ")}`); continue; }
-      node.widgets_values[input] = value;
-      applied.push(`node ${id} (${type})${where ? ` ${where}` : ""} ${input} = ${shown}`);
+    const sg = subgraphOf(node);
+    if (sg) {
+      const r = await writePanel(sg, node, scope, input, value);
+      if ("problem" in r) problems.push(`"${address}": ${r.problem}`);
+      else applied.push(`node ${id} (subgraph "${sg.name ?? sg.id}") ${r.name} = ${shown}`);
       continue;
     }
-    if (!Array.isArray(node.widgets_values)) { problems.push(`"${address}": node ${id} (${type}) keeps no values`); continue; }
-    const widgets = widgetInputs(await nodeInfo(type));
-    if (!widgets.length) { problems.push(`"${address}": ComfyUI did not describe node type ${type}, so its values cannot be addressed by name; is it installed?`); continue; }
-    // The values pair with the widgets in order; a seed's control word takes a slot of its own.
-    let index = -1;
-    for (let i = 0, w = 0; w < widgets.length && i < node.widgets_values.length; w++, i++) {
-      if (widgets[w].name === input) { index = i; break; }
-      if (/seed/i.test(widgets[w].name) && typeof node.widgets_values[i + 1] === "string" && CONTROL_MARKERS.has(node.widgets_values[i + 1])) i++;
+    const fed = Array.isArray(node.inputs) ? node.inputs.find((i: any) => widgetNameOf(i) === input && i?.widget && hasLink(i)) : null;
+    if (fed) {
+      const from = linkEnds(scope.links, fed.link)?.from;
+      const panel = from === "-10" ? panelAddress(scope, node, input) : null;
+      problems.push(`"${address}": ${panel ? `that value is set on the subgraph's panel, where it is the one that runs: use "${panel}"` : `${input} of node ${id} is fed by another node (link ${fed.link}); the stored value is not used, change ${from && from !== "-10" ? `node ${from}` : "the feeding node"} instead`}`);
+      continue;
     }
-    if (index < 0) { problems.push(`"${address}": node ${id} (${type}) has no widget "${input}"; its widgets: ${widgets.map((w) => w.name).join(", ")}`); continue; }
-    node.widgets_values[index] = value;
-    applied.push(`node ${id} (${type})${where ? ` ${where}` : ""} ${input} = ${shown}`);
+    const problem = await writeWidget(node, input, value);
+    if (problem) problems.push(`"${address}": ${problem}`);
+    else applied.push(`node ${id} (${type})${where ? ` ${where}` : ""} ${input} = ${shown}`);
   }
 
   // The same repairs as "prepare", so what was just written reaches the server as meant.
