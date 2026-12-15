@@ -226,9 +226,11 @@
         "file": "Fichier",
         "willSee": "Le contenu de ce dossier est aussi visible par : {{who}}",
         "unknownPeople": "Google n'indique pas qui d'autre voit ce dossier.",
+        "unknownFile": "Google n'indique pas qui d'autre le voit",
         "anyone": "toute personne disposant du lien",
         "domain": "tout le monde chez {{domain}}",
         "act": {
+          "createOwn": "Créer dans Drive",
           "create": "Créer dans un dossier partagé",
           "rename": "Renommer",
           "move": "Déplacer",
@@ -237,6 +239,7 @@
           "change": "Modifier"
         },
         "note": {
+          "createOwn": "Son texte contient des images, du HTML ou des formules : Google peut visiter les adresses qui s'y trouvent en ouvrant le fichier. Vérifiez-les avant d'approuver.",
           "create": "Ce qui y est déposé est visible par toutes les personnes ayant accès au dossier. Approuvé à chaque fois.",
           "rename": "Le fichier reste où il est. Approuvé à chaque fois.",
           "move": "Les personnes qui voient le dossier verront ce qui y est déplacé. Approuvé à chaque fois.",

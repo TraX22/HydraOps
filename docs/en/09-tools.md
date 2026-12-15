@@ -382,6 +382,7 @@ Give the agent the tools in the Agents view (one line `drive` gives it all of th
 
 - Every `drive_change`. The card names the files, who else sees them and where they go.
 - Creating something in a **folder other people see**, since they would see it too. The card says who they are.
+- Creating a document with images or HTML, or a sheet with formulas, **when the agent has read outside content** in that task: Google may visit the addresses written in them.
 - The bin, twice: after you approve, Google asks its own question and you answer it on the same card. Google empties the bin after 30 days.
 
 Agents cannot share a file or delete one for good.

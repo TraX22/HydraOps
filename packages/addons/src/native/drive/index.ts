@@ -167,6 +167,19 @@ export function driveCreateProblem(a: any): string | null {
   return null;
 }
 
+/**
+ * Whether Google, turning this text into a document or a sheet, could go out to an address
+ * written in it: an image or HTML in Markdown, a formula in CSV (IMAGE, IMPORTXML…, whose names
+ * change with the account's language, so any formula counts). The address can carry data away
+ * though nobody else sees the file.
+ */
+export function reachesOut(a: any): boolean {
+  const text = String(a?.text ?? "");
+  if (a?.kind === "document") return /!\[|<[a-z!/?]/i.test(text);
+  if (a?.kind === "sheet") return /(?:^|[,;\t\r\n"'|])\s*(?:=|[+\-@]\s*[^\s\d.,;])/.test(text);
+  return false;
+}
+
 export const driveCreateTool: HydraTool = {
   name: "drive_create",
   title: "Create in Google Drive",
@@ -174,7 +187,8 @@ export const driveCreateTool: HydraTool = {
   guardedArgs: ({ text: _text, ...rest }: any) => rest,
   // A new file is seen by nobody but the user, so it waits for no approval. In a folder other
   // people see it would reach them: the API refuses that without `shared`, and `shared` waits.
-  risk: (args) => (args?.shared === true && !driveCreateProblem(args) ? { sensitive: true, approval: "always" } : {}),
+  // One that makes Google fetch an address waits too, when the task has read outside content.
+  risk: (args) => (driveCreateProblem(args) ? {} : args?.shared === true ? { sensitive: true, approval: "always" } : reachesOut(args) ? { sensitive: true } : {}),
   description:
     "Put something new in the user's Google Drive: a `folder`, a Google `document` (from Markdown `text`), a Google `sheet` (from CSV `text`), a `text` file (.txt, .md, .csv, .json…), or a `file` of this task or attached by the user, uploaded as it is (up to 7 MB). " +
     "Not held for approval: the user alone sees it, and nothing already there changes. In a folder shared with other people it does wait for approval, and the answer says how to ask. Never overwrites: the same name twice makes two files, so search first if it may exist.",

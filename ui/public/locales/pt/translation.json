@@ -226,9 +226,11 @@
         "file": "Arquivo",
         "willSee": "O que há nesta pasta também é visto por: {{who}}",
         "unknownPeople": "O Google não informa quem mais vê esta pasta.",
+        "unknownFile": "O Google não informa quem mais o vê",
         "anyone": "qualquer pessoa com o link",
         "domain": "todos em {{domain}}",
         "act": {
+          "createOwn": "Criar no Drive",
           "create": "Criar em uma pasta compartilhada",
           "rename": "Renomear",
           "move": "Mover",
@@ -237,6 +239,7 @@
           "change": "Alterar"
         },
         "note": {
+          "createOwn": "O texto tem imagens, HTML ou fórmulas: o Google pode visitar os endereços que aparecem ali ao abrir o arquivo. Revise-os antes de aprovar.",
           "create": "O que for colocado ali é visto por todos que têm acesso à pasta. Aprovado a cada vez.",
           "rename": "O arquivo fica onde está. Aprovado a cada vez.",
           "move": "Quem vê a pasta verá o que for movido para ela. Aprovado a cada vez.",

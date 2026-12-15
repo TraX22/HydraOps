@@ -226,9 +226,11 @@
         "file": "File",
         "willSee": "What is in this folder is also seen by: {{who}}",
         "unknownPeople": "Google does not say who else sees this folder.",
+        "unknownFile": "Google does not say who else sees it",
         "anyone": "anyone with the link",
         "domain": "everyone at {{domain}}",
         "act": {
+          "createOwn": "Create in Drive",
           "create": "Create in a shared folder",
           "rename": "Rename",
           "move": "Move",
@@ -237,6 +239,7 @@
           "change": "Change"
         },
         "note": {
+          "createOwn": "Its text has images, HTML or formulas: Google may visit the addresses in them when it opens the file. Check them before approving.",
           "create": "What is put there is seen by everyone the folder is shared with. Approved each time.",
           "rename": "The file stays where it is. Approved each time.",
           "move": "Whoever sees the folder will see what is moved into it. Approved each time.",

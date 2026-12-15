@@ -226,9 +226,11 @@
         "file": "Archivo",
         "willSee": "Lo que hay en esta carpeta también lo ve: {{who}}",
         "unknownPeople": "Google no dice quién más ve esta carpeta.",
+        "unknownFile": "Google no dice quién más lo ve",
         "anyone": "cualquiera con el enlace",
         "domain": "todos los de {{domain}}",
         "act": {
+          "createOwn": "Crear en Drive",
           "create": "Crear en una carpeta compartida",
           "rename": "Cambiar el nombre",
           "move": "Mover",
@@ -237,6 +239,7 @@
           "change": "Cambiar"
         },
         "note": {
+          "createOwn": "Su texto tiene imágenes, HTML o fórmulas: Google puede visitar las direcciones que aparecen ahí al abrir el archivo. Revisalas antes de aprobar.",
           "create": "Lo que se ponga ahí lo ven todos los que tienen acceso a la carpeta. Se aprueba cada vez.",
           "rename": "El archivo queda donde está. Se aprueba cada vez.",
           "move": "Quien vea la carpeta va a ver lo que se mueva adentro. Se aprueba cada vez.",

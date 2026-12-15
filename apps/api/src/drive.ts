@@ -38,7 +38,7 @@ export interface DriveDeps {
   /** The page the browser is left on after a sign-in, with its headers. */
   callbackPage: (req: express.Request, res: express.Response, finish: (params: { code: string; state: string }) => Promise<any>) => Promise<void>;
   /** The approved held call a request is the run of, taken so it serves once; null when there is none. */
-  claimApprovedCall: (toolName: string, agentId: string, args: unknown) => Promise<{ id: string; args: Record<string, any>; question: any } | null>;
+  claimApprovedCall: (toolName: string, agentId: string, args: unknown) => Promise<{ id: string; args: Record<string, any>; question: any; taskId: string; createdAt: Date } | null>;
   /** Google's questions about one call as the one its card shows, and what the agent is told meanwhile. */
   googleQuestion: { of: (asks: any[], done?: string[], failed?: { id: string; error: string }[]) => unknown; refuses: (choice: string) => boolean; message: string };
 }
@@ -69,6 +69,9 @@ function idsOf(args: any): string[] | null {
   const ids = [...new Set((Array.isArray(args?.ids) ? args.ids : []).map((x: unknown) => String(x ?? "").trim()))] as string[];
   return ids.length >= 1 && ids.length <= CHANGE_MAX && ids.every((id) => FILE_ID.test(id)) ? ids : null;
 }
+
+/** The last moment a file may have changed to be the one a held call was about (the row keeps whole seconds). */
+const heldUntil = (createdAt: Date): number => createdAt.getTime() + 999;
 
 /** What the card of a held call shows. `problem`: why approving it could only fail. */
 export interface DrivePreview {
@@ -190,7 +193,7 @@ export function mountDrive(api: express.Router, { db, sameSiteOnly, callbackPara
    * attached by the user, or ("results/<task>/<name>") one that an earlier task of the same
    * conversation left. Null when it is none of those.
    */
-  async function sourceOf(ref: unknown, taskId: string | undefined): Promise<{ path: string; name: string; size: number } | null> {
+  async function sourceOf(ref: unknown, taskId: string | undefined): Promise<{ path: string; name: string; size: number; changedAt: number } | null> {
     const rel = String(ref ?? "").trim().replace(/\\/g, "/").replace(/^\/?storage\//, "");
     const parts = rel.split("/");
     const name = parts[parts.length - 1];
@@ -207,7 +210,7 @@ export function mountDrive(api: express.Router, { db, sameSiteOnly, callbackPara
       const full = path.join(storageDir, place);
       const [real, root] = await Promise.all([full, path.join(storageDir, place.split("/")[0])].map((f) => realpath(f).catch(() => "")));
       const st = real && root && real.startsWith(root + path.sep) ? await stat(real).catch(() => null) : null;
-      if (st?.isFile()) return { path: place, name: name.replace(/^\d{13}-/, ""), size: st.size };
+      if (st?.isFile()) return { path: place, name: name.replace(/^\d{13}-/, ""), size: st.size, changedAt: Math.max(st.mtimeMs, st.ctimeMs) };
     }
     return null;
   }
@@ -235,7 +238,9 @@ export function mountDrive(api: express.Router, { db, sameSiteOnly, callbackPara
 
     let source: string | undefined;
     if (String(args.file ?? "").trim() && (op === "create" || op === "replace")) {
-      const found = await sourceOf(args.file, taskId);
+      // An approved call takes the file of the task that asked, as it was then: not another of
+      // the same name, nor one written over it while the user was deciding.
+      const found = await sourceOf(args.file, claim?.taskId ?? taskId);
       if (!found) return res.status(404).json({ error: "no_such_file", message: `"${String(args.file).slice(0, 120)}" is not a file of this task or one attached to this conversation. Give its name as the task has it.` });
       source = found.path;
     }
@@ -253,7 +258,7 @@ export function mountDrive(api: express.Router, { db, sameSiteOnly, callbackPara
       try {
         const out = await proxy("POST", "/call", {
           accountId: account.id, op,
-          params: { ...(id ? { id } : {}), kind: args.kind, name: args.name, text: args.text, folder: args.folder, source, shared: !!claim && args.shared === true },
+          params: { ...(id ? { id } : {}), kind: args.kind, name: args.name, text: args.text, folder: args.folder, source, ...(claim && source ? { unchangedSince: heldUntil(claim.createdAt) } : {}), shared: !!claim && args.shared === true },
           ...(question ? { answer: { state: states.get(id), choice: question.answer.value } } : {}),
         }, 400_000);
         body = out?.body ?? {};
@@ -299,7 +304,7 @@ export function mountDrive(api: express.Router, { db, sameSiteOnly, callbackPara
       const one = async (id: string) => {
         try {
           const f = (await read("info", id)).file;
-          return { id, name: String(f.name), type: String(f.type), folder: !!f.folder, ...(f.link ? { link: f.link } : {}), ...(f.trashed && args.action !== "trash" ? { missing: true } : {}), others: ids.length <= 10 ? await others(id) : null };
+          return { id, name: String(f.name), type: String(f.type), folder: !!f.folder, ...(f.link ? { link: f.link } : {}), ...(f.trashed && args.action !== "trash" ? { missing: true } : {}), others: await others(id) };
         } catch (e: any) { if (e?.code !== "not_found" && e?.code !== "bad_id") throw e; return { id, name: "", type: "", folder: false, missing: true }; }
       };
       out.files = [];
@@ -322,7 +327,8 @@ export function mountDrive(api: express.Router, { db, sameSiteOnly, callbackPara
     }
     if (String(args.file ?? "").trim()) {
       const src = await sourceOf(args.file, String(row.taskId ?? ""));
-      if (src) out.source = src; else out.problem = `The file "${String(args.file).slice(0, 120)}" is not in HydraOps.`;
+      if (src && src.changedAt > heldUntil(new Date(row.createdAt))) out.problem = `The file "${src.name}" changed after the agent proposed this. Reject it and ask the agent to propose it again.`;
+      if (src) out.source = { name: src.name, size: src.size, path: src.path }; else out.problem = `The file "${String(args.file).slice(0, 120)}" is not in HydraOps.`;
     }
     return out;
   }

@@ -180,7 +180,7 @@ async function describeDrive(deps: HeldActionsDeps, a: any): Promise<string> {
   const files: any[] = Array.isArray(p?.files) ? p.files : [];
   const ids: string[] = Array.isArray(args.ids) ? args.ids.map(String) : [];
   const words: Record<string, string> = { rename: "rename", move: "move", replace: "replace with a new version", trash: "move to the bin" };
-  const lines = files.slice(0, 20).map((f) => (f.missing ? `• (no longer there) ${f.id}` : `• ${clip(String(f.name), 120)}${f.folder ? " (folder, with everything in it)" : ""}${Array.isArray(f.others) && f.others.length ? ` — ${seenBy(f.others)}` : ""}`));
+  const lines = files.slice(0, 20).map((f) => (f.missing ? `• (no longer there) ${f.id}` : `• ${clip(String(f.name), 120)}${f.folder ? " (folder, with everything in it)" : ""}${Array.isArray(f.others) && !f.others.length ? "" : ` — ${seenBy(f.others)}`}`));
   if (files.length > 20) lines.push(`… and ${files.length - 20} more (the app shows them all).`);
   if (!lines.length && ids.length) lines.push(`The files could not be read to show them here; their ids: ${clip(ids.join(", "), 600)}`);
   const what = a.toolName === "drive_create" ? `create a ${String(args.kind ?? "file")}${args.name ? ` "${clip(String(args.name), 120)}"` : ""}` : `${words[String(args.action)] ?? String(args.action)} ${ids.length} file${ids.length === 1 ? "" : "s"}`;

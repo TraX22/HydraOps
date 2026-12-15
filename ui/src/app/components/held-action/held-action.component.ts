@@ -120,7 +120,8 @@ import { IconComponent } from '../icon/icon.component';
                   <li [class.missing]="f.missing">
                     <span class="mail-from" [title]="f.name">@if (f.missing) { {{ 'chat.held.drive.missing' | translate }} {{ f.name || f.id }} } @else if (f.link) { <a [href]="f.link" target="_blank" rel="noopener noreferrer">{{ f.name }}</a> } @else { {{ f.name }} }</span>
                     @if (f.folder) { <span class="mail-subject">{{ 'chat.held.drive.wholeFolder' | translate }}</span> }
-                    @if (f.others?.length) { <span class="mail-subject" >{{ 'chat.held.drive.seenBy' | translate:{ who: people(f.others!) } }}</span> }
+                    @if (!f.missing && !f.others) { <span class="mail-subject">{{ 'chat.held.drive.unknownFile' | translate }}</span> }
+                    @if (f.others?.length) { <span class="mail-subject" [title]="f.others!.join(', ')">{{ 'chat.held.drive.seenBy' | translate:{ who: people(f.others!) } }}</span> }
                   </li>
                 }
               </ul>
@@ -137,7 +138,7 @@ import { IconComponent } from '../icon/icon.component';
           @if (drivePreview()?.folder; as f) {
             <div class="cal-row"><span class="cal-label">{{ 'chat.held.drive.folder' | translate }}</span>{{ f.name }}</div>
             @if (!f.others) { <p class="post-warn">{{ 'chat.held.drive.unknownPeople' | translate }}</p> }
-            @else if (f.others.length) { <p class="post-warn">{{ 'chat.held.drive.willSee' | translate:{ who: people(f.others) } }}</p> }
+            @else if (f.others.length) { <p class="post-warn" [title]="f.others.join(', ')">{{ 'chat.held.drive.willSee' | translate:{ who: people(f.others) } }}</p> }
           } @else if (d.folder) {
             <div class="cal-row"><span class="cal-label">{{ 'chat.held.drive.folder' | translate }}</span>{{ d.folder }}</div>
           }
@@ -676,13 +677,15 @@ export class HeldActionComponent implements OnInit {
     if (tool !== 'drive_change' && tool !== 'drive_create') return null;
     const a = (this.action.args ?? {}) as Record<string, unknown>;
     const s = (k: string) => (typeof a[k] === 'string' ? (a[k] as string).trim() : '');
-    const action = tool === 'drive_create' ? 'create' : ['rename', 'move', 'replace', 'trash'].includes(s('action')) ? s('action') : 'change';
+    const action = tool === 'drive_create' ? (a['shared'] === true ? 'create' : 'createOwn') : ['rename', 'move', 'replace', 'trash'].includes(s('action')) ? s('action') : 'change';
     return { account: s('account'), action, ids: Array.isArray(a['ids']) ? (a['ids'] as unknown[]).map(String) : [], name: s('name'), folder: s('folder'), file: s('file'), text: s('text') };
   }
-  /** Who sees a file, short: the first three, and how many more. The server words a link and a whole domain in English. */
+  /** Who sees a file, short: a link and whole domains always (the server puts them first, in English), then up to three, and how many more. */
   people(others: string[]): string {
     const said = (o: string) => o === 'anyone with the link' ? this.translate.instant('chat.held.drive.anyone') : o.startsWith('everyone at ') ? this.translate.instant('chat.held.drive.domain', { domain: o.slice(12) }) : o;
-    return others.slice(0, 3).map(said).join(', ') + (others.length > 3 ? ` +${others.length - 3}` : '');
+    const wide = others.filter(o => o === 'anyone with the link' || o.startsWith('everyone at ')).length;
+    const shown = Math.max(3, wide);
+    return others.slice(0, shown).map(said).join(', ') + (others.length > shown ? ` +${others.length - shown}` : '');
   }
   /** The day a message arrived, short, in the user's language. */
   dayOf(at: number | null): string {

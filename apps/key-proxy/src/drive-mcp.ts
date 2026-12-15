@@ -143,7 +143,9 @@ async function othersWith(token: string, id: string, me: string): Promise<string
     if (x?.type === "domain") return `everyone at ${str(x.displayName) || "a domain"}`;
     return str(x?.emailAddress) || str(x?.displayName) || "someone else";
   });
-  return [...new Set(who)];
+  // The widest first: whoever shows only some of them shows these.
+  const width = (w: string) => (w === "anyone with the link" ? 0 : w.startsWith("everyone at ") ? 1 : 2);
+  return [...new Set(who)].sort((a, b) => width(a) - width(b));
 }
 
 export async function readOp(token: string, op: DriveReadOp, p: Record<string, unknown>, me = ""): Promise<any> {
@@ -212,9 +214,10 @@ function titleOf(v: unknown): string {
 /**
  * A file of HydraOps to upload, by its path inside the storage folder as the API resolved it
  * ("uploads/<name>", "results/<task>/<name>"). Read here only from those two folders, whatever
- * the path says or links to.
+ * the path says or links to. `unchangedSince`: for a call the user approved, the moment it was
+ * proposed; a file written over since then is not the one they saw.
  */
-async function sourceFile(v: unknown): Promise<{ name: string; bytes: Buffer }> {
+async function sourceFile(v: unknown, unchangedSince?: unknown): Promise<{ name: string; bytes: Buffer }> {
   const rel = str(v).replace(/\\/g, "/");
   const name = path.posix.basename(rel).replace(/^\d{13}-/, ""); // the upload time the chat puts before an attachment's name
   const real = rel ? await realpath(path.join(storageDir, rel)).catch(() => "") : "";
@@ -222,7 +225,9 @@ async function sourceFile(v: unknown): Promise<{ name: string; bytes: Buffer }> 
   const st = real && roots.some((r) => r && real.startsWith(r + path.sep)) ? await stat(real).catch(() => null) : null;
   if (!st?.isFile()) throw new DriveParamError("no_such_file", `"${name.slice(0, 80)}" is not a file of this task or one attached in HydraOps.`);
   if (st.size > UPLOAD_MAX_BYTES) throw new DriveParamError("too_large", `"${name}" is ${(st.size / 1024 / 1024).toFixed(1)} MB and Google's Drive MCP server takes files up to ${UPLOAD_MAX_BYTES / 1024 / 1024} MB. The user can upload it from the browser.`);
-  return { name, bytes: await readFile(real) };
+  const bytes = await readFile(real), after = await stat(real);
+  if (typeof unchangedSince === "number" && Math.max(after.mtimeMs, after.ctimeMs) > unchangedSince) throw new DriveParamError("file_changed", `"${name}" changed after this was proposed to the user, so it is not what they approved. Propose it again.`);
+  return { name, bytes };
 }
 const asText = (v: unknown): string => {
   const text = str(v);
@@ -258,7 +263,7 @@ async function create(token: string, p: Record<string, unknown>, me: string, ans
     if (!PLAIN.test(type)) throw new DriveParamError("bad_name", `"${name}" is not the name of a text file (.txt, .md, .csv, .json, .html…).`);
     Object.assign(args, { title: name, textContent: str(p.text), contentMimeType: type, disableConversionToGoogleType: true });
   } else if (kind === "file") {
-    const src = await sourceFile(p.source);
+    const src = await sourceFile(p.source, p.unchangedSince);
     const given = str(p.name).trim() ? titleOf(p.name) : src.name, ext = extOf(src.name);
     const name = ext && extOf(given) !== ext ? `${given}${ext}` : given;
     Object.assign(args, { title: name, base64Content: src.bytes.toString("base64"), contentMimeType: typeOf(name), disableConversionToGoogleType: true });
@@ -303,7 +308,7 @@ export async function writeOp(token: string, op: DriveWriteOp, p: Record<string,
   if (file.folder || file.type.startsWith("application/vnd.google-apps.")) throw new DriveParamError("is_native", `"${file.name}" is a ${file.folder ? "folder" : "Google document, sheet or slides"}: only a file that was uploaded (a PDF, an image, a .docx, a text file) can be replaced by another version.`);
   let content: Record<string, unknown>;
   if (str(p.source)) {
-    const src = await sourceFile(p.source);
+    const src = await sourceFile(p.source, p.unchangedSince);
     if (extOf(file.name) && extOf(src.name) !== extOf(file.name)) throw new DriveParamError("other_kind", `"${src.name}" is not the same kind of file as "${file.name}": upload it as a new file instead.`);
     content = { base64Content: src.bytes.toString("base64"), contentMimeType: file.type };
   } else {

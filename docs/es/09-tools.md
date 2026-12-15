@@ -382,6 +382,7 @@ Dale al agente las herramientas en la vista Agentes (una línea `drive` le da to
 
 - Todo `drive_change`. La tarjeta nombra los archivos, quién más los ve y adónde van.
 - Crear algo en una **carpeta que ve otra gente**, porque también lo verían. La tarjeta dice quiénes son.
+- Crear un documento con imágenes o HTML, o una planilla con fórmulas, **cuando el agente leyó contenido ajeno** en esa tarea: Google puede visitar las direcciones escritas ahí.
 - La papelera, dos veces: después de que aprobás, Google hace su propia pregunta y la contestás en la misma tarjeta. Google vacía la papelera a los 30 días.
 
 Los agentes no pueden compartir un archivo ni borrarlo definitivamente.
