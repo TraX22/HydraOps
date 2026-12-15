@@ -8,7 +8,9 @@
  * hands every result through `store`: a short one passes untouched; a long one is
  * written to `storage/results/<task>/vault/<n>.txt`, and what reaches the model is the
  * head of the text, an index of its sections and a marker that says how to get the
- * rest with the `vault_read` / `vault_find` tools (see createVaultTools).
+ * rest with the `vault_read` / `vault_find` tools (see createVaultTools). A result that is
+ * a list (a search, a feed, a mailbox) shows every item instead of its head: whole when
+ * the list is short, each one shortened when it is long (see result-list.ts).
  *
  * Vaults are per task and short-lived: the API removes them after 24 h (sweepVaults).
  * The chat shows how many documents a running task has in its vault (progress.ts).
@@ -19,6 +21,7 @@ import { z } from 'zod';
 import type { HydraTool } from './types.js';
 import { redactSecrets } from './guard.js';
 import { progressRef } from './progress.js';
+import { LIST_SHOWN_CHARS, outlineList, resultList } from './result-list.js';
 
 /** Results up to this size are handed to the model as they are. */
 export const VAULT_MIN_CHARS = 2_500;
@@ -41,6 +44,8 @@ export interface VaultEntry {
   ref?: string;
   chars: number;
   sections: string[];
+  /** How many items it has, when the result is a list. */
+  items?: number;
   at: string;
   /**
    * False when the tool that produced it does not read third-party content (the state of
@@ -74,7 +79,7 @@ export interface TaskVault {
   store(toolName: string, args: unknown, result: unknown, opts?: { external?: boolean }): Promise<unknown>;
   /** Does document #n hold third-party content? Without n: does any document? */
   isExternal(n?: number): boolean;
-  read(n: number, opts?: { section?: string; from?: number }): Promise<string>;
+  read(n: number, opts?: { section?: string; from?: number; item?: number; itemsFrom?: number }): Promise<string>;
   find(query: string, n?: number): Promise<string>;
   /** A finding worth keeping (vault_note): persisted, and repeated to the model on every step. */
   note(text: string): Promise<string>;
@@ -294,7 +299,24 @@ export function createTaskVault(options: TaskVaultOptions): TaskVault {
     } catch { return null; }
   };
 
+  /** A list: every item reaches the model, so that none is missing without a word. */
+  const listDigest = (entry: VaultEntry, text: string): string | null => {
+    const list = entry.items ? resultList(text) : null;
+    if (!list) return null;
+    const total = list.items.length;
+    const mark = `[vault #${entry.n} · ${kb(entry.chars)} · the ${entry.tool} result is a list of ${total} items`;
+    if (text.length <= LIST_SHOWN_CHARS) return `${text}\n${mark}, all of them above and complete.]`;
+    const { text: shown, next } = outlineList(list);
+    return (
+      `${list.header ? `${list.header}\n\n` : ''}${shown}\n${list.footer ? `${list.footer}\n` : ''}` +
+      `${mark}; ${next ? `items 1 to ${next - 1} are above, shortened. vault_read(n=${entry.n}, itemsFrom=${next}) lists the next ones, ` : 'all of them are above, shortened. '}` +
+      `vault_read(n=${entry.n}, item=…) gives one item whole, vault_find(query="…", n=${entry.n}) searches them.]`
+    );
+  };
+
   const digest = (entry: VaultEntry, text: string): string => {
+    const asList = listDigest(entry, text);
+    if (asList) return asList;
     const index = entry.sections.length
       ? `\n\n[sections: ${entry.sections.map((s) => `"${s}"`).join(', ')}]`
       : '';
@@ -309,7 +331,7 @@ export function createTaskVault(options: TaskVaultOptions): TaskVault {
   const promptSectionOf = (): string => {
     const parts: string[] = [];
     if (imported) {
-      const docs = entries.map((e) => `#${e.n} ${e.tool}${e.ref ? ` (${e.ref})` : ''}, ${kb(e.chars)}${e.sections.length ? `, sections: ${e.sections.slice(0, 8).map((s) => `"${s}"`).join(', ')}` : ''}`);
+      const docs = entries.map((e) => `#${e.n} ${e.tool}${e.ref ? ` (${e.ref})` : ''}, ${kb(e.chars)}${e.items ? `, a list of ${e.items} items` : ''}${e.sections.length ? `, sections: ${e.sections.slice(0, 8).map((s) => `"${s}"`).join(', ')}` : ''}`);
       parts.push(
         `Documents already in this task's vault, read earlier (while planning, or before an approval):\n${docs.map((d) => `- ${d}`).join('\n')}\n` +
         `Any plan step that says to open, fetch or read these pages is already done: do not fetch them again, use vault_read(n=…) or vault_find on them.`,
@@ -326,6 +348,7 @@ export function createTaskVault(options: TaskVaultOptions): TaskVault {
       let text = toText(result);
       if (text.length <= VAULT_MIN_CHARS || entries.length >= MAX_DOCS) return result;
       if (text.length > VAULT_MAX_CHARS) text = text.slice(0, VAULT_MAX_CHARS) + `\n[cut at ${VAULT_MAX_CHARS} characters]`;
+      const items = resultList(text)?.items.length;
       // Tools run in parallel: the number is taken synchronously, before any await, so
       // three pages fetched at once get #1, #2 and #3 and not the same file.
       const entry: VaultEntry = {
@@ -334,6 +357,7 @@ export function createTaskVault(options: TaskVaultOptions): TaskVault {
         ref: progressRef(toolName, args),
         chars: text.length,
         sections: detectSections(text),
+        ...(items ? { items } : {}),
         at: new Date().toISOString(),
         external: opts?.external !== false,
       };
@@ -418,13 +442,26 @@ export function createTaskVault(options: TaskVaultOptions): TaskVault {
       const text = await load(n);
       const entry = entries.find((e) => e.n === n);
       if (text === null || !entry) return `There is no document #${n} in the vault. Stored: ${entries.map((e) => `#${e.n} ${e.tool}${e.ref ? ` (${e.ref})` : ''}`).join(', ') || 'none'}.`;
+      if (opts.item !== undefined || opts.itemsFrom !== undefined) {
+        const list = resultList(text);
+        if (!list) return `Document #${n} is not a list; read it with section=… or from=….`;
+        const asked = opts.item ?? opts.itemsFrom!;
+        if (asked < 1 || asked > list.items.length) return `Document #${n} has items 1 to ${list.items.length}.`;
+        if (opts.item !== undefined) {
+          const item = list.items[asked - 1];
+          if (item.length <= READ_WINDOW_CHARS) return item;
+          return item.slice(0, READ_WINDOW_CHARS) + `\n[item ${asked} continues: ${item.length - READ_WINDOW_CHARS} more characters; vault_find(query="…", n=${n}) searches them]`;
+        }
+        const { text: shown, next } = outlineList(list, asked);
+        return `${shown}\n[vault #${n}: items ${asked} to ${next ? next - 1 : list.items.length} of ${list.items.length}, shortened${next ? `; continue with itemsFrom=${next}` : ''}]`;
+      }
       if (opts.section) {
         const part = sectionText(text, opts.section);
         if (part === null) return `Document #${n} has no section matching "${opts.section}". Sections: ${entry.sections.map((s) => `"${s}"`).join(', ') || 'none detected'}.`;
         if (part.length <= READ_WINDOW_CHARS) return part;
         return part.slice(0, READ_WINDOW_CHARS) + `\n[section continues: ${part.length - READ_WINDOW_CHARS} more characters; read it with from=… on the whole document]`;
       }
-      const from = Math.max(0, Math.min(Math.floor(opts.from ?? DIGEST_HEAD_CHARS), text.length));
+      const from = Math.max(0, Math.min(Math.floor(opts.from ?? (entry.items ? 0 : DIGEST_HEAD_CHARS)), text.length));
       const window = text.slice(from, from + READ_WINDOW_CHARS);
       const end = from + window.length;
       const tail = end < text.length ? `\n[vault #${n}: characters ${from}–${end} of ${text.length}; continue with from=${end}]` : `\n[vault #${n}: end of document (${text.length} characters)]`;
@@ -481,13 +518,16 @@ export function createVaultTools(vault: TaskVault): HydraTool[] {
       risk: (args: any) => ({ readsExternal: vault.isExternal(typeof args?.n === 'number' ? args.n : undefined) }),
       description:
         'Reads more of a long tool result kept in the task vault (marked [vault #n] in the result you got). ' +
-        'With `section`, returns that section (as listed in the marker); otherwise returns up to 6000 characters starting at `from` (default: right after the part you already saw).',
+        'With `section`, returns that section (as listed in the marker); otherwise returns up to 6000 characters starting at `from` (default: right after the part you already saw). ' +
+        'When the result is a list, `item` returns one item whole and `itemsFrom` lists the items from that number on.',
       schema: z.object({
         n: z.number().int().positive().describe('The document number from the [vault #n] marker'),
         section: z.string().optional().describe('A section title (or part of it) from the marker'),
         from: z.number().int().nonnegative().optional().describe('Character offset to continue from'),
+        item: z.number().int().positive().optional().describe('For a list: the number of the item to read whole'),
+        itemsFrom: z.number().int().positive().optional().describe('For a list: show the items from this number on'),
       }),
-      execute: async ({ n, section, from }) => redactSecrets(await vault.read(n, { section, from })),
+      execute: async ({ n, section, from, item, itemsFrom }) => redactSecrets(await vault.read(n, { section, from, item, itemsFrom })),
     },
     {
       name: 'vault_find',
