@@ -212,6 +212,7 @@
     "linksNotOpenedMany": "The answer cites {{links}}, pages read in earlier requests. In this reply the agent opened no page: what it says about them does not come from a new reading.",
     "imageFromRequestText": "The model wrote no prompt for the image engine, so the image was made from your message as written. The engine did not see the conversation or any attached image.",
     "held": {
+      "google": {"title": "Google asks you to confirm", "done": "Already done, without a question: {{n}}.", "all": "Your answer goes for all {{n}}.", "note": "You approved this in HydraOps. This is Google's own question, and nothing is done until you answer it.", "noteAlways": "You approved this in HydraOps. This is Google's own question, and nothing is done until you answer it. An answer that says “always” is kept by Google: it stops asking, and HydraOps still asks for your approval."},
       "service": {
         "new": "Install the service {{name}} {{version}}",
         "newWritten": "Install the service {{name}}, from a recipe the agent wrote",

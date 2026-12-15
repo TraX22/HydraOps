@@ -480,13 +480,13 @@ export const PENDING_ACTION_TTL_MS = 24 * 60 * 60 * 1000;
 /** Store a held sensitive call (see @hydraops/addons provenance.ts); returns its id. */
 export async function createPendingAction(
   db: any,
-  a: { taskId: string; agentId: string; channel: string; toolName: string; args: unknown; origins: unknown },
+  a: { taskId: string; agentId: string; channel: string; toolName: string; args: unknown; origins: unknown; /** See askAboutPendingAction. */ question?: unknown },
 ): Promise<string> {
   const id = randomUUID();
   const now = new Date();
   await db.insert(schema.pendingActions).values({
     id, taskId: a.taskId, agentId: a.agentId, channel: a.channel, toolName: a.toolName,
-    args: a.args ?? {}, origins: a.origins ?? [], status: "pending",
+    args: a.args ?? {}, origins: a.origins ?? [], status: "pending", question: a.question ?? null,
     createdAt: now, expiresAt: new Date(now.getTime() + PENDING_ACTION_TTL_MS),
   }).run();
   return id;
@@ -497,9 +497,27 @@ export async function loadPendingAction(db: any, id: string): Promise<any | null
   return rows[0] ?? null;
 }
 
-/** Outcome of an approved call: executed | failed, with what the tool returned. */
-export async function finishPendingAction(db: any, id: string, status: "executed" | "failed", result: string): Promise<void> {
-  await db.update(schema.pendingActions).set({ status, result, decidedAt: new Date() }).where(eq(schema.pendingActions.id, id)).run();
+/**
+ * Outcome of an approved call: executed | failed, with what the tool returned. False when the
+ * call is not over: it went back to the user with a question (see askAboutPendingAction), so
+ * there is no outcome to record and nothing for the agent to continue from yet.
+ */
+export async function finishPendingAction(db: any, id: string, status: "executed" | "failed", result: string): Promise<boolean> {
+  const r: any = await db.update(schema.pendingActions).set({ status, result, decidedAt: new Date() })
+    .where(and(eq(schema.pendingActions.id, id), eq(schema.pendingActions.status, "approved"))).run();
+  return Number(r?.changes ?? r?.rowsAffected ?? 0) > 0;
+}
+
+/**
+ * The service behind an approved call asks the user something before running it: the call waits
+ * for the user again, with the question on its card, and is announced again where held calls
+ * are. Its arguments stay as they were approved.
+ */
+export async function askAboutPendingAction(db: any, id: string, question: unknown): Promise<boolean> {
+  const r: any = await db.update(schema.pendingActions)
+    .set({ status: "pending", question, result: null, decidedAt: null, notifiedAt: null, expiresAt: new Date(Date.now() + PENDING_ACTION_TTL_MS) })
+    .where(and(eq(schema.pendingActions.id, id), eq(schema.pendingActions.status, "approved"))).run();
+  return Number(r?.changes ?? r?.rowsAffected ?? 0) > 0;
 }
 
 /**

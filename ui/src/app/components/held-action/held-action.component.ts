@@ -315,7 +315,26 @@ import { IconComponent } from '../icon/icon.component';
           }
         </dl>
       }
-      @if (action.status === 'pending') {
+      @if (action.status === 'pending' && action.question; as q) {
+        <div class="asks" data-question="google">
+          <p class="asks-head">{{ 'chat.held.google.title' | translate }}</p>
+          @if (q.done) { <p class="post-extra">{{ 'chat.held.google.done' | translate:{ n: q.done } }}</p> }
+          <div class="asks-items">
+            @for (item of q.items; track $index) {
+              <p class="asks-message">@for (part of rich(item.message); track $index) {@if (part.bold) {<b>{{ part.text }}</b>} @else {<span>{{ part.text }}</span>}}</p>
+            }
+          </div>
+          <p class="asks-title">{{ q.title }}</p>
+          @if (q.items.length > 1) { <p class="post-extra">{{ 'chat.held.google.all' | translate:{ n: q.items.length } }}</p> }
+          <div class="held-actions">
+            @for (o of q.options; track o.value) {
+              <button [class.held-approve]="!o.value.startsWith('DENY')" [class.held-reject]="o.value.startsWith('DENY')" [attr.data-choice]="o.value" [disabled]="busy()" (click)="decide('answer', o.value)">{{ o.label }}</button>
+            }
+            <span class="held-expires">{{ 'chat.held.expires' | translate:{ when: expiresIn } }}</span>
+          </div>
+          <p class="post-cost">{{ (asksStanding ? 'chat.held.google.noteAlways' : 'chat.held.google.note') | translate }}</p>
+        </div>
+      } @else if (action.status === 'pending') {
         <div class="held-actions">
           <button class="held-approve" [disabled]="busy() || addonBlocked() || serviceBlocked() || !!calendarProblem()" (click)="decide('approve')">
             <app-icon name="check" /> {{ 'chat.held.approve' | translate }}
@@ -381,6 +400,13 @@ import { IconComponent } from '../icon/icon.component';
     .held-approve { border-color: #22c55e !important; color: #16a34a !important; }
     .held-approve:hover:not(:disabled) { background: rgba(34,197,94,.12); }
     .held-reject:hover:not(:disabled) { background: rgba(239,68,68,.12); }
+    .asks { margin-top: 10px; padding: 10px 12px; border: 1px solid #f59e0b; border-radius: 8px; display: flex; flex-direction: column; gap: 6px; }
+    .asks p { margin: 0; }
+    .asks-head { font-weight: 600; color: var(--text-primary); }
+    .asks-items { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow: auto; }
+    .asks-message { padding: 8px 10px; border-radius: 6px; background: var(--bg-hover, rgba(127,127,127,.06)); white-space: pre-wrap; word-break: break-word; font-size: 13px; line-height: 1.45; color: var(--text-primary); }
+    .asks-title { color: var(--text-primary); font-size: 13px; }
+    .asks .held-actions { margin-top: 2px; }
     .held-expires { color: var(--text-muted); font-size: 11.5px; margin-left: auto; }
     .held-result { margin-top: 8px; color: var(--text-muted); }
     .held-result summary { cursor: pointer; width: fit-content; }
@@ -717,11 +743,30 @@ export class HeldActionComponent implements OnInit {
     return h >= 1 ? `${h} h` : `${Math.max(1, Math.round(ms / 60_000))} min`;
   }
 
-  decide(what: 'approve' | 'approveTask' | 'reject'): void {
+  /** Whether one of the options of Google's question is a standing one. */
+  get asksStanding(): boolean { return !!this.action.question?.options.some(o => o.value.endsWith('_ALWAYS')); }
+
+  private richCache = new Map<string, { text: string; bold: boolean }[]>();
+  /**
+   * Google's message is Markdown and quotes the mail, so it is never turned into HTML: the bold
+   * parts become text of their own, the marks of a list or a title go, and the rest is text.
+   */
+  rich(message: string): { text: string; bold: boolean }[] {
+    const known = this.richCache.get(message);
+    if (known) return known;
+    const plain = (s: string) => s.replace(/\\([^\sA-Za-z0-9])/g, '$1');
+    const lines = message.trim().replace(/^#{1,6}\s+/gm, '').replace(/^\s*[-*]\s+/gm, '• ');
+    const parts = lines.split(/(\*\*[^\n]+?\*\*)/).filter(Boolean)
+      .map(s => (/^\*\*[^\n]+\*\*$/.test(s) ? { text: plain(s.slice(2, -2)), bold: true } : { text: plain(s), bold: false }));
+    this.richCache.set(message, parts);
+    return parts;
+  }
+
+  decide(what: 'approve' | 'approveTask' | 'reject' | 'answer', choice = ''): void {
     if (this.busy()) return;
     this.busy.set(true);
     this.error.set('');
-    const call = what === 'reject' ? this.api.rejectHeldAction(this.action.id) : this.api.approveHeldAction(this.action.id, what === 'approveTask' ? 'task' : 'call');
+    const call = what === 'answer' ? this.api.answerHeldAction(this.action.id, choice) : what === 'reject' ? this.api.rejectHeldAction(this.action.id) : this.api.approveHeldAction(this.action.id, what === 'approveTask' ? 'task' : 'call');
     call.subscribe({
       next: r => { this.busy.set(false); this.action = r.action; this.decided.emit(r.action); },
       error: err => { this.busy.set(false); this.error.set(err?.error?.error || 'error'); this.decided.emit(this.action); },
