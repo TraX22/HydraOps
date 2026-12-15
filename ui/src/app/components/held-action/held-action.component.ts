@@ -104,6 +104,52 @@ import { IconComponent } from '../icon/icon.component';
           }
           <p class="post-cost">{{ ('chat.held.gmail.tidy.note.' + t.action) | translate }}</p>
         </div>
+      } @else if (driveCall; as d) {
+        <div class="post" data-held="drive">
+          @if (drivePreview()?.account || d.account) {
+            <div class="post-account">
+              <span class="post-label">{{ 'chat.held.drive.account' | translate }}</span>
+              <span class="post-handle">{{ drivePreview()?.account || d.account }}</span>
+            </div>
+          }
+          <p class="post-act">{{ ('chat.held.drive.act.' + d.action) | translate }}@if (d.ids.length > 1) { · {{ 'chat.held.drive.files' | translate:{ n: d.ids.length } }} }</p>
+          @if (drivePreview(); as p) {
+            @if (p.files?.length) {
+              <ul class="mail-list drive-list">
+                @for (f of p.files; track f.id) {
+                  <li [class.missing]="f.missing">
+                    <span class="mail-from" [title]="f.name">@if (f.missing) { {{ 'chat.held.drive.missing' | translate }} {{ f.name || f.id }} } @else if (f.link) { <a [href]="f.link" target="_blank" rel="noopener noreferrer">{{ f.name }}</a> } @else { {{ f.name }} }</span>
+                    @if (f.folder) { <span class="mail-subject">{{ 'chat.held.drive.wholeFolder' | translate }}</span> }
+                    @if (f.others?.length) { <span class="mail-subject" >{{ 'chat.held.drive.seenBy' | translate:{ who: people(f.others!) } }}</span> }
+                  </li>
+                }
+              </ul>
+            }
+          } @else if (driveFailed()) {
+            <p class="post-warn">{{ 'chat.held.drive.failed' | translate }}</p>
+            @if (d.ids.length) { <p class="post-extra mail-ids">{{ d.ids.join(', ') }}</p> }
+          } @else if (action.status === 'pending') {
+            <p class="post-extra">{{ 'chat.held.drive.loading' | translate }}</p>
+          } @else if (d.ids.length) {
+            <p class="post-extra mail-ids">{{ d.ids.join(', ') }}</p>
+          }
+          @if (d.name) { <div class="cal-row"><span class="cal-label">{{ (d.action === 'rename' ? 'chat.held.drive.newName' : 'chat.held.drive.name') | translate }}</span>{{ d.name }}</div> }
+          @if (drivePreview()?.folder; as f) {
+            <div class="cal-row"><span class="cal-label">{{ 'chat.held.drive.folder' | translate }}</span>{{ f.name }}</div>
+            @if (!f.others) { <p class="post-warn">{{ 'chat.held.drive.unknownPeople' | translate }}</p> }
+            @else if (f.others.length) { <p class="post-warn">{{ 'chat.held.drive.willSee' | translate:{ who: people(f.others) } }}</p> }
+          } @else if (d.folder) {
+            <div class="cal-row"><span class="cal-label">{{ 'chat.held.drive.folder' | translate }}</span>{{ d.folder }}</div>
+          }
+          @if (drivePreview()?.source; as s) {
+            <div class="cal-row"><span class="cal-label">{{ 'chat.held.drive.file' | translate }}</span><a [href]="'/storage/' + s.path" target="_blank" rel="noopener">{{ s.name }}</a></div>
+          } @else if (d.file) {
+            <div class="cal-row"><span class="cal-label">{{ 'chat.held.drive.file' | translate }}</span>{{ d.file }}</div>
+          }
+          @if (d.text) { <div class="post-part"><div class="post-body drive-text"><pre class="post-text">{{ d.text }}</pre></div></div> }
+          @if (drivePreview()?.problem; as why) { <p class="post-warn">{{ why }}</p> }
+          <p class="post-cost">{{ ('chat.held.drive.note.' + d.action) | translate }}</p>
+        </div>
       } @else if (gitPush; as g) {
         <div class="post">
           @if (pushPreview(); as p) {
@@ -336,10 +382,10 @@ import { IconComponent } from '../icon/icon.component';
         </div>
       } @else if (action.status === 'pending') {
         <div class="held-actions">
-          <button class="held-approve" [disabled]="busy() || addonBlocked() || serviceBlocked() || !!calendarProblem()" (click)="decide('approve')">
+          <button class="held-approve" [disabled]="busy() || addonBlocked() || serviceBlocked() || !!calendarProblem() || !!drivePreview()?.problem" (click)="decide('approve')">
             <app-icon name="check" /> {{ 'chat.held.approve' | translate }}
           </button>
-          @if (!post && !gitPush && !projectRun && !projectServer && !addonCall && !serviceCall && action.toolName !== 'x_dm' && action.toolName !== 'gmail_send' && gmailTidy?.action !== 'trash') {
+          @if (!post && !gitPush && !driveCall && !projectRun && !projectServer && !addonCall && !serviceCall && action.toolName !== 'x_dm' && action.toolName !== 'gmail_send' && gmailTidy?.action !== 'trash') {
             <button class="held-approve held-approve-task" [disabled]="busy() || !!calendarProblem()" (click)="decide('approveTask')" [title]="'chat.held.approveTaskHint' | translate">
               <app-icon name="check" /> {{ 'chat.held.approveTask' | translate }}
             </button>
@@ -442,6 +488,10 @@ import { IconComponent } from '../icon/icon.component';
     .mail-when { color: var(--text-muted); font-size: 11px; white-space: nowrap; }
     .mail-list li.missing .mail-from, .mail-list li.missing .mail-subject { color: var(--text-muted); font-weight: 400; }
     .mail-ids { font-family: ui-monospace, monospace; font-size: 11px; word-break: break-all; }
+    .drive-list li { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+    .drive-list .mail-from { max-width: 100%; }
+    .drive-list .mail-from a { color: inherit; }
+    .drive-text { max-height: 260px; overflow: auto; }
     .commit-list li { grid-template-columns: max-content minmax(0, 1fr) max-content; }
     .commit-hash { font-family: ui-monospace, monospace; font-size: 11.5px; color: var(--text-muted); }
     .post-act app-icon svg { width: 14px; height: 14px; vertical-align: -2px; margin-right: 2px; }
@@ -457,6 +507,9 @@ export class HeldActionComponent implements OnInit {
   /** For gmail_tidy: the messages the stored call names, as the server read them; null until they arrive. */
   tidyItems = signal<NonNullable<HeldPreview['items']> | null>(null);
   tidyFailed = signal(false);
+  /** For drive_change / drive_create: the files by name, the folder and who else sees them, as the server read them; null until it arrives. */
+  drivePreview = signal<NonNullable<HeldPreview['drive']> | null>(null);
+  driveFailed = signal(false);
   error = signal('');
   /** For a push: the commits it would send, as the server read them from the repository; null until they arrive. */
   pushPreview = signal<GitPushPreview | null>(null);
@@ -501,6 +554,12 @@ export class HeldActionComponent implements OnInit {
       this.api.getHeldPreview(this.action.id).subscribe({
         next: p => { if (p.kind === 'gmail_messages' && p.items?.length) this.tidyItems.set(p.items); else this.tidyFailed.set(true); },
         error: () => this.tidyFailed.set(true),
+      });
+    }
+    if (this.driveCall && this.action.status === 'pending') {
+      this.api.getHeldPreview(this.action.id).subscribe({
+        next: p => { if (p.kind === 'drive' && p.drive) this.drivePreview.set(p.drive); else this.driveFailed.set(true); },
+        error: () => this.driveFailed.set(true),
       });
     }
     if (this.gitPush && this.action.status === 'pending') {
@@ -610,6 +669,20 @@ export class HeldActionComponent implements OnInit {
     const a = (this.action.args ?? {}) as Record<string, unknown>;
     const action = typeof a['action'] === 'string' && ['archive', 'read', 'trash'].includes(a['action'] as string) ? (a['action'] as string) : 'archive';
     return { account: typeof a['account'] === 'string' ? (a['account'] as string) : '', action, ids: Array.isArray(a['ids']) ? (a['ids'] as unknown[]).map(String) : [], threads: a['threads'] === true };
+  }
+  /** A drive_change call, or a drive_create one in a folder other people see. */
+  get driveCall(): { account: string; action: string; ids: string[]; name: string; folder: string; file: string; text: string } | null {
+    const tool = this.action.toolName;
+    if (tool !== 'drive_change' && tool !== 'drive_create') return null;
+    const a = (this.action.args ?? {}) as Record<string, unknown>;
+    const s = (k: string) => (typeof a[k] === 'string' ? (a[k] as string).trim() : '');
+    const action = tool === 'drive_create' ? 'create' : ['rename', 'move', 'replace', 'trash'].includes(s('action')) ? s('action') : 'change';
+    return { account: s('account'), action, ids: Array.isArray(a['ids']) ? (a['ids'] as unknown[]).map(String) : [], name: s('name'), folder: s('folder'), file: s('file'), text: s('text') };
+  }
+  /** Who sees a file, short: the first three, and how many more. The server words a link and a whole domain in English. */
+  people(others: string[]): string {
+    const said = (o: string) => o === 'anyone with the link' ? this.translate.instant('chat.held.drive.anyone') : o.startsWith('everyone at ') ? this.translate.instant('chat.held.drive.domain', { domain: o.slice(12) }) : o;
+    return others.slice(0, 3).map(said).join(', ') + (others.length > 3 ? ` +${others.length - 3}` : '');
   }
   /** The day a message arrived, short, in the user's language. */
   dayOf(at: number | null): string {

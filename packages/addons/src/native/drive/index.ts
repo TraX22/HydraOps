@@ -6,12 +6,15 @@ import { HydraTool, ToolContext } from "../../types.js";
 import type { ReportedFile } from "../../result-files.js";
 import { callApi, taskIdOf } from "../x/index.js";
 
-// drive_search / drive_read / drive_download — the user's Google Drive accounts.
+// drive_search / drive_read / drive_download / drive_create / drive_change — the user's
+// Google Drive accounts.
 //
 // As with Gmail, the agent never sees a token: it calls the local HydraOps API, which checks
 // that THIS agent may use the account, and the key-proxy talks to Google's own MCP server.
-// Nothing here changes anything in Drive, so nothing waits for approval. A file may have been
+// The first three change nothing in Drive, so they wait for no approval; a file may have been
 // written by anyone who shared it, so what comes back is outside content and taints the task.
+// drive_create adds a file only the user sees, with no approval either. drive_change touches
+// what is already there: every call waits for the user, who sees the files by name.
 
 const account = z.string().max(254).optional().describe("The address of the Drive account. Not needed when this agent may use only one.");
 
@@ -135,4 +138,116 @@ export const driveDownloadTool: HydraTool = {
   },
 };
 
-export const driveTools: HydraTool[] = [driveSearchTool, driveReadTool, driveDownloadTool];
+// ─── Writing ────────────────────────────────────────────────────────────────
+
+/** One writing call through the API; a refusal comes back as text the agent can act on. */
+async function write(ctx: ToolContext | undefined, toolName: string, args: Record<string, any>): Promise<{ data?: any; text: string }> {
+  const agentId = String(ctx?.agentId ?? "").trim();
+  if (!agentId) return { text: "This task carries no agent identity, so no Google Drive account can be used." };
+  try {
+    // The arguments go as they are: a held call runs only as the call the user approved, argument for argument.
+    const { ok, data } = await callApi("POST", "/drive/write", { agentId, taskId: taskIdOf(ctx), toolName, args }, 600_000);
+    if (data?.waiting) return { text: `Not done yet: ${data.message}` };
+    if (!ok) return { text: `Not done: ${data?.message || data?.error || "Google Drive refused the request."}` };
+    return { data, text: "" };
+  } catch (e: any) {
+    return { text: `Not done: ${e?.message || e}` };
+  }
+}
+const askedLine = (d: any): string => (typeof d?.googleAsked === "string" && d.googleAsked ? `Google asked the user to confirm ("${d.googleAsked.slice(0, 120)}") and the user answered "${String(d.googleAnswer ?? "").slice(0, 60)}".` : "");
+
+/** What keeps a drive_create call from being one that can run; it is answered at once. */
+export function driveCreateProblem(a: any): string | null {
+  const has = (k: string) => !!String(a?.[k] ?? "").trim();
+  if (a?.kind === "file" && !has("file")) return "Not done: kind \"file\" needs `file`, the file to upload.";
+  if (a?.kind !== "file" && !has("name")) return "Not done: what is created needs a `name`.";
+  if (a?.kind !== "file" && has("file")) return "Not done: `file` goes with kind \"file\", which uploads it as it is.";
+  if (a?.kind === "text" && !a?.text) return "Not done: a text file needs its `text`.";
+  if (a?.shared === true && !has("folder")) return "Not done: `shared` is only for a `folder` other people see. Leave it out.";
+  return null;
+}
+
+export const driveCreateTool: HydraTool = {
+  name: "drive_create",
+  title: "Create in Google Drive",
+  // What a document says is not a command: a page about `rm -rf` can be written.
+  guardedArgs: ({ text: _text, ...rest }: any) => rest,
+  // A new file is seen by nobody but the user, so it waits for no approval. In a folder other
+  // people see it would reach them: the API refuses that without `shared`, and `shared` waits.
+  risk: (args) => (args?.shared === true && !driveCreateProblem(args) ? { sensitive: true, approval: "always" } : {}),
+  description:
+    "Put something new in the user's Google Drive: a `folder`, a Google `document` (from Markdown `text`), a Google `sheet` (from CSV `text`), a `text` file (.txt, .md, .csv, .json…), or a `file` of this task or attached by the user, uploaded as it is (up to 7 MB). " +
+    "Not held for approval: the user alone sees it, and nothing already there changes. In a folder shared with other people it does wait for approval, and the answer says how to ask. Never overwrites: the same name twice makes two files, so search first if it may exist.",
+  schema: z.object({
+    kind: z.enum(["folder", "document", "sheet", "text", "file"]),
+    name: z.string().max(200).optional().describe("Its name in Drive. For `file`, its own name when not given."),
+    text: z.string().max(700_000).optional().describe("The content: Markdown for a document, CSV for a sheet, the text as it is for a text file. Without it, a document or a sheet is created empty."),
+    file: z.string().max(400).optional().describe("For `file`: its name in this task, or its path as this conversation lists it."),
+    folder: z.string().max(200).optional().describe("The id of the folder to put it in, from drive_search or drive_create. My Drive when not given."),
+    shared: z.boolean().optional().describe("true only after an answer said the folder is shared with other people: the user is asked to approve it."),
+    account,
+  }),
+  execute: async (args, ctx) => {
+    const a = args as Record<string, any>;
+    const problem = driveCreateProblem(a);
+    if (problem) return problem;
+    const r = await write(ctx, "drive_create", a);
+    if (!r.data) return r.text;
+    const f = r.data.file;
+    if (!f) return ["Not created: the user did not allow it.", askedLine(r.data)].filter(Boolean).join(" ");
+    return [`Created in the Drive of ${r.data.account?.email}${r.data.folder ? `, in "${r.data.folder.name}"` : ""}:`, fileLine(f), askedLine(r.data)].filter(Boolean).join("\n");
+  },
+};
+
+const CHANGES = ["rename", "move", "replace", "trash"] as const;
+const CHANGE_DONE: Record<string, string> = { rename: "renamed", move: "moved", replace: "replaced by the new version", trash: "moved to the bin" };
+/** What keeps a drive_change call from being one the user can decide on: it is answered at once, never shown. */
+export function driveChangeProblem(a: any): string | null {
+  const ids: unknown[] = Array.isArray(a?.ids) ? a.ids : [];
+  if (!CHANGES.includes(a?.action)) return `Not done: \`action\` is one of ${CHANGES.join(", ")}.`;
+  if (!ids.length) return `Not done: drive_change ${a.action} needs the files' \`ids\`, from drive_search.`;
+  if ((a.action === "rename" || a.action === "replace") && ids.length > 1) return `Not done: ${a.action} takes one file at a time.`;
+  if (a.action === "rename" && !String(a.name ?? "").trim()) return "Not done: rename needs the new `name`.";
+  if (a.action === "move" && !String(a.folder ?? "").trim()) return "Not done: move needs the `folder` to move to (its id, or 'root' for My Drive).";
+  if (a.action === "replace" && !a.text === !String(a.file ?? "").trim()) return "Not done: replace needs either `file` or `text`, one of them.";
+  return null;
+}
+
+export const driveChangeTool: HydraTool = {
+  name: "drive_change",
+  title: "Change files in Google Drive",
+  guardedArgs: ({ text: _text, ...rest }: any) => rest,
+  // Touches what the user already has: every call waits, and none is covered by the approval of another.
+  // Asked with no arguments (plan mode, the tools listing) it reports what it is.
+  risk: (args) => (args && Object.keys(args).length && driveChangeProblem(args) ? {} : { sensitive: true, approval: "always" }),
+  description:
+    "Change files already in the user's Google Drive: `rename` one, `move` some to a folder, `replace` one by a new version (`file` or `text`; only for uploaded files, not for Google documents, sheets or slides), or `trash` some (the bin, which Google empties after 30 days). " +
+    "Every call waits for the user's approval, who sees the files by name; put all the files of one move or one clean-up in a single call. Google may ask the user to confirm too. To add something new use drive_create.",
+  schema: z.object({
+    action: z.enum(CHANGES),
+    ids: z.array(z.string().regex(/^[A-Za-z0-9_-]{5,200}$/)).min(1).max(50).describe("The files' ids, from drive_search. One for rename and replace."),
+    name: z.string().max(200).optional().describe("rename: the new name, with its extension if it has one."),
+    folder: z.string().max(200).optional().describe("move: the id of the folder to move to, or 'root' for My Drive (not for an account that reaches only HydraOps' files)."),
+    file: z.string().max(400).optional().describe("replace: the new version, a file by its name in this task or its path as this conversation lists it. The same kind of file."),
+    text: z.string().max(700_000).optional().describe("replace, for a text file: its whole new content."),
+    account,
+  }),
+  execute: async (args, ctx) => {
+    const a = args as Record<string, any>;
+    const problem = driveChangeProblem(a);
+    if (problem) return problem;
+    const r = await write(ctx, "drive_change", a);
+    if (!r.data) return r.text;
+    const done: string[] = Array.isArray(r.data.done) ? r.data.done : [];
+    const failed: { id: string; error: string }[] = Array.isArray(r.data.failed) ? r.data.failed : [];
+    const what = `${CHANGE_DONE[a.action]}${a.action === "rename" ? ` to "${a.name}"` : ""}${a.action === "move" && r.data.folder ? ` to "${r.data.folder.name}"` : ""}`;
+    return [
+      `${done.length} file${done.length === 1 ? "" : "s"} ${what} in the Drive of ${r.data.account?.email}${done.length ? `: ${done.join(", ")}` : ""}.`,
+      failed.length ? `Not done for ${failed.length}: ${failed.map((f) => `${f.id} (${f.error})`).join("; ")}.` : "",
+      a.action === "trash" && done.length ? "The user can take it out of Drive's bin for 30 days." : "",
+      askedLine(r.data),
+    ].filter(Boolean).join("\n");
+  },
+};
+
+export const driveTools: HydraTool[] = [driveSearchTool, driveReadTool, driveDownloadTool, driveCreateTool, driveChangeTool];

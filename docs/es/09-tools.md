@@ -349,7 +349,7 @@ Los términos de Google para herramientas de IA piden que, desde el **1 de febre
 
 ## Google Drive: tus archivos
 
-Los agentes pueden buscar, leer y descargar los archivos de las cuentas de Google Drive que conectes, hasta donde permitas en cada una. Van por **el servidor de Google para agentes de IA** (el servidor MCP de Drive); es gratis, dentro de un cupo de 5.000 pedidos por día por proyecto.
+Los agentes pueden buscar, leer y descargar los archivos de las cuentas de Google Drive que conectes, guardar otros nuevos y, con tu aprobación, cambiar lo que ya está, hasta donde permitas en cada una. Van por **el servidor de Google para agentes de IA** (el servidor MCP de Drive); es gratis, dentro de un cupo de 5.000 pedidos por día por proyecto.
 
 ### 1. El cliente de Google
 
@@ -359,7 +359,7 @@ Es el mismo que usa Gmail: un solo cliente OAuth tuyo sirve para los dos. Si tod
 
 En **Herramientas → Google Drive** pulsá **Conectar una cuenta** y elegí hasta dónde pueden llegar los agentes. A Google se le pide eso y nada más:
 
-- **Solo los archivos de HydraOps**: los que crea el propio HydraOps. El resto de tu Drive queda fuera de su vista, así que una búsqueda no encuentra nada hasta que haya archivos de esos.
+- **Solo los archivos de HydraOps**: los que crea el propio HydraOps, que los agentes pueden leer y cambiar. El resto de tu Drive queda fuera de su vista, así que una búsqueda no encuentra nada hasta que haya archivos de esos.
 - **Todo el Drive, solo lectura**: cualquiera de tus archivos y los que te compartieron. No se puede cambiar nada.
 - **Todo el Drive**: los mismos archivos, con permiso para cambiarlos. Google lo da en una sola pieza.
 
@@ -375,7 +375,20 @@ Dale al agente las herramientas en la vista Agentes (una línea `drive` le da to
 - `drive_read`: el texto de un documento, una planilla, una presentación, un PDF o un archivo de texto.
 - `drive_download`: guarda el archivo en la tarea; lo recibís debajo de la respuesta. Hasta **10 MB**, que es el límite de Google en este servidor. Un documento, una planilla o una presentación de Google se guarda como `.docx`, `.xlsx` o `.pptx`, o como PDF, texto o CSV si lo pedís.
 
-Nada de esto pide aprobación, porque nada cambia en tu Drive. Un archivo puede haberlo escrito otra persona, así que lo leído queda marcado como **contenido ajeno**: si después el agente quiere hacer algo con efectos, eso te espera.
+- `drive_create`: algo nuevo. Una carpeta, un documento de Google, una planilla de Google, un archivo de texto o un archivo del chat (uno que adjuntaste o uno que hizo el agente), subido tal cual. Hasta **7 MB**, que es lo que acepta el servidor de Google.
+- `drive_change`: cambiarle el nombre a un archivo, mover algunos a una carpeta, reemplazar uno por una versión nueva o mandar algunos a la papelera. Solo se pueden reemplazar los archivos que se subieron, no los documentos, planillas o presentaciones de Google.
+
+**Qué te pide aprobación.** Buscar, leer y descargar no, porque nada cambia. Crear tampoco: un archivo nuevo lo ves solo vos y nunca pisa a otro. Esto te espera siempre, de a uno:
+
+- Todo `drive_change`. La tarjeta nombra los archivos, quién más los ve y adónde van.
+- Crear algo en una **carpeta que ve otra gente**, porque también lo verían. La tarjeta dice quiénes son.
+- La papelera, dos veces: después de que aprobás, Google hace su propia pregunta y la contestás en la misma tarjeta. Google vacía la papelera a los 30 días.
+
+Los agentes no pueden compartir un archivo ni borrarlo definitivamente.
+
+Un archivo puede haberlo escrito otra persona, así que lo leído queda marcado como **contenido ajeno**: si después el agente quiere hacer algo con efectos, eso te espera.
+
+En una planilla creada a partir de un texto, los números con decimales pueden quedar como texto si tu cuenta de Google usa coma decimal. Con **Solo los archivos de HydraOps**, Google no deja mover un archivo a la raíz de Mi unidad, solo a una carpeta que haya creado HydraOps.
 
 Si la fila dice que el servidor de Google rechazó la cuenta, mirá [Problemas frecuentes](./14-troubleshooting.md).
 

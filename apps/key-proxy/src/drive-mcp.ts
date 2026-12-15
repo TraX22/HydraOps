@@ -3,16 +3,22 @@
  * a tool driven by an AI agent. There is no other one here: what the server does not do,
  * HydraOps does not do in Drive.
  *
- * A closed table of reading operations: search, info, read, download. What the caller gives is
- * checked and the server's query is built here, so the text an agent searches for is always a
- * quoted value and never a piece of the query.
+ * A closed table of operations: the ones that read (search, info, people, read, download) and
+ * the ones that write (create, rename, move, replace, trash). What the caller gives is checked
+ * and the server's query is built here, so the text an agent searches for is always a quoted
+ * value and never a piece of the query. Sharing a file and deleting one for good are not in it.
  */
-import { GoogleMcpError, runTool, type GoogleMcpServer } from "./google-mcp.js";
+import { readFile, realpath, stat } from "node:fs/promises";
+import path from "node:path";
+import { resultsDir, storageDir, uploadsDir } from "@hydraops/config";
+import { GoogleMcpError, runTool, type GoogleAnswer, type GoogleMcpServer } from "./google-mcp.js";
 
 const SERVER: GoogleMcpServer = { product: "Drive", url: () => (process.env.GOOGLE_DRIVE_MCP_BASE || "https://drivemcp.googleapis.com/mcp/v1").replace(/\/$/, "") };
 
 /** The server gives a file's content up to this size (measured: its own error names 10 MB). */
 export const DOWNLOAD_MAX_BYTES = 10 * 1024 * 1024;
+/** And takes one up to this size: it goes in base64 inside the request, which it refuses (413) from some 7.4 MB on. */
+export const UPLOAD_MAX_BYTES = 7 * 1024 * 1024;
 const PAGE_MAX = 50;
 const ID_RE = /^[A-Za-z0-9_-]{5,200}$/;
 
@@ -96,9 +102,12 @@ export function searchQuery(p: Record<string, unknown>): string {
   return parts.join(" and ");
 }
 
-export const OPS = ["search", "info", "read", "download"] as const;
-export type DriveOp = (typeof OPS)[number];
-export const isOp = (v: unknown): v is DriveOp => OPS.includes(v as DriveOp);
+export const READ_OPS = ["search", "info", "people", "read", "download"] as const;
+export const WRITE_OPS = ["create", "rename", "move", "replace", "trash"] as const;
+export type DriveReadOp = (typeof READ_OPS)[number];
+export type DriveWriteOp = (typeof WRITE_OPS)[number];
+export const isReadOp = (v: unknown): v is DriveReadOp => READ_OPS.includes(v as DriveReadOp);
+export const isWriteOp = (v: unknown): v is DriveWriteOp => WRITE_OPS.includes(v as DriveWriteOp);
 
 /** Files that are text as they are. */
 const PLAIN = /^(text\/|application\/(json|xml|yaml|x-yaml|javascript|x-ndjson)\b)/;
@@ -111,13 +120,33 @@ const EXPORTS: Record<string, { mime: string; ext: string }> = {
 };
 const AS: Record<string, { mime: string; ext: string }> = { pdf: { mime: "application/pdf", ext: ".pdf" }, text: { mime: "text/plain", ext: ".txt" }, csv: { mime: "text/csv", ext: ".csv" } };
 
-const call = (token: string, name: string, args: Record<string, unknown>, timeoutMs?: number) => runTool(SERVER, token, name, args, { timeoutMs });
+const call = (token: string, name: string, args: Record<string, unknown>, timeoutMs?: number, answer?: GoogleAnswer) => runTool(SERVER, token, name, args, { timeoutMs, answer });
 const info = async (token: string, id: string): Promise<DriveFile> => toFile(await call(token, "get_file_metadata", { fileId: id, excludeContentSnippets: true }));
 
 /** Whether the server takes this account's token at all: one small search, its answer not used. */
 export async function probe(token: string): Promise<void> { await call(token, "list_recent_files", { pageSize: 1, excludeContentSnippets: true }, 30_000); }
 
-export async function readOp(token: string, op: DriveOp, p: Record<string, unknown>): Promise<any> {
+/**
+ * Who sees a file or folder besides the account itself, as words for a person; null when Google
+ * does not say (someone else's folder may not show its list to those it was shared with).
+ */
+async function othersWith(token: string, id: string, me: string): Promise<string[] | null> {
+  if (id === "root") return []; // My Drive itself cannot be shared
+  let list: any[];
+  try {
+    const out = await call(token, "get_file_permissions", { fileId: id });
+    if (!Array.isArray(out?.permissions) || !out.permissions.length) return null; // a file always has its owner
+    list = out.permissions;
+  } catch (e) { if (e instanceof GoogleMcpError && e.kind === "failed") return null; throw e; }
+  const who = list.filter((x) => str(x?.emailAddress).toLowerCase() !== me.toLowerCase() || !me).map((x) => {
+    if (x?.type === "anyone") return "anyone with the link";
+    if (x?.type === "domain") return `everyone at ${str(x.displayName) || "a domain"}`;
+    return str(x?.emailAddress) || str(x?.displayName) || "someone else";
+  });
+  return [...new Set(who)];
+}
+
+export async function readOp(token: string, op: DriveReadOp, p: Record<string, unknown>, me = ""): Promise<any> {
   if (op === "search") {
     const n = Math.round(Number(p.limit));
     const text = str(p.text).trim() || str(p.name).trim();
@@ -131,6 +160,7 @@ export async function readOp(token: string, op: DriveOp, p: Record<string, unkno
   }
   const id = fileId(p.id);
   if (op === "info") return { file: await info(token, id) };
+  if (op === "people") { const others = await othersWith(token, id, me); return others ? { others } : {}; }
   const file = await info(token, id);
   if (file.folder) throw new DriveParamError("is_folder", `"${file.name}" is a folder: search with folder="${id}" lists what is in it.`);
   if (file.type === SHORTCUT) throw new DriveParamError("is_shortcut", `"${file.name}" is a shortcut to another file: search for the file it points to.`);
@@ -158,4 +188,129 @@ export async function readOp(token: string, op: DriveOp, p: Record<string, unkno
   if (typeof out?.content !== "string") throw new GoogleMcpError("failed", `Google's Drive MCP server gave no content for "${file.name}".`, 502);
   const name = form && !file.name.toLowerCase().endsWith(form.ext) ? `${file.name}${form.ext}` : file.name;
   return { file: { ...file, name }, content: out.content, type: str(out.mimeType) || form?.mime || file.type };
+}
+
+// ─── Writing ────────────────────────────────────────────────────────────────
+
+/** The type a file is uploaded as, by its extension; what is not here goes as plain bytes. */
+const TYPE_BY_EXT: Record<string, string> = {
+  ".txt": "text/plain", ".md": "text/markdown", ".csv": "text/csv", ".html": "text/html", ".json": "application/json", ".xml": "application/xml", ".yaml": "application/yaml", ".yml": "application/yaml",
+  ".pdf": "application/pdf", ".zip": "application/zip",
+  ".docx": EXPORTS["application/vnd.google-apps.document"].mime, ".xlsx": EXPORTS["application/vnd.google-apps.spreadsheet"].mime, ".pptx": EXPORTS["application/vnd.google-apps.presentation"].mime,
+  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".svg": "image/svg+xml",
+  ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg", ".m4a": "audio/mp4",
+  ".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".stl": "model/stl", ".obj": "model/obj",
+};
+const extOf = (name: string): string => path.extname(name).toLowerCase();
+const typeOf = (name: string): string => TYPE_BY_EXT[extOf(name)] ?? "application/octet-stream";
+
+function titleOf(v: unknown): string {
+  const name = str(v).replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 200);
+  if (!name) throw new DriveParamError("bad_name", "A name is needed.");
+  return name;
+}
+/**
+ * A file of HydraOps to upload, by its path inside the storage folder as the API resolved it
+ * ("uploads/<name>", "results/<task>/<name>"). Read here only from those two folders, whatever
+ * the path says or links to.
+ */
+async function sourceFile(v: unknown): Promise<{ name: string; bytes: Buffer }> {
+  const rel = str(v).replace(/\\/g, "/");
+  const name = path.posix.basename(rel).replace(/^\d{13}-/, ""); // the upload time the chat puts before an attachment's name
+  const real = rel ? await realpath(path.join(storageDir, rel)).catch(() => "") : "";
+  const roots = await Promise.all([uploadsDir, resultsDir].map((d) => realpath(d).catch(() => "")));
+  const st = real && roots.some((r) => r && real.startsWith(r + path.sep)) ? await stat(real).catch(() => null) : null;
+  if (!st?.isFile()) throw new DriveParamError("no_such_file", `"${name.slice(0, 80)}" is not a file of this task or one attached in HydraOps.`);
+  if (st.size > UPLOAD_MAX_BYTES) throw new DriveParamError("too_large", `"${name}" is ${(st.size / 1024 / 1024).toFixed(1)} MB and Google's Drive MCP server takes files up to ${UPLOAD_MAX_BYTES / 1024 / 1024} MB. The user can upload it from the browser.`);
+  return { name, bytes: await readFile(real) };
+}
+const asText = (v: unknown): string => {
+  const text = str(v);
+  if (Buffer.byteLength(text, "utf-8") > UPLOAD_MAX_BYTES) throw new DriveParamError("too_large", `The text is over ${UPLOAD_MAX_BYTES / 1024 / 1024} MB.`);
+  return text;
+};
+
+/** The folder something goes into, checked: that it is one, and not in the bin. */
+async function folderFor(token: string, v: unknown): Promise<{ id: string; name: string }> {
+  if (str(v).trim() === "root") return { id: "root", name: "My Drive" };
+  const folder = await info(token, fileId(v, "folder"));
+  if (!folder.folder) throw new DriveParamError("not_a_folder", `"${folder.name}" is not a folder.`);
+  if (folder.trashed) throw new DriveParamError("in_the_bin", `The folder "${folder.name}" is in the bin.`);
+  return { id: folder.id, name: folder.name };
+}
+
+/**
+ * A new folder, document, sheet, text file or uploaded file. It asks for nobody's approval
+ * because a new file is the user's alone. In a folder other people see it would be theirs too,
+ * so there it is made only with `shared`, which the API passes for a call the user approved.
+ */
+async function create(token: string, p: Record<string, unknown>, me: string, answer?: GoogleAnswer): Promise<any> {
+  const kind = str(p.kind);
+  const args: Record<string, unknown> = {};
+  if (kind === "folder") Object.assign(args, { title: titleOf(p.name), contentMimeType: FOLDER });
+  else if (kind === "document" || kind === "sheet") {
+    const text = asText(p.text);
+    const [empty, from] = kind === "document" ? ["application/vnd.google-apps.document", "text/markdown"] : ["application/vnd.google-apps.spreadsheet", "text/csv"];
+    Object.assign(args, { title: titleOf(p.name), ...(text.trim() ? { textContent: text, contentMimeType: from } : { contentMimeType: empty }) });
+  } else if (kind === "text") {
+    const given = titleOf(p.name), name = extOf(given) ? given : `${given}.txt`, type = typeOf(name);
+    if (!asText(p.text)) throw new DriveParamError("bad_text", "A text file needs its `text`.");
+    if (!PLAIN.test(type)) throw new DriveParamError("bad_name", `"${name}" is not the name of a text file (.txt, .md, .csv, .json, .html…).`);
+    Object.assign(args, { title: name, textContent: str(p.text), contentMimeType: type, disableConversionToGoogleType: true });
+  } else if (kind === "file") {
+    const src = await sourceFile(p.source);
+    const given = str(p.name).trim() ? titleOf(p.name) : src.name, ext = extOf(src.name);
+    const name = ext && extOf(given) !== ext ? `${given}${ext}` : given;
+    Object.assign(args, { title: name, base64Content: src.bytes.toString("base64"), contentMimeType: typeOf(name), disableConversionToGoogleType: true });
+  } else throw new DriveParamError("bad_kind", `"${kind.slice(0, 40)}" is not something to create; use folder, document, sheet, text or file.`);
+
+  let folder: { id: string; name: string } | undefined;
+  if (str(p.folder).trim()) {
+    folder = await folderFor(token, p.folder);
+    if (p.shared !== true) {
+      const others = await othersWith(token, folder.id, me);
+      if (!others || others.length) {
+        throw new DriveParamError("shared_folder", `The folder "${folder.name}" is ${others ? `shared with ${others.slice(0, 10).join(", ")}${others.length > 10 ? ` and ${others.length - 10} more` : ""}` : "one whose list of people Google does not show"}: what is put there is seen by others too, so it waits for the user's approval. Call drive_create again with the same arguments and \`shared: true\`, or leave \`folder\` out to create it in My Drive, where only the user sees it.`);
+      }
+    }
+    args.parentId = folder.id;
+  }
+  const made = toFile(await call(token, "create_file", args, 180_000, answer));
+  if (!made.id) throw new GoogleMcpError("failed", "Google's Drive MCP server did not say what it created.", 502);
+  return { file: made, ...(folder ? { folder } : {}) };
+}
+
+const MOVE_TO_ROOT = "An account that reaches only HydraOps' files cannot move one to the top of My Drive; it can move it to a folder HydraOps created.";
+export async function writeOp(token: string, op: DriveWriteOp, p: Record<string, unknown>, me: string, answer?: GoogleAnswer): Promise<any> {
+  if (op === "create") return create(token, p, me, answer);
+  const id = fileId(p.id);
+  if (op === "trash") { await call(token, "trash_file", { fileId: id }, 60_000, answer); return { id }; }
+  if (op === "rename") { await call(token, "update_file", { fileId: id, title: titleOf(p.name) }, 60_000, answer); return { id }; }
+  if (op === "move") {
+    const folder = await folderFor(token, p.folder);
+    if (folder.id === id) throw new DriveParamError("bad_folder", "A folder cannot be moved into itself.");
+    try { await call(token, "update_file", { fileId: id, parentId: folder.id }, 60_000, answer); }
+    catch (e) {
+      if (folder.id !== "root" || !(e instanceof GoogleMcpError) || (e.kind !== "not_found" && !/entity (was )?not found/i.test(e.message))) throw e;
+      // My Drive is not one of the files HydraOps created, so at that level Google does not find it as a place to move to.
+      await info(token, id); // unless it is the file that is not there
+      throw new DriveParamError("root_out_of_reach", MOVE_TO_ROOT);
+    }
+    return { id, folder };
+  }
+  // replace: a new version of a file that is not a Google document. Drive keeps the one before it.
+  const file = await info(token, id);
+  if (file.folder || file.type.startsWith("application/vnd.google-apps.")) throw new DriveParamError("is_native", `"${file.name}" is a ${file.folder ? "folder" : "Google document, sheet or slides"}: only a file that was uploaded (a PDF, an image, a .docx, a text file) can be replaced by another version.`);
+  let content: Record<string, unknown>;
+  if (str(p.source)) {
+    const src = await sourceFile(p.source);
+    if (extOf(file.name) && extOf(src.name) !== extOf(file.name)) throw new DriveParamError("other_kind", `"${src.name}" is not the same kind of file as "${file.name}": upload it as a new file instead.`);
+    content = { base64Content: src.bytes.toString("base64"), contentMimeType: file.type };
+  } else {
+    if (!PLAIN.test(file.type)) throw new DriveParamError("other_kind", `"${file.name}" is not a text file: it is replaced with a \`file\`, not with \`text\`.`);
+    if (!asText(p.text)) throw new DriveParamError("bad_text", "The new version needs its `text` or a `file`.");
+    content = { textContent: str(p.text), contentMimeType: file.type };
+  }
+  await call(token, "upload_file_revision", { fileId: id, ...content }, 180_000, answer);
+  return { id };
 }

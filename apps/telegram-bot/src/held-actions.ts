@@ -163,6 +163,40 @@ async function describeGmailTidy(deps: HeldActionsDeps, a: any): Promise<string>
   ].join("\n\n");
 }
 
+const isDriveWrite = (a: any): boolean => a?.toolName === "drive_change" || a?.toolName === "drive_create";
+/** Who else sees a file or a folder, as the API reads it: nobody, a list, or not told by Google. */
+const seenBy = (others: unknown): string => (!Array.isArray(others) ? "Google does not say who else sees it" : others.length ? `seen by ${clip(others.slice(0, 5).map(String).join(", "), 200)}${others.length > 5 ? ` and ${others.length - 5} more` : ""}` : "only you see it");
+/**
+ * A change in Google Drive, or a new file in a folder other people see: the files by name (the
+ * arguments only carry ids), where it goes, and who else sees that.
+ */
+async function describeDrive(deps: HeldActionsDeps, a: any): Promise<string> {
+  const args = a.args ?? {};
+  let p: any = null;
+  try {
+    const res = await fetch(`${deps.apiUrl}/api/security/actions/${a.id}/preview`, { headers: deps.apiHeaders(), signal: AbortSignal.timeout(90_000) });
+    p = res.ok ? ((await res.json()) as any)?.drive ?? null : null;
+  } catch { /* shown by id below */ }
+  const files: any[] = Array.isArray(p?.files) ? p.files : [];
+  const ids: string[] = Array.isArray(args.ids) ? args.ids.map(String) : [];
+  const words: Record<string, string> = { rename: "rename", move: "move", replace: "replace with a new version", trash: "move to the bin" };
+  const lines = files.slice(0, 20).map((f) => (f.missing ? `• (no longer there) ${f.id}` : `• ${clip(String(f.name), 120)}${f.folder ? " (folder, with everything in it)" : ""}${Array.isArray(f.others) && f.others.length ? ` — ${seenBy(f.others)}` : ""}`));
+  if (files.length > 20) lines.push(`… and ${files.length - 20} more (the app shows them all).`);
+  if (!lines.length && ids.length) lines.push(`The files could not be read to show them here; their ids: ${clip(ids.join(", "), 600)}`);
+  const what = a.toolName === "drive_create" ? `create a ${String(args.kind ?? "file")}${args.name ? ` "${clip(String(args.name), 120)}"` : ""}` : `${words[String(args.action)] ?? String(args.action)} ${ids.length} file${ids.length === 1 ? "" : "s"}`;
+  const where = p?.account ?? args.account;
+  return [
+    `⏸ Google Drive — ${a.agentId} wants to ${what}${where ? ` in ${where}` : ""}`,
+    p?.problem ? `⚠ ${clip(String(p.problem), 300)}` : "",
+    lines.join("\n"),
+    args.action === "rename" ? `New name: ${clip(String(args.name ?? ""), 200)}` : "",
+    p?.folder ? `${args.action === "move" ? "To the folder" : "In the folder"}: ${clip(String(p.folder.name), 120)} (${seenBy(p.folder.others)})` : args.folder ? `Folder: ${clip(String(args.folder), 200)}` : "",
+    p?.source ? `File: ${clip(String(p.source.name), 120)}, ${Math.max(1, Math.round(Number(p.source.size) / 1024))} KB` : args.file ? `File: ${clip(String(args.file), 200)}` : "",
+    args.text ? clip(String(args.text), 1200) : "",
+    `${args.action === "trash" ? "Google empties the bin after 30 days; until then you can recover them. " : ""}Expires in 24 h.`,
+  ].filter(Boolean).join("\n\n");
+}
+
 /** A held project command or the start of a development server. */
 const isProjectRun = (a: any): boolean => a?.toolName === "project_run" || (a?.toolName === "project_server" && String(a.args?.action ?? "start") === "start");
 
@@ -249,10 +283,10 @@ async function notifyNew(deps: HeldActionsDeps): Promise<void> {
       inline_keyboard: [
         [{ text: "✅ Approve", callback_data: `held:a:${a.id}` }, { text: "❌ Reject", callback_data: `held:r:${a.id}` }],
         // A post always asks, one by one: no task-wide approval for it. Nor for a project's command or server.
-        ...(a.toolName === "x_post" || isScheduledPost(a) || isProjectRun(a) || a.toolName === "x_dm" || a.toolName === "gmail_send" || (a.toolName === "git_sync" && a.args?.action === "push") || (a.toolName === "gmail_tidy" && a.args?.action === "trash") ? [] : [[{ text: "✅✅ Approve for the rest of the task", callback_data: `held:t:${a.id}` }]]),
+        ...(a.toolName === "x_post" || isScheduledPost(a) || isProjectRun(a) || a.toolName === "x_dm" || a.toolName === "gmail_send" || isDriveWrite(a) || (a.toolName === "git_sync" && a.args?.action === "push") || (a.toolName === "gmail_tidy" && a.args?.action === "trash") ? [] : [[{ text: "✅✅ Approve for the rest of the task", callback_data: `held:t:${a.id}` }]]),
       ],
     };
-    const text = question ? describeQuestion(a, question) : a.toolName === "gmail_tidy" ? await describeGmailTidy(deps, a) : isProjectRun(a) ? await describeProjectRun(deps, a) : describe(a);
+    const text = question ? describeQuestion(a, question) : a.toolName === "gmail_tidy" ? await describeGmailTidy(deps, a) : isDriveWrite(a) ? await describeDrive(deps, a) : isProjectRun(a) ? await describeProjectRun(deps, a) : describe(a);
     for (const chatId of cfg.allowlist) {
       try {
         const sent = await deps.tg(token, "sendMessage", { chat_id: chatId, text, reply_markup, disable_web_page_preview: true });

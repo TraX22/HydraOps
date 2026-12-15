@@ -212,6 +212,39 @@
     "linksNotOpenedMany": "A resposta cita {{links}}, páginas lidas em pedidos anteriores. Nesta resposta o agente não abriu nenhuma página: o que diz sobre elas não vem de uma nova leitura.",
     "imageFromRequestText": "O modelo não escreveu o prompt para o motor de imagens, então a imagem foi feita com a sua mensagem tal como está. O motor não viu a conversa nem as imagens anexadas.",
     "held": {
+      "drive": {
+        "account": "Conta",
+        "files": "{{n}} arquivos",
+        "missing": "(não está mais lá)",
+        "wholeFolder": "uma pasta, com tudo o que há nela",
+        "seenBy": "visível para {{who}}",
+        "loading": "lendo os arquivos…",
+        "failed": "Não foi possível ler os arquivos para mostrá-los.",
+        "newName": "Novo nome",
+        "name": "Nome",
+        "folder": "Pasta",
+        "file": "Arquivo",
+        "willSee": "O que há nesta pasta também é visto por: {{who}}",
+        "unknownPeople": "O Google não informa quem mais vê esta pasta.",
+        "anyone": "qualquer pessoa com o link",
+        "domain": "todos em {{domain}}",
+        "act": {
+          "create": "Criar em uma pasta compartilhada",
+          "rename": "Renomear",
+          "move": "Mover",
+          "replace": "Substituir por uma nova versão",
+          "trash": "Mover para a lixeira",
+          "change": "Alterar"
+        },
+        "note": {
+          "create": "O que for colocado ali é visto por todos que têm acesso à pasta. Aprovado a cada vez.",
+          "rename": "O arquivo fica onde está. Aprovado a cada vez.",
+          "move": "Quem vê a pasta verá o que for movido para ela. Aprovado a cada vez.",
+          "replace": "O Drive guarda a versão anterior por 30 dias. Aprovado a cada vez.",
+          "trash": "O Google esvazia a lixeira após 30 dias; até lá, podem ser recuperados. Aprovado a cada vez.",
+          "change": "Aprovado a cada vez."
+        }
+      },
       "google": {"title": "O Google pede que você confirme", "done": "Já feitos, sem pergunta: {{n}}.", "all": "Sua resposta vale para todos os {{n}}.", "note": "Você aprovou isto no HydraOps. Esta pergunta é do Google, e nada é feito até você responder.", "noteAlways": "Você aprovou isto no HydraOps. Esta pergunta é do Google, e nada é feito até você responder. Uma resposta de “sempre” fica guardada no Google: ele deixa de perguntar, e o HydraOps continua pedindo sua aprovação."},
       "service": {
         "new": "Instalar o serviço {{name}} {{version}}",
@@ -1248,7 +1281,7 @@
     },
     "drive": {
       "name": "Google Drive",
-      "description": "Seus arquivos: os agentes os buscam, leem e baixam, até onde você permitir",
+      "description": "Seus arquivos: os agentes os buscam, leem, baixam e criam outros, até onde você permitir",
       "sameClient": "É o cliente que o cartão do Gmail usa, e é trocado lá. No projeto dele no Google Cloud, ative a Google Drive API e a",
       "appHint": "O mesmo cliente serve para o Gmail e o Drive. Crie-o no seu próprio projeto do Google Cloud (tipo \"Desktop app\", com \"Use this client for an AI-powered agent\" marcado) e, nesse projeto, ative a Google Drive API e a",
       "connectTitle": "Conectar uma conta do Google Drive",
@@ -1268,7 +1301,7 @@
       "refused": "O servidor do Drive do Google recusou esta conta. No projeto do Google Cloud do seu cliente, ative a Google Drive API e a Google Drive MCP API e confira se o cliente tem marcada a caixa \"Use this client for an AI-powered agent\".",
       "checkAgain": "Verificar de novo",
       "disconnectConfirm": "Desconectar {{email}} do Drive? Os tokens do Drive dela são apagados daqui e nenhum agente poderá usá-la até você conectá-la de novo. O Gmail não é afetado.",
-      "approvalHint": "Buscar, ler e baixar não pedem aprovação: nada muda no seu Drive. Um arquivo pode ter sido escrito por outra pessoa, então o que é lido chega aos agentes como conteúdo externo.",
+      "approvalHint": "Buscar, ler, baixar e criar arquivos novos não pedem aprovação. Renomear, mover, substituir, mandar para a lixeira e colocar algo em uma pasta vista por outras pessoas sempre esperam a sua. Um arquivo pode ter sido escrito por outra pessoa, então o que é lido chega aos agentes como conteúdo externo.",
       "errors": {
         "scope_missing": "O Google não concedeu o acesso ao Drive. Conecte de novo e marque a permissão.",
         "other_account": "Você entrou com outra conta. Comece de novo e escolha a certa no seletor de contas do Google.",

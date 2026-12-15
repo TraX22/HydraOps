@@ -212,6 +212,39 @@
     "linksNotOpenedMany": "The answer cites {{links}}, pages read in earlier requests. In this reply the agent opened no page: what it says about them does not come from a new reading.",
     "imageFromRequestText": "The model wrote no prompt for the image engine, so the image was made from your message as written. The engine did not see the conversation or any attached image.",
     "held": {
+      "drive": {
+        "account": "Account",
+        "files": "{{n}} files",
+        "missing": "(no longer there)",
+        "wholeFolder": "a folder, with everything in it",
+        "seenBy": "seen by {{who}}",
+        "loading": "reading the files…",
+        "failed": "The files could not be read to show them.",
+        "newName": "New name",
+        "name": "Name",
+        "folder": "Folder",
+        "file": "File",
+        "willSee": "What is in this folder is also seen by: {{who}}",
+        "unknownPeople": "Google does not say who else sees this folder.",
+        "anyone": "anyone with the link",
+        "domain": "everyone at {{domain}}",
+        "act": {
+          "create": "Create in a shared folder",
+          "rename": "Rename",
+          "move": "Move",
+          "replace": "Replace by a new version",
+          "trash": "Move to the bin",
+          "change": "Change"
+        },
+        "note": {
+          "create": "What is put there is seen by everyone the folder is shared with. Approved each time.",
+          "rename": "The file stays where it is. Approved each time.",
+          "move": "Whoever sees the folder will see what is moved into it. Approved each time.",
+          "replace": "Drive keeps the version before it for 30 days. Approved each time.",
+          "trash": "Google empties the bin after 30 days; until then they can be recovered. Approved each time.",
+          "change": "Approved each time."
+        }
+      },
       "google": {"title": "Google asks you to confirm", "done": "Already done, without a question: {{n}}.", "all": "Your answer goes for all {{n}}.", "note": "You approved this in HydraOps. This is Google's own question, and nothing is done until you answer it.", "noteAlways": "You approved this in HydraOps. This is Google's own question, and nothing is done until you answer it. An answer that says “always” is kept by Google: it stops asking, and HydraOps still asks for your approval."},
       "service": {
         "new": "Install the service {{name}} {{version}}",
@@ -1248,7 +1281,7 @@
     },
     "drive": {
       "name": "Google Drive",
-      "description": "Your files: the agents search, read and download them, as far as you allow",
+      "description": "Your files: the agents search, read, download and create them, as far as you allow",
       "sameClient": "It is the client the Gmail card uses, and it is changed there. In its Google Cloud project, enable the Google Drive API and the",
       "appHint": "The same client serves Gmail and Drive. Create it in your own Google Cloud project (type \"Desktop app\", with \"Use this client for an AI-powered agent\" ticked) and, in that project, enable the Google Drive API and the",
       "connectTitle": "Connect a Google Drive account",
@@ -1268,7 +1301,7 @@
       "refused": "Google's Drive server refused this account. In the Google Cloud project of your client, enable the Google Drive API and the Google Drive MCP API, and check that the client has \"Use this client for an AI-powered agent\" ticked.",
       "checkAgain": "Check again",
       "disconnectConfirm": "Disconnect {{email}} from Drive? Its Drive tokens are deleted here and no agent can use it until you connect it again. Gmail is not touched.",
-      "approvalHint": "Searching, reading and downloading ask for no approval: nothing changes in your Drive. A file may have been written by someone else, so what is read reaches the agents as outside content.",
+      "approvalHint": "Searching, reading, downloading and creating new files ask for no approval. Renaming, moving, replacing, the bin, and putting something in a folder other people see always wait for yours. A file may have been written by someone else, so what is read reaches the agents as outside content.",
       "errors": {
         "scope_missing": "Google did not grant access to Drive. Connect again and tick the permission.",
         "other_account": "You signed in with another account. Start again and choose the right one on Google's account picker.",

@@ -6,12 +6,25 @@
  * account, relays the sign-in, and is the door the drive_* tools knock on. Reading asks for no
  * approval and costs nothing, but a file may have been written by anyone who shared it: the
  * tools that read are marked as reading outside content, and the task is tainted by them.
+ *
+ * Writing has a door of its own. A new file asks nobody, since only the user sees it; one put
+ * where other people see it, and every change to what is already there (rename, move, a new
+ * version, the bin), runs only as the execution of a call the user approved.
  */
 import type express from "express";
+import { realpath, stat } from "node:fs/promises";
+import path from "node:path";
 import { eq } from "drizzle-orm";
-import { systemConfigs } from "@hydraops/db";
+import { askAboutPendingAction, createPendingAction, systemConfigs, tasks } from "@hydraops/db";
+import { storageDir } from "@hydraops/config";
 
 const CONFIG_KEY = "drive_config";
+/** What an agent may ask for reading; `people` is for the approval card only. */
+const AGENT_READS = new Set(["search", "info", "read", "download"]);
+const CHANGES = new Set(["rename", "move", "replace", "trash"]);
+const CHANGE_MAX = 50;
+const FILE_ID = /^[A-Za-z0-9_-]{5,200}$/;
+
 interface DriveConfig { enabled: boolean; accounts: Record<string, { agents: string[] }> }
 
 export interface DriveDeps {
@@ -24,6 +37,10 @@ export interface DriveDeps {
   saveGoogleClient: (clientId: string, clientSecret: string) => Promise<unknown>;
   /** The page the browser is left on after a sign-in, with its headers. */
   callbackPage: (req: express.Request, res: express.Response, finish: (params: { code: string; state: string }) => Promise<any>) => Promise<void>;
+  /** The approved held call a request is the run of, taken so it serves once; null when there is none. */
+  claimApprovedCall: (toolName: string, agentId: string, args: unknown) => Promise<{ id: string; args: Record<string, any>; question: any } | null>;
+  /** Google's questions about one call as the one its card shows, and what the agent is told meanwhile. */
+  googleQuestion: { of: (asks: any[], done?: string[], failed?: { id: string; error: string }[]) => unknown; refuses: (choice: string) => boolean; message: string };
 }
 
 const ACCOUNT_ID = /^[0-9]{1,30}$/;
@@ -38,7 +55,7 @@ async function proxy(method: "GET" | "POST", p: string, body?: unknown, timeoutM
     signal: AbortSignal.timeout(timeoutMs),
   });
   const out: any = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(out?.error?.message || `key-proxy answered ${r.status}`), { status: r.status, code: out?.error?.code });
+  if (!r.ok) throw Object.assign(new Error(out?.error?.message || `key-proxy answered ${r.status}`), { status: r.status, code: out?.error?.code, ...(out?.error?.question ? { question: out.error.question } : {}) });
   return out;
 }
 function failure(res: express.Response, e: any): void {
@@ -47,7 +64,23 @@ function failure(res: express.Response, e: any): void {
 /** Where Google sends the browser back: this HydraOps, on the machine the browser runs on (see Gmail's). */
 const redirectUri = () => `http://127.0.0.1:${Number(process.env.PORT ?? 3000)}/api/integrations/drive/callback`;
 
-export function mountDrive(api: express.Router, { db, sameSiteOnly, callbackParams, saveGoogleClient, callbackPage }: DriveDeps): void {
+/** The ids a change names, each once; null when they are not ids or are too many. */
+function idsOf(args: any): string[] | null {
+  const ids = [...new Set((Array.isArray(args?.ids) ? args.ids : []).map((x: unknown) => String(x ?? "").trim()))] as string[];
+  return ids.length >= 1 && ids.length <= CHANGE_MAX && ids.every((id) => FILE_ID.test(id)) ? ids : null;
+}
+
+/** What the card of a held call shows. `problem`: why approving it could only fail. */
+export interface DrivePreview {
+  account?: string; problem?: string;
+  files?: { id: string; name: string; type: string; folder: boolean; link?: string; others?: string[] | null; missing?: boolean }[];
+  /** Where it goes: the folder, and who else sees what is in it (null: Google does not say). */
+  folder?: { name: string; others: string[] | null };
+  /** The file of HydraOps that is uploaded. */
+  source?: { name: string; size: number; path: string };
+}
+
+export function mountDrive(api: express.Router, { db, sameSiteOnly, callbackParams, saveGoogleClient, callbackPage, claimApprovedCall, googleQuestion }: DriveDeps): { preview: (row: any) => Promise<DrivePreview> } {
   async function readConfig(): Promise<DriveConfig> {
     const [row] = await db.select().from(systemConfigs).where(eq(systemConfigs.key, CONFIG_KEY)).limit(1);
     const cfg: DriveConfig = { enabled: true, accounts: {} };
@@ -126,22 +159,172 @@ export function mountDrive(api: express.Router, { db, sameSiteOnly, callbackPara
   // The automatic road: Google sends the browser straight here (loopback, this computer's HydraOps).
   api.get("/integrations/drive/callback", (req, res) => callbackPage(req, res, (params) => proxy("POST", "/finish", params, 60_000)));
 
-  // ── The drive_* tools' door ──
-  api.post("/drive/read", guarded(async (req, res) => {
-    const agentId = String(req.body?.agentId ?? "").trim().toLowerCase();
-    const wanted = String(req.body?.account ?? "").trim().toLowerCase();
-    const op = String(req.body?.op ?? "");
+  // ── The drive_* tools' doors ──
+  /** The account a call is for, among those this agent may use; a refusal is thrown as its answer. */
+  async function accountFor(agentId: string, name: unknown): Promise<any> {
+    const refuse = (status: number, code: string, message: string) => Object.assign(new Error(message), { status, code });
+    const wanted = String(name ?? "").trim().toLowerCase();
     const st = await status();
-    if (!st.enabled) return res.status(403).json({ error: "drive_disabled", message: "Google Drive is switched off in Tools → Google Drive." });
+    if (!st.enabled) throw refuse(403, "drive_disabled", "Google Drive is switched off in Tools → Google Drive.");
     const allowed = (st.accounts as any[]).filter((a) => agentId && a.agents.includes(agentId));
     const names = allowed.map((a) => a.email).join(", ");
-    if (!allowed.length) return res.status(403).json({ error: "no_account", message: `No Google Drive account is enabled for ${agentId || "this agent"}. The user assigns accounts to agents in Tools → Google Drive.` });
-    if (!wanted && allowed.length > 1) return res.status(400).json({ error: "which_account", message: `This agent may use several Drive accounts: ${names}. Pass \`account\`; if the request does not say which, ask the user.` });
+    if (!allowed.length) throw refuse(403, "no_account", `No Google Drive account is enabled for ${agentId || "this agent"}. The user assigns accounts to agents in Tools → Google Drive.`);
+    if (!wanted && allowed.length > 1) throw refuse(400, "which_account", `This agent may use several Drive accounts: ${names}. Pass \`account\`; if the request does not say which, ask the user.`);
     const account = wanted ? allowed.find((a) => String(a.email).toLowerCase() === wanted || a.id === wanted) : allowed[0];
-    if (!account) return res.status(403).json({ error: "account_not_allowed", message: `The account "${wanted.slice(0, 100)}" is not one this agent may use in Drive. It may use: ${names}.` });
+    if (!account) throw refuse(403, "account_not_allowed", `The account "${wanted.slice(0, 100)}" is not one this agent may use in Drive. It may use: ${names}.`);
+    return account;
+  }
+  api.post("/drive/read", guarded(async (req, res) => {
+    const agentId = String(req.body?.agentId ?? "").trim().toLowerCase();
+    const op = String(req.body?.op ?? "");
+    if (!AGENT_READS.has(op)) return res.status(400).json({ error: "unknown_op", message: `"${op.slice(0, 40)}" is not one of the ways to read Drive.` });
+    const account = await accountFor(agentId, req.body?.account);
     const params = req.body?.params && typeof req.body.params === "object" ? req.body.params : {};
     const out = await proxy("POST", "/call", { accountId: account.id, op, params }, 220_000);
     console.log(`[api] drive: ${agentId} did ${op} as ${account.email}`);
     res.json({ ok: true, op, account: { id: account.id, email: account.email, level: account.level }, body: out?.body ?? {} });
   }));
+
+  /**
+   * The file a call names, as a path inside the storage folder: one of its own task, one
+   * attached by the user, or ("results/<task>/<name>") one that an earlier task of the same
+   * conversation left. Null when it is none of those.
+   */
+  async function sourceOf(ref: unknown, taskId: string | undefined): Promise<{ path: string; name: string; size: number } | null> {
+    const rel = String(ref ?? "").trim().replace(/\\/g, "/").replace(/^\/?storage\//, "");
+    const parts = rel.split("/");
+    const name = parts[parts.length - 1];
+    if (!name || parts.some((p) => !p || p === "." || p === "..")) return null;
+    const places: string[] = [];
+    if (parts.length === 1) { if (taskId) places.push(`results/${taskId}/${name}`); places.push(`uploads/${name}`); }
+    else if (parts.length === 2 && parts[0] === "uploads") places.push(rel);
+    else if (parts.length === 3 && parts[0] === "results" && taskId) {
+      const channelOf = async (id: string) => (await db.select({ channel: tasks.channel }).from(tasks).where(eq(tasks.id, id)).limit(1))[0]?.channel;
+      const own = parts[1] === taskId;
+      if (own || ((await channelOf(taskId)) !== undefined && (await channelOf(parts[1])) === (await channelOf(taskId)))) places.push(rel);
+    }
+    for (const place of places) {
+      const full = path.join(storageDir, place);
+      const [real, root] = await Promise.all([full, path.join(storageDir, place.split("/")[0])].map((f) => realpath(f).catch(() => "")));
+      const st = real && root && real.startsWith(root + path.sep) ? await stat(real).catch(() => null) : null;
+      if (st?.isFile()) return { path: place, name: name.replace(/^\d{13}-/, ""), size: st.size };
+    }
+    return null;
+  }
+
+  api.post("/drive/write", guarded(async (req, res) => {
+    const agentId = String(req.body?.agentId ?? "").trim().toLowerCase();
+    const taskId = typeof req.body?.taskId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(req.body.taskId) ? req.body.taskId : undefined;
+    const toolName = String(req.body?.toolName ?? "");
+    const asked = req.body?.args && typeof req.body.args === "object" ? req.body.args : {};
+    if (toolName !== "drive_create" && toolName !== "drive_change") return res.status(400).json({ error: "bad_tool", message: "Not a tool that writes to Drive." });
+    // What changes something, or is put where others see it, runs from the arguments the user
+    // approved. A new file of the user's own needs none; it has a call to claim only when it
+    // comes back with the answer to a question of Google's.
+    const claim = await claimApprovedCall(toolName, agentId, asked);
+    if (!claim && (toolName === "drive_change" || asked.shared === true)) {
+      console.warn(`[api] drive: a ${toolName} call for ${agentId || "?"} matched no approved call: refused`);
+      return res.status(403).json({ error: "not_approved", message: "This is not done in Drive without the user's approval of that exact call, and there is no approved call matching this one." });
+    }
+    const args: Record<string, any> = claim?.args ?? asked;
+    const question = claim?.question?.answer ? claim.question : null;
+    const account = await accountFor(agentId, args.account);
+    const who = { id: account.id, email: account.email, level: account.level };
+    const op = toolName === "drive_create" ? "create" : String(args.action ?? "");
+    if (toolName === "drive_change" && !CHANGES.has(op)) return res.status(400).json({ error: "bad_action", message: `"${op.slice(0, 40)}" is not an action of drive_change.` });
+
+    let source: string | undefined;
+    if (String(args.file ?? "").trim() && (op === "create" || op === "replace")) {
+      const found = await sourceOf(args.file, taskId);
+      if (!found) return res.status(404).json({ error: "no_such_file", message: `"${String(args.file).slice(0, 120)}" is not a file of this task or one attached to this conversation. Give its name as the task has it.` });
+      source = found.path;
+    }
+    const ids = op === "create" ? [""] : idsOf(args);
+    if (!ids || (ids.length > 1 && (op === "rename" || op === "replace"))) return res.status(400).json({ error: "bad_ids", message: op === "rename" || op === "replace" ? `drive_change ${op} takes one file id in \`ids\`.` : `Give 1 to ${CHANGE_MAX} file ids in \`ids\`.` });
+
+    const states = new Map<string, string>((question?.items ?? []).map((i: any) => [String(i.id ?? ""), i.state]));
+    const done: string[] = [...(question?.done ?? [])];
+    const failed: { id: string; error: string }[] = [...(question?.failed ?? [])];
+    const asks: any[] = [];
+    let body: any = {};
+    const left = question ? ids.filter((id) => states.has(id)) : ids;
+    for (const id of left) {
+      if (question && googleQuestion.refuses(question.answer.value)) { failed.push({ id, error: "the user did not allow it when Google asked" }); continue; }
+      try {
+        const out = await proxy("POST", "/call", {
+          accountId: account.id, op,
+          params: { ...(id ? { id } : {}), kind: args.kind, name: args.name, text: args.text, folder: args.folder, source, shared: !!claim && args.shared === true },
+          ...(question ? { answer: { state: states.get(id), choice: question.answer.value } } : {}),
+        }, 400_000);
+        body = out?.body ?? {};
+        done.push(id);
+      } catch (e: any) {
+        // Nothing ran for this one: Google asks the user first. Asked together, once the rest is done.
+        if (e?.code === "google_confirmation" && e.question) { asks.push({ ...(id ? { id } : {}), question: e.question }); continue; }
+        // One thing only, or the account itself is the problem: the refusal is the answer.
+        if (ids.length === 1 || ["read_only", "mcp_refused", "drive_reauth_required", "no_such_account", "not_a_folder", "in_the_bin", "root_out_of_reach"].includes(e?.code)) throw e;
+        failed.push({ id, error: e?.code === "not_found" ? "no such file" : String(e?.message ?? e).slice(0, 200) });
+        if (["rate_limited", "mcp_unreachable"].includes(e?.code)) { for (const rest of left.slice(left.indexOf(id) + 1)) failed.push({ id: rest, error: "not tried" }); break; }
+      }
+    }
+    if (asks.length) {
+      const q = googleQuestion.of(asks, done, failed);
+      // A call that needed no approval has no card yet: it gets one, for the question.
+      const [task] = claim || !taskId ? [] : await db.select({ channel: tasks.channel }).from(tasks).where(eq(tasks.id, taskId)).limit(1);
+      const waits = claim ? await askAboutPendingAction(db, claim.id, q) : !!task && !!(await createPendingAction(db, { taskId: taskId!, agentId, channel: task.channel, toolName, args, origins: [], question: q }));
+      if (waits) {
+        console.log(`[api] drive: Google asks the user about ${asks.length}/${ids.length} of a ${op} of ${agentId} as ${account.email}; the call waits for the answer`);
+        return res.status(202).json({ waiting: true, message: googleQuestion.message });
+      }
+      for (const a of asks) failed.push({ id: a.id ?? "", error: "Google asks the user to confirm it, and the question could not be shown" });
+    }
+    console.log(`[api] drive: ${agentId} ${op} ${done.length}/${ids.length} as ${account.email}`);
+    res.json({ ok: true, op, account: who, done: op === "create" ? [] : done, failed, ...body, ...(question ? { googleAsked: question.title, googleAnswer: question.answer.label } : {}) });
+  }));
+
+  /** What a held drive_create or drive_change is about, read from the STORED call: names in place of ids, and who else sees them. */
+  async function preview(row: any): Promise<DrivePreview> {
+    const args = row.args && typeof row.args === "object" ? row.args : {};
+    let account: any;
+    try { account = await accountFor(String(row.agentId ?? "").toLowerCase(), args.account); }
+    catch (e: any) { return { problem: e?.message || "The account cannot be used." }; }
+    const out: DrivePreview = { account: account.email };
+    if (account.level === "read") return { ...out, problem: `${account.email} is connected to read only.` };
+    const read = async (op: string, id: string) => (await proxy("POST", "/call", { accountId: account.id, op, params: { id } }, 70_000))?.body ?? {};
+    const others = async (id: string): Promise<string[] | null> => (await read("people", id).catch(() => ({}))).others ?? null;
+    const creates = row.toolName === "drive_create";
+    if (!creates) {
+      const ids = idsOf(args);
+      if (!ids) return { ...out, problem: "The call names no file." };
+      const one = async (id: string) => {
+        try {
+          const f = (await read("info", id)).file;
+          return { id, name: String(f.name), type: String(f.type), folder: !!f.folder, ...(f.link ? { link: f.link } : {}), ...(f.trashed && args.action !== "trash" ? { missing: true } : {}), others: ids.length <= 10 ? await others(id) : null };
+        } catch (e: any) { if (e?.code !== "not_found" && e?.code !== "bad_id") throw e; return { id, name: "", type: "", folder: false, missing: true }; }
+      };
+      out.files = [];
+      for (let i = 0; i < ids.length; i += 5) out.files.push(...(await Promise.all(ids.slice(i, i + 5).map(one))));
+      if (out.files.every((f) => f.missing)) out.problem = ids.length === 1 ? "That file is no longer in Drive." : "None of those files is in Drive any more.";
+    }
+    if ((creates || args.action === "move") && String(args.folder ?? "").trim()) {
+      const id = String(args.folder).trim();
+      if (id === "root") {
+        out.folder = { name: "My Drive", others: [] };
+        if (args.action === "move" && account.level === "own") out.problem = "An account that reaches only HydraOps' files cannot move one to the top of My Drive.";
+      }
+      else {
+        try {
+          const f = (await read("info", id)).file;
+          if (!f.folder) out.problem = `"${f.name}" is not a folder.`;
+          else out.folder = { name: String(f.name), others: await others(id) };
+        } catch (e: any) { if (e?.code !== "not_found" && e?.code !== "bad_id") throw e; out.problem = "The folder is not in Drive."; }
+      }
+    }
+    if (String(args.file ?? "").trim()) {
+      const src = await sourceOf(args.file, String(row.taskId ?? ""));
+      if (src) out.source = src; else out.problem = `The file "${String(args.file).slice(0, 120)}" is not in HydraOps.`;
+    }
+    return out;
+  }
+  return { preview };
 }

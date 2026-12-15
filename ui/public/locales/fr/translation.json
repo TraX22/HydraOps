@@ -212,6 +212,39 @@
     "linksNotOpenedMany": "La réponse cite {{links}}, des pages lues lors de demandes précédentes. Dans cette réponse l'agent n'a ouvert aucune page : ce qu'il en dit ne vient pas d'une nouvelle lecture.",
     "imageFromRequestText": "Le modèle n'a pas écrit de prompt pour le moteur d'images : l'image a été faite à partir de votre message tel quel. Le moteur n'a vu ni la conversation ni les images jointes.",
     "held": {
+      "drive": {
+        "account": "Compte",
+        "files": "{{n}} fichiers",
+        "missing": "(n'est plus là)",
+        "wholeFolder": "un dossier, avec tout son contenu",
+        "seenBy": "visible par {{who}}",
+        "loading": "lecture des fichiers…",
+        "failed": "Les fichiers n'ont pas pu être lus pour les afficher.",
+        "newName": "Nouveau nom",
+        "name": "Nom",
+        "folder": "Dossier",
+        "file": "Fichier",
+        "willSee": "Le contenu de ce dossier est aussi visible par : {{who}}",
+        "unknownPeople": "Google n'indique pas qui d'autre voit ce dossier.",
+        "anyone": "toute personne disposant du lien",
+        "domain": "tout le monde chez {{domain}}",
+        "act": {
+          "create": "Créer dans un dossier partagé",
+          "rename": "Renommer",
+          "move": "Déplacer",
+          "replace": "Remplacer par une nouvelle version",
+          "trash": "Mettre à la corbeille",
+          "change": "Modifier"
+        },
+        "note": {
+          "create": "Ce qui y est déposé est visible par toutes les personnes ayant accès au dossier. Approuvé à chaque fois.",
+          "rename": "Le fichier reste où il est. Approuvé à chaque fois.",
+          "move": "Les personnes qui voient le dossier verront ce qui y est déplacé. Approuvé à chaque fois.",
+          "replace": "Drive conserve la version précédente pendant 30 jours. Approuvé à chaque fois.",
+          "trash": "Google vide la corbeille après 30 jours ; d'ici là, ils peuvent être récupérés. Approuvé à chaque fois.",
+          "change": "Approuvé à chaque fois."
+        }
+      },
       "google": {"title": "Google vous demande de confirmer", "done": "Déjà faits, sans question : {{n}}.", "all": "Votre réponse vaut pour les {{n}}.", "note": "Vous avez approuvé ceci dans HydraOps. Cette question vient de Google, et rien n'est fait tant que vous n'y répondez pas.", "noteAlways": "Vous avez approuvé ceci dans HydraOps. Cette question vient de Google, et rien n'est fait tant que vous n'y répondez pas. Une réponse « toujours » est conservée par Google : il ne demande plus, et HydraOps demande toujours votre approbation."},
       "service": {
         "new": "Installer le service {{name}} {{version}}",
@@ -1248,7 +1281,7 @@
     },
     "drive": {
       "name": "Google Drive",
-      "description": "Vos fichiers : les agents les cherchent, les lisent et les téléchargent, dans la limite que vous fixez",
+      "description": "Vos fichiers : les agents les cherchent, les lisent, les téléchargent et en créent, dans la limite que vous fixez",
       "sameClient": "C'est le client utilisé par la carte Gmail, et il se change là-bas. Dans son projet Google Cloud, activez la Google Drive API et la",
       "appHint": "Le même client sert à Gmail et à Drive. Créez-le dans votre propre projet Google Cloud (type « Desktop app », avec « Use this client for an AI-powered agent » coché) et, dans ce projet, activez la Google Drive API et la",
       "connectTitle": "Connecter un compte Google Drive",
@@ -1268,7 +1301,7 @@
       "refused": "Le serveur Drive de Google a refusé ce compte. Dans le projet Google Cloud de votre client, activez la Google Drive API et la Google Drive MCP API et vérifiez que le client a la case « Use this client for an AI-powered agent » cochée.",
       "checkAgain": "Vérifier à nouveau",
       "disconnectConfirm": "Déconnecter {{email}} de Drive ? Ses jetons Drive sont supprimés ici et aucun agent ne pourra l'utiliser tant que vous ne le reconnectez pas. Gmail n'est pas touché.",
-      "approvalHint": "Chercher, lire et télécharger ne demandent aucune approbation : rien ne change dans votre Drive. Un fichier peut avoir été écrit par quelqu'un d'autre ; ce qui est lu arrive donc aux agents comme du contenu externe.",
+      "approvalHint": "Chercher, lire, télécharger et créer de nouveaux fichiers ne demandent pas d'approbation. Renommer, déplacer, remplacer, mettre à la corbeille et déposer quelque chose dans un dossier vu par d'autres attendent toujours la vôtre. Un fichier a pu être écrit par quelqu'un d'autre : ce qui est lu arrive aux agents comme contenu externe.",
       "errors": {
         "scope_missing": "Google n'a pas accordé l'accès à Drive. Reconnectez et cochez l'autorisation.",
         "other_account": "Vous vous êtes connecté avec un autre compte. Recommencez et choisissez le bon dans le sélecteur de comptes de Google.",

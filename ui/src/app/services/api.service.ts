@@ -626,7 +626,14 @@ export interface DockerContainer { name: string; state: string; status: string; 
 export interface ServiceInstallResult { success: boolean; service: InstalledService; connection?: { server?: string; problem?: 'name_taken' | 'failed' } }
 export interface ServiceProposal { id: string; name: string; description: string; version: string; license: string; source: string; image: string; sizeMB: number; port: number | null; internet: 'web' | 'none'; volumes: string[]; memoryMB: number; provides: string[]; connection?: boolean; connectionAt?: string | null; pinned?: boolean; gpu?: boolean; looser?: boolean; args?: string[]; env?: string[]; secrets?: string[]; tmpfs?: string[]; health?: string | null; cpus?: number; user?: string | null; writableRoot?: boolean; capAdd?: string[]; mounts?: string[] }
 export interface HeldPreview {
-  kind: 'gmail_messages' | 'git_push' | 'calendar' | 'addon' | 'service' | null;
+  kind: 'gmail_messages' | 'git_push' | 'calendar' | 'addon' | 'service' | 'drive' | null;
+  /** drive: what a change in Google Drive touches. `others`: who else sees it; null when Google does not say. */
+  drive?: {
+    account?: string; problem?: string;
+    files?: { id: string; name: string; type: string; folder: boolean; link?: string; others?: string[] | null; missing?: boolean }[];
+    folder?: { name: string; others: string[] | null };
+    source?: { name: string; size: number; path: string };
+  };
   /** service: the recipe was written by the agent (services_recipe_install), not taken from the catalog. */
   written?: boolean;
   push?: GitPushPreview;

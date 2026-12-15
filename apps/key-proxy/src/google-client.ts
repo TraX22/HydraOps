@@ -95,9 +95,10 @@ export function fromApi(req: import("node:http").IncomingMessage): boolean {
   if (req.method !== "GET" && !String(req.headers["content-type"] || "").toLowerCase().startsWith("application/json")) return false;
   return true;
 }
-export async function readBody(req: import("node:http").IncomingMessage): Promise<any> {
+/** A control request's JSON, up to 64 KB, or up to `max` where a request may carry a document's text. */
+export async function readBody(req: import("node:http").IncomingMessage, max = 64 * 1024): Promise<any> {
   const chunks: Buffer[] = [];
-  for await (const c of req) { chunks.push(c as Buffer); if (chunks.reduce((n, b) => n + b.length, 0) > 64 * 1024) throw new GoogleError("body_too_large", "Request too large.", 413); }
+  for await (const c of req) { chunks.push(c as Buffer); if (chunks.reduce((n, b) => n + b.length, 0) > max) throw new GoogleError("body_too_large", "Request too large.", 413); }
   const text = Buffer.concat(chunks).toString("utf-8");
   if (!text.trim()) return {};
   try { return JSON.parse(text); } catch { throw new GoogleError("bad_json", "The request body is not JSON."); }

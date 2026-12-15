@@ -349,7 +349,7 @@ Google's terms for AI tools ask that, from **1 February 2027**, an AI agent reac
 
 ## Google Drive: your files
 
-The agents can search, read and download the files of the Google Drive accounts you connect, as far as you allow in each one. They go through **Google's own server for AI agents** (the Drive MCP server); it is free, within an allowance of 5,000 requests a day per project.
+The agents can search, read and download the files of the Google Drive accounts you connect, save new ones there and, with your approval, change what is there, as far as you allow in each one. They go through **Google's own server for AI agents** (the Drive MCP server); it is free, within an allowance of 5,000 requests a day per project.
 
 ### 1. The Google client
 
@@ -359,7 +359,7 @@ It is the same one Gmail uses: one OAuth client of your own serves both. If you 
 
 In **Tools → Google Drive** press **Connect an account** and choose how far the agents may reach. Google is asked for that and nothing more:
 
-- **Only HydraOps' files**: the files HydraOps creates itself. The rest of your Drive stays out of its sight, so a search finds nothing until there are such files.
+- **Only HydraOps' files**: the files HydraOps creates itself, which the agents can read and change. The rest of your Drive stays out of its sight, so a search finds nothing until there are such files.
 - **The whole Drive, read only**: any of your files, and those shared with you. Nothing can be changed.
 - **The whole Drive**: the same files, with permission to change them. Google gives it in one piece.
 
@@ -375,7 +375,20 @@ Give the agent the tools in the Agents view (one line `drive` gives it all of th
 - `drive_read`: the text of a document, a sheet, slides, a PDF or a text file.
 - `drive_download`: saves the file into the task; you get it under the reply. Up to **10 MB**, which is Google's limit on this server. A Google document, sheet or slides is saved as `.docx`, `.xlsx` or `.pptx`, or as PDF, text or CSV if you ask.
 
-None of this asks for approval, because nothing changes in your Drive. A file may have been written by someone else, so what is read is marked as **outside content**: if the agent then wants to do something with effects, that waits for you.
+- `drive_create`: something new. A folder, a Google document, a Google sheet, a text file, or a file of the chat (one you attached or one the agent made), uploaded as it is. Up to **7 MB**, which is what Google's server takes.
+- `drive_change`: rename a file, move some to a folder, replace one by a new version, or move some to the bin. Only files that were uploaded can be replaced, not Google documents, sheets or slides.
+
+**What asks for your approval.** Searching, reading and downloading do not, because nothing changes. Neither does creating: a new file is seen by you alone and never overwrites another. These always wait for you, one by one:
+
+- Every `drive_change`. The card names the files, who else sees them and where they go.
+- Creating something in a **folder other people see**, since they would see it too. The card says who they are.
+- The bin, twice: after you approve, Google asks its own question and you answer it on the same card. Google empties the bin after 30 days.
+
+Agents cannot share a file or delete one for good.
+
+A file may have been written by someone else, so what is read is marked as **outside content**: if the agent then wants to do something with effects, that waits for you.
+
+In a sheet created from a text, numbers with decimals may stay as text if your Google account uses a decimal comma. With **Only HydraOps' files**, Google does not let a file be moved to the top of My Drive, only to a folder HydraOps created.
 
 If the row says that Google's server refused the account, see [Troubleshooting](./14-troubleshooting.md).
 

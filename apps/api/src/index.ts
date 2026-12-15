@@ -6539,8 +6539,9 @@ async function googleCallbackPage(req: express.Request, res: express.Response, f
 api.get("/integrations/gmail/callback", (req, res) => googleCallbackPage(req, res, (params) => gmailProxy("POST", "/finish", params)));
 
 // ── Google Drive (see drive.ts): its accounts sign in with the same OAuth client ──
-mountDrive(api, {
-  db, sameSiteOnly, callbackParams: xCallbackParams, callbackPage: googleCallbackPage,
+const drive = mountDrive(api, {
+  db, sameSiteOnly, callbackParams: xCallbackParams, callbackPage: googleCallbackPage, claimApprovedCall,
+  googleQuestion: { of: callQuestionOf, refuses: refusesQuestion, message: GOOGLE_ASKS_MESSAGE },
   saveGoogleClient: (clientId, clientSecret) => gmailProxy("POST", "/app", { clientId, clientSecret }),
 });
 
@@ -8966,6 +8967,8 @@ api.get("/security/actions/:id/preview", securityLimiter, async (req, res) => {
     if (row.toolName === "create_addon") return res.json(await proposedAddonPreview(row.args, String(row.agentId ?? "").toLowerCase()));
     if (row.toolName === "services_install") return res.json(await proposedServicePreview(row.args));
     if (row.toolName === "services_recipe_install") return res.json(await proposedRecipePreview(row.args));
+    // A held change in Drive, or a file put in a folder others see: the files by name, the folder, who else sees them.
+    if (row.toolName === "drive_change" || row.toolName === "drive_create") return res.json({ kind: "drive", drive: await drive.preview(row) });
     if (row.toolName !== "gmail_tidy") return res.json({ kind: null });
     const cached = gmailHeldPreviews.get(id);
     if (cached && Date.now() - cached.at < 10 * 60_000) return res.json(cached.body);

@@ -82,7 +82,9 @@ export function progressRef(toolName: string, args: unknown): string | undefined
     return what ? clipRef(what) : undefined;
   }
   if (toolName.startsWith('drive_')) {
-    const what = str('text') ?? str('name') ?? str('id') ?? str('kind') ?? str('folder');
+    const what = toolName === 'drive_create' || toolName === 'drive_change'
+      ? [str('action') ?? str('kind'), str('name') ?? str('file')].filter(Boolean).join(' ')
+      : str('text') ?? str('name') ?? str('id') ?? str('kind') ?? str('folder');
     return what ? clipRef(what) : undefined;
   }
   if (toolName.startsWith('huggingface')) {
