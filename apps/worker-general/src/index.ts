@@ -276,7 +276,11 @@ async function runApprovedAction(actionId: string): Promise<void> {
       ...taskFilesContext(storageDir, String(action.taskId), mcpServersConfigStr),
     },
   });
-  await finishPendingAction(db, actionId, outcome.ok ? "executed" : "failed", outcome.result);
+  if (!(await finishPendingAction(db, actionId, outcome.ok ? "executed" : "failed", outcome.result))) {
+    // Not over: the service behind it asked the user something, and the call waits with that question.
+    console.log(`[${consumerName}] Approved ${action.toolName} (${actionId}): waiting for the user's answer.`);
+    return;
+  }
   // Every call of that task decided (and at least one ran) → the agent carries on with the outcomes.
   try {
     const next = await createContinuationTask(db, { taskId: String(action.taskId), producer: consumerName });

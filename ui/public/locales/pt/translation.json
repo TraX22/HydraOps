@@ -212,6 +212,7 @@
     "linksNotOpenedMany": "A resposta cita {{links}}, páginas lidas em pedidos anteriores. Nesta resposta o agente não abriu nenhuma página: o que diz sobre elas não vem de uma nova leitura.",
     "imageFromRequestText": "O modelo não escreveu o prompt para o motor de imagens, então a imagem foi feita com a sua mensagem tal como está. O motor não viu a conversa nem as imagens anexadas.",
     "held": {
+      "google": {"title": "O Google pede que você confirme", "done": "Já feitos, sem pergunta: {{n}}.", "all": "Sua resposta vale para todos os {{n}}.", "note": "Você aprovou isto no HydraOps. Esta pergunta é do Google, e nada é feito até você responder.", "noteAlways": "Você aprovou isto no HydraOps. Esta pergunta é do Google, e nada é feito até você responder. Uma resposta de “sempre” fica guardada no Google: ele deixa de perguntar, e o HydraOps continua pedindo sua aprovação."},
       "service": {
         "new": "Instalar o serviço {{name}} {{version}}",
         "newWritten": "Instalar o serviço {{name}}, com uma receita escrita pelo agente",

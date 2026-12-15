@@ -65,7 +65,7 @@ import {
   syncOwnAddons, clearAddonCopies, type AddonReload,
 } from "@hydraops/addons";
 import { catalog as commandCatalog, dispatch as dispatchCommand, type CommandApi, type CommandContext } from "@hydraops/commands";
-import { callOutcomeForUser, createDb, events as eventsTable, outbox as outboxTable, tasks, agentConfigs, systemConfigs, cronJobs, workerStatus, toolUsage, purgeOldToolUsage, securityEvents, purgeOldSecurityEvents, pendingActions, expirePendingActions, createContinuationTask, searchAgentTasks, taskChainAutoApproved, HISTORY_DAYS, isHistoryLevel, calendarEntries, listCalendarEntries, zonedToUtc, advance as calendarAdvance, oneLine as calendarOneLine, isTainted as calendarIsTainted, localParts, isTimeZone, listTimeZones, systemTimeZone, isCalendarDate, isCalendarTime, isCalendarRepeat, isCalendarKind, CALENDAR_LIMITS, formatWhen, toDate, userLocale, loadProjects, saveProjects, findProject, projectChannel, projectIdOfChannel, answerStartsUnread, MAX_PROJECTS, type ProjectRecord } from "@hydraops/db";
+import { askAboutPendingAction, callOutcomeForUser, createPendingAction, createDb, events as eventsTable, outbox as outboxTable, tasks, agentConfigs, systemConfigs, cronJobs, workerStatus, toolUsage, purgeOldToolUsage, securityEvents, purgeOldSecurityEvents, pendingActions, expirePendingActions, createContinuationTask, searchAgentTasks, taskChainAutoApproved, HISTORY_DAYS, isHistoryLevel, calendarEntries, listCalendarEntries, zonedToUtc, advance as calendarAdvance, oneLine as calendarOneLine, isTainted as calendarIsTainted, localParts, isTimeZone, listTimeZones, systemTimeZone, isCalendarDate, isCalendarTime, isCalendarRepeat, isCalendarKind, CALENDAR_LIMITS, formatWhen, toDate, userLocale, loadProjects, saveProjects, findProject, projectChannel, projectIdOfChannel, answerStartsUnread, MAX_PROJECTS, type ProjectRecord } from "@hydraops/db";
 import { buildEnvelope } from "@hydraops/events";
 import { eq, and, gte, lt, asc, desc, like, inArray, isNull, count, sql } from "drizzle-orm";
 import os from "node:os";
@@ -5810,7 +5810,7 @@ api.post("/x/read", async (req, res) => {
  * The approved held call (any tool) this request is the run of, claimed so it serves once:
  * same agent, same tool, same arguments. Null when there is none.
  */
-async function claimApprovedCall(toolName: string, agentId: string, args: unknown): Promise<{ id: string; args: Record<string, any> } | null> {
+async function claimApprovedCall(toolName: string, agentId: string, args: unknown): Promise<{ id: string; args: Record<string, any>; question: CallQuestion | null } | null> {
   const want = stableJson(args);
   const rows = await (db as any).select().from(pendingActions)
     .where(and(eq(pendingActions.toolName, toolName), eq(pendingActions.agentId, agentId), eq(pendingActions.status, "approved"), isNull(pendingActions.result)))
@@ -5820,7 +5820,7 @@ async function claimApprovedCall(toolName: string, agentId: string, args: unknow
     if (stableJson(stored) !== want) continue;
     const r = await (db as any).update(pendingActions).set({ result: "running on X…" })
       .where(and(eq(pendingActions.id, row.id), eq(pendingActions.status, "approved"), isNull(pendingActions.result))).run();
-    if ((r?.changes ?? 0) === 1) return { id: String(row.id), args: stored };
+    if ((r?.changes ?? 0) === 1) return { id: String(row.id), args: stored, question: questionOfAction(row) };
   }
   return null;
 }
@@ -6113,9 +6113,43 @@ async function gmailProxy(method: "GET" | "POST", p: string, body?: unknown, tim
     signal: AbortSignal.timeout(timeoutMs),
   });
   const out: any = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(out?.error?.message || out?.error || `key-proxy answered ${r.status}`), { status: r.status, code: out?.error?.code, ...(Array.isArray(out?.error?.missing) ? { missing: out.error.missing } : {}) });
+  if (!r.ok) throw Object.assign(new Error(out?.error?.message || out?.error || `key-proxy answered ${r.status}`), { status: r.status, code: out?.error?.code, ...(Array.isArray(out?.error?.missing) ? { missing: out.error.missing } : {}), ...(out?.error?.question ? { question: out.error.question } : {}) });
   return out;
 }
+
+// ── Google's own question ──
+// Before some calls run (a message to someone else, archiving, the bin) Google's server asks
+// the user to confirm, with its own words and its own options, among them standing ones that
+// Google keeps. That question is the user's: the approved call goes back to its card with it
+// (in the chat and on Telegram), and runs with the option the user picks.
+interface CallQuestion {
+  title: string;
+  options: { value: string; label: string }[];
+  /** One per thing asked about (each message of a call that archives several), with what goes back to Google. */
+  items: { id?: string; message: string; state: string }[];
+  /** What the call already did, when only part of it was asked about. */
+  done: string[];
+  failed: { id: string; error: string }[];
+  /** The option the user chose; absent while the question waits. */
+  answer?: { value: string; label: string };
+}
+function questionOfAction(row: any): CallQuestion | null {
+  const q = typeof row?.question === "string" ? JSON.parse(row.question) : row?.question;
+  return q && Array.isArray(q.items) && q.items.length && Array.isArray(q.options) ? { ...q, done: q.done ?? [], failed: q.failed ?? [] } : null;
+}
+const refusesQuestion = (value: string) => value.startsWith("DENY");
+type GoogleAsks = { id?: string; question: { message: string; title: string; options: { value: string; label: string }[]; state: string } };
+/** Several questions of one call as one: the options are those every one of them offers. */
+function callQuestionOf(asks: GoogleAsks[], done: string[] = [], failed: { id: string; error: string }[] = []): CallQuestion {
+  const [first] = asks;
+  return {
+    title: first.question.title,
+    options: first.question.options.filter((o) => asks.every((a) => a.question.options.some((x) => x.value === o.value))),
+    items: asks.map((a) => ({ ...(a.id ? { id: a.id } : {}), message: a.question.message, state: a.question.state })),
+    done, failed,
+  };
+}
+const GOOGLE_ASKS_MESSAGE = "Google asks the user to confirm this before it runs. Its question is on the call's card, in this chat, and the call runs when the user answers it. Do not call the tool again: tell the user that Google's question is waiting, and end your turn.";
 function gmailFailure(res: express.Response, e: any): void {
   res.status(e?.status && e.status !== 404 ? e.status : e?.status === 404 ? 404 : 503).json({ error: e?.code || "gmail_failed", message: e?.message || "The request to Google failed." });
 }
@@ -6588,15 +6622,23 @@ api.post("/gmail/send", async (req, res) => {
     const account = pick.account;
     if (!(Array.isArray(account.grants) && account.grants.includes("send"))) return res.status(403).json({ error: "grant_missing", message: `${account.email} was not connected for sending. The user adds that in Tools → Gmail.` });
     const claim = await claimApprovedCall("gmail_send", agentId, args);
+    const answered = claim?.question?.answer;
     if (!claim) {
       console.warn(`[api] gmail: a send for ${agentId || "?"} as ${account.email} matched no approved call: refused`);
       return res.status(403).json({ error: "not_approved", message: "Nothing is sent from Gmail without the user's approval of that exact message, and there is no approved gmail_send call matching this one." });
     }
     // The message goes in full, built from the approved fields: what the card showed is what is sent.
-    // `approved`: this is the run of the call the user approved, so a confirmation Google asks for is answered once.
-    const out = await gmailProxy("POST", "/compose", { accountId: account.id, kind: "send", message: gmailMessageOf(args), approved: true }, 120_000);
+    let out: any;
+    try {
+      out = await gmailProxy("POST", "/compose", { accountId: account.id, kind: "send", message: gmailMessageOf(args), ...(answered ? { answer: { state: claim.question!.items[0].state, choice: answered.value } } : {}) }, 120_000);
+    } catch (e: any) {
+      if (e?.code !== "google_confirmation" || !e.question) throw e;
+      if (!(await askAboutPendingAction(db, claim.id, callQuestionOf([{ question: e.question }])))) throw e;
+      console.log(`[api] gmail: Google asks the user about a send of ${agentId} as ${account.email}; the call waits for the answer`);
+      return res.status(202).json({ waiting: true, message: GOOGLE_ASKS_MESSAGE });
+    }
     console.log(`[api] gmail: ${agentId} sent as ${account.email}`);
-    res.json({ ok: true, account: { id: account.id, email: account.email }, ...out });
+    res.json({ ok: true, account: { id: account.id, email: account.email }, ...out, ...(answered ? { googleAsked: claim.question!.title, googleAnswer: answered.label } : {}) });
   } catch (e: any) {
     if (["scopes_missing", "grant_missing", "not_found", "bad_id", "bad_address", "bad_subject", "bad_text", "bad_attachment", "no_recipient"].includes(e?.code)) return res.status(e.status ?? 400).json({ error: e.code, message: e.message });
     console.error("[api] POST /gmail/send failed", e?.message ?? e);
@@ -6648,6 +6690,8 @@ api.post("/gmail/organize", async (req, res) => {
     // What runs comes from the approved arguments (the stored call's, or this request's under a task-wide approval).
     let args = askedArgs;
     let taskWide = false;
+    let claimedId: string | null = null;
+    let asked: CallQuestion | null = null;
     if (toolName === "gmail_tidy") {
       const claimed = await claimApprovedCall(toolName, agentId, askedArgs);
       taskWide = !claimed && !!taskId && String(askedArgs.action ?? "") !== "trash" ? (await taskChainAutoApproved(db, taskId).catch(() => [] as string[])).includes(toolName) : false;
@@ -6655,7 +6699,7 @@ api.post("/gmail/organize", async (req, res) => {
         console.warn(`[api] gmail: a ${toolName} call for ${agentId || "?"} matched no approved call: refused`);
         return res.status(403).json({ error: "not_approved", message: "Nothing is archived, marked as read or binned without the user's approval of that exact call, and there is no approved call matching this one." });
       }
-      if (claimed) args = claimed.args;
+      if (claimed) { args = claimed.args; claimedId = claimed.id; asked = claimed.question?.answer ? claimed.question : null; }
     }
     const action = String(args.action ?? "");
     const step = table[action];
@@ -6683,25 +6727,41 @@ api.post("/gmail/organize", async (req, res) => {
       if (step.label === "add") add = [label.id]; else remove = [label.id];
     }
     const op = `${threads ? "thread" : "message"}_${step.bin ?? "modify"}`;
-    const done: string[] = [];
-    const failed: { id: string; error: string }[] = [];
-    // Google's own confirmation, when its MCP server asked for one and it was answered under the user's approval.
-    let googleAsked = "";
-    for (const id of ids) {
+    // The user answered Google's question about some of these: what was done before it stays
+    // done, and only the messages asked about are left.
+    const states = new Map((asked?.items ?? []).map((i) => [i.id, i.state]));
+    const done: string[] = [...(asked?.done ?? [])];
+    const failed: { id: string; error: string }[] = [...(asked?.failed ?? [])];
+    const asks: GoogleAsks[] = [];
+    const left = asked ? ids.filter((id) => states.has(id)) : ids;
+    for (const id of left) {
+      if (asked && refusesQuestion(asked.answer!.value)) { failed.push({ id, error: "the user did not allow it when Google asked" }); continue; }
       try {
-        // `approved` only for the tool the user holds (gmail_tidy, claimed above): Google's own confirmation is answered for those calls alone.
-        const out = await gmailProxy("POST", "/call", { accountId: account.id, op, params: step.bin ? { id } : { id, addLabelIds: add, removeLabelIds: remove }, approved: toolName === "gmail_tidy" }, 70_000);
-        if (typeof out?.googleAsked === "string" && out.googleAsked) googleAsked = out.googleAsked;
+        await gmailProxy("POST", "/call", { accountId: account.id, op, params: step.bin ? { id } : { id, addLabelIds: add, removeLabelIds: remove }, ...(asked ? { answer: { state: states.get(id), choice: asked.answer!.value } } : {}) }, 70_000);
         done.push(id);
       } catch (e: any) {
+        // Nothing ran for this one: Google asks the user first. Asked together, once the rest is done.
+        if (e?.code === "google_confirmation" && e.question && toolName === "gmail_tidy") { asks.push({ id, question: e.question }); continue; }
         // The account itself is the problem: nothing else will work either.
         if (["scopes_missing", "grant_missing", "gmail_reauth_required", "no_such_account"].includes(e?.code)) throw e;
         failed.push({ id, error: e?.code === "not_found" ? "no such message" : String(e?.message ?? e).slice(0, 120) });
-        if (e?.code === "rate_limited") { for (const rest of ids.slice(ids.indexOf(id) + 1)) failed.push({ id: rest, error: "not tried: Google is rate limiting" }); break; }
+        if (e?.code === "rate_limited") { for (const rest of left.slice(left.indexOf(id) + 1)) failed.push({ id: rest, error: "not tried: Google is rate limiting" }); break; }
       }
     }
+    if (asks.length) {
+      const question = callQuestionOf(asks, done, failed);
+      // A call under the approval for the rest of the task has no card yet: it gets one, for the question.
+      const [task] = claimedId || !taskId ? [] : await (db as any).select({ channel: tasks.channel }).from(tasks).where(eq(tasks.id, taskId)).limit(1);
+      const waits = claimedId ? await askAboutPendingAction(db, claimedId, question)
+        : !!task && !!(await createPendingAction(db, { taskId: taskId!, agentId, channel: task.channel, toolName, args, origins: [], question }));
+      if (waits) {
+        console.log(`[api] gmail: Google asks the user about ${asks.length}/${ids.length} of a ${action} of ${agentId} as ${account.email}; the call waits for the answer`);
+        return res.status(202).json({ waiting: true, message: GOOGLE_ASKS_MESSAGE });
+      }
+      for (const a of asks) failed.push({ id: a.id!, error: "Google asks the user to confirm it, and the question could not be shown" });
+    }
     console.log(`[api] gmail: ${agentId} ${action} ${done.length}/${ids.length} ${threads ? "thread" : "message"}(s) as ${account.email}${taskWide ? " (approved for the rest of the task)" : ""}`);
-    res.json({ ok: true, action, threads, account: who, done, failed, ...(label ? { label } : {}), ...(googleAsked ? { googleAsked } : {}) });
+    res.json({ ok: true, action, threads, account: who, done, failed, ...(label ? { label } : {}), ...(asked ? { googleAsked: asked.title, googleAnswer: asked.answer!.label } : {}) });
   } catch (e: any) {
     if (["scopes_missing", "grant_missing", "bad_id", "bad_labels", "bad_label_name", "label_exists"].includes(e?.code)) return res.status(e.status ?? 400).json({ error: e.code, message: e.message });
     console.error("[api] POST /gmail/organize failed", e?.message ?? e);
@@ -8815,7 +8875,10 @@ const securityLimiter = rateLimit({ windowMs: 60_000, limit: 120, standardHeader
 // worker; the id is a random uuid, so returning it is fine).
 function publicPendingAction(a: any) {
   const iso = (d: any) => (d instanceof Date ? d : new Date(d)).toISOString();
+  const q = a.status === "pending" ? questionOfAction(a) : null;
   return {
+    // The question the call waits on, as it is shown; what goes back to Google stays here.
+    ...(q ? { question: { title: q.title, options: q.options, items: q.items.map((i) => ({ ...(i.id ? { id: i.id } : {}), message: i.message })), done: q.done.length } } : {}),
     id: a.id, taskId: a.taskId, agentId: a.agentId, toolName: a.toolName,
     args: a.args ?? {}, origins: Array.isArray(a.origins) ? a.origins : [],
     status: a.status, scope: a.scope === "task" ? "task" : "call", result: a.result ?? null,
@@ -8915,7 +8978,9 @@ api.get("/security/actions/:id/preview", securityLimiter, async (req, res) => {
 
 // scope "task": this call runs and the same tool no longer asks in the task's continuations
 // (the worker reads it through taskChainAutoApproved); tools that always ask keep asking.
-async function decidePendingAction(id: string, decision: "approved" | "rejected", scope: "call" | "task" = "call"): Promise<{ status: number; body: any }> {
+// A call that waits on a question (Google's, see CallQuestion) is approved with the option the
+// user picked, `choice`, and never without one.
+async function decidePendingAction(id: string, decision: "approved" | "rejected", scope: "call" | "task" = "call", choice = ""): Promise<{ status: number; body: any }> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return { status: 400, body: { error: "invalid_id" } };
   const [row] = await (db as any).select().from(pendingActions).where(eq(pendingActions.id, id)).limit(1);
   if (!row) return { status: 404, body: { error: "not_found" } };
@@ -8929,6 +8994,16 @@ async function decidePendingAction(id: string, decision: "approved" | "rejected"
     return { status: 409, body: { error: "expired" } };
   }
   const now = new Date();
+  let question = questionOfAction(row);
+  if (question) {
+    const option = question.options.find((o) => o.value === choice);
+    if (decision === "approved" && !option) return { status: 409, body: { error: "question_waiting", action: publicPendingAction(row) } };
+    if (decision === "approved" && refusesQuestion(choice)) decision = "rejected";
+    // Part of the call is done already: the agent is told what, so the refusal goes through the run.
+    if (decision === "rejected" && question.done.length) decision = "approved";
+    question = { ...question, answer: option ?? { value: "DENY", label: "" } };
+    scope = row.scope === "task" ? "task" : "call";
+  }
   if (decision === "rejected") {
     await (db as any).update(pendingActions).set({ status: "rejected", decidedAt: now }).where(eq(pendingActions.id, id)).run();
     // If this was the last undecided call and others ran, the agent still gets to continue.
@@ -8949,7 +9024,7 @@ async function decidePendingAction(id: string, decision: "approved" | "rejected"
     data: { actionId: id, taskId: row.taskId, agentId: row.agentId, workerType, toolName: row.toolName },
   });
   await (db as any).transaction((tx: any) => {
-    tx.update(pendingActions).set({ status: "approved", scope, decidedAt: now }).where(eq(pendingActions.id, id)).run();
+    tx.update(pendingActions).set({ status: "approved", scope, decidedAt: now, ...(question ? { question } : {}) }).where(eq(pendingActions.id, id)).run();
     tx.insert(eventsTable).values({
       id: eventId, type: ev.type, version: ev.version, occurredAt: now,
       producer: ev.producer, subjectEntity: ev.subject.entity, subjectId: ev.subject.id, payload: ev,
@@ -8960,7 +9035,7 @@ async function decidePendingAction(id: string, decision: "approved" | "rejected"
 }
 
 api.post("/security/actions/:id/approve", securityLimiter, async (req, res) => {
-  try { const r = await decidePendingAction(String(req.params.id), "approved", req.body?.scope === "task" ? "task" : "call"); res.status(r.status).json(r.body); }
+  try { const r = await decidePendingAction(String(req.params.id), "approved", req.body?.scope === "task" ? "task" : "call", typeof req.body?.choice === "string" ? req.body.choice : ""); res.status(r.status).json(r.body); }
   catch (err: any) { res.status(500).json({ error: err?.message ?? "approve failed" }); }
 });
 api.post("/security/actions/:id/reject", securityLimiter, async (req, res) => {

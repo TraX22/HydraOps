@@ -229,6 +229,8 @@ export interface HeldAction {
   createdAt: string;
   expiresAt: string;
   decidedAt: string | null;
+  /** What Google asks before an approved call runs (a message to someone else, archiving, the bin): its words and its options. The call waits for the answer. */
+  question?: { title: string; options: { value: string; label: string }[]; items: { id?: string; message: string }[]; /** How many of the call's messages are done already: Google did not ask about them. */ done: number };
   /** For a command waiting in a project: the files the agent changed there and the user has not accepted (the command runs that code). */
   context?: { changedFiles: string[]; changedTotal: number; /** The package tools the command is likely to download and install through. */ downloads?: string[]; /** For a server: the user's secrets files that would be copied in for it. */ secrets?: string[] };
 }
@@ -1343,6 +1345,11 @@ export class ApiService {
 
   approveHeldAction(id: string, scope: 'call' | 'task' = 'call'): Observable<{ action: HeldAction }> {
     return this.http.post<{ action: HeldAction }>(`${this.base}/security/actions/${id}/approve`, { scope });
+  }
+
+  /** The user's answer to the question an approved call waits on: one of its options. */
+  answerHeldAction(id: string, choice: string): Observable<{ action: HeldAction }> {
+    return this.http.post<{ action: HeldAction }>(`${this.base}/security/actions/${id}/approve`, { choice });
   }
 
   rejectHeldAction(id: string): Observable<{ action: HeldAction }> {

@@ -20,7 +20,7 @@ export interface HeldActionsDeps {
 
 const POLL_MS = 15_000;
 // a: approve this call · t: approve it for the rest of the task · r: reject
-const CALLBACK = /^held:(a|t|r):([0-9a-f-]{36})$/i;
+const CALLBACK = /^held:(a|t|r|q\d{1,2}):([0-9a-f-]{36})$/i;
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "…" : s);
 
@@ -193,6 +193,25 @@ async function describeProjectRun(deps: HeldActionsDeps, a: any): Promise<string
   ].filter(Boolean).join("\n\n");
 }
 
+/** The question an approved call waits on (Google's, before it sends, archives or bins), or null. */
+function questionOf(a: any): { title: string; options: { value: string; label: string }[]; items: { message: string }[] } | null {
+  const q = typeof a?.question === "string" ? JSON.parse(a.question) : a?.question;
+  return q && Array.isArray(q.items) && q.items.length && Array.isArray(q.options) && q.options.length ? q : null;
+}
+/** Google writes its message in Markdown; here it goes as plain text. */
+const plain = (s: unknown): string => String(s ?? "").replace(/\*\*(.+?)\*\*/g, "$1").replace(/\\([^\sA-Za-z0-9])/g, "$1").trim();
+function describeQuestion(a: any, q: NonNullable<ReturnType<typeof questionOf>>): string {
+  const shown = q.items.slice(0, 10).map((i) => clip(plain(i.message), q.items.length > 1 ? 250 : 2000));
+  return [
+    `❓ Google asks you to confirm — ${a.agentId}, ${a.toolName}`,
+    shown.join("\n\n"),
+    q.items.length > shown.length ? `… and ${q.items.length - shown.length} more (the app shows them all).` : "",
+    q.title,
+    q.items.length > 1 ? `Your answer goes for all ${q.items.length}.` : "",
+    "This is Google's own question, after your approval. Expires in 24 h.",
+  ].filter(Boolean).join("\n\n");
+}
+
 function describe(a: any): string {
   if (a.toolName === "x_post" || isScheduledPost(a)) return describePost(a);
   if (a.toolName === "gmail_send") return describeGmailSend(a);
@@ -225,14 +244,15 @@ async function notifyNew(deps: HeldActionsDeps): Promise<void> {
     // Mark first: a send failure must not turn into a message every 15 s.
     await deps.db.update(pendingActions).set({ notifiedAt: new Date() }).where(eq(pendingActions.id, a.id)).run();
     if (quiet.has(String(a.channel ?? ""))) continue;
-    const reply_markup = {
+    const question = questionOf(a);
+    const reply_markup = question ? { inline_keyboard: question.options.map((o, i) => [{ text: o.label, callback_data: `held:q${i}:${a.id}` }]) } : {
       inline_keyboard: [
         [{ text: "✅ Approve", callback_data: `held:a:${a.id}` }, { text: "❌ Reject", callback_data: `held:r:${a.id}` }],
         // A post always asks, one by one: no task-wide approval for it. Nor for a project's command or server.
         ...(a.toolName === "x_post" || isScheduledPost(a) || isProjectRun(a) || a.toolName === "x_dm" || a.toolName === "gmail_send" || (a.toolName === "git_sync" && a.args?.action === "push") || (a.toolName === "gmail_tidy" && a.args?.action === "trash") ? [] : [[{ text: "✅✅ Approve for the rest of the task", callback_data: `held:t:${a.id}` }]]),
       ],
     };
-    const text = a.toolName === "gmail_tidy" ? await describeGmailTidy(deps, a) : isProjectRun(a) ? await describeProjectRun(deps, a) : describe(a);
+    const text = question ? describeQuestion(a, question) : a.toolName === "gmail_tidy" ? await describeGmailTidy(deps, a) : isProjectRun(a) ? await describeProjectRun(deps, a) : describe(a);
     for (const chatId of cfg.allowlist) {
       try {
         const sent = await deps.tg(token, "sendMessage", { chat_id: chatId, text, reply_markup, disable_web_page_preview: true });
@@ -319,15 +339,22 @@ export async function handleHeldActionCallback(deps: HeldActionsDeps, token: str
   const decision = kind === "r" ? "reject" : "approve";
   let outcome: string;
   try {
+    let choice: { value: string; label: string } | undefined;
+    if (kind.startsWith("q")) {
+      const [row] = await deps.db.select().from(pendingActions).where(eq(pendingActions.id, m[2]));
+      choice = questionOf(row)?.options[Number(kind.slice(1))];
+    }
     const res = await fetch(`${deps.apiUrl}/api/security/actions/${m[2]}/${decision}`, {
       method: "POST",
       headers: deps.apiHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify(kind === "t" ? { scope: "task" } : {}),
+      body: JSON.stringify(kind === "t" ? { scope: "task" } : choice ? { choice: choice.value } : {}),
       signal: AbortSignal.timeout(10_000),
     });
     const data: any = await res.json().catch(() => ({}));
-    if (res.ok) outcome = kind === "t" ? "✅✅ Approved for the rest of the task — this tool will not ask again in it." : decision === "approve" ? "✅ Approved — the agent's worker is running it." : "❌ Rejected — it will not run.";
+    if (res.ok && choice) outcome = `Answered to Google: ${choice.label}`;
+    else if (res.ok) outcome = kind === "t" ? "✅✅ Approved for the rest of the task — this tool will not ask again in it." : decision === "approve" ? "✅ Approved — the agent's worker is running it." : "❌ Rejected — it will not run.";
     else if (data?.error === "already_decided") outcome = `Already decided (${data?.action?.status ?? "done"}).`;
+    else if (data?.error === "question_waiting") outcome = "Already approved: Google's question about it is waiting for your answer.";
     else if (data?.error === "expired") outcome = "⌛ Expired — it will not run.";
     else outcome = `⚠️ Could not ${decision}: ${data?.error ?? res.status}`;
   } catch (e: any) {

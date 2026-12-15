@@ -23,8 +23,8 @@ const PROTOCOL = "2026-07-28";
 const META = {
   "io.modelcontextprotocol/protocolVersion": PROTOCOL,
   "io.modelcontextprotocol/clientInfo": { name: "HydraOps", version: "1" },
-  // Form elicitation is how the server asks for a confirmation; declared so a call that needs
-  // one is answered with the question and not with "this client does not support it".
+  // Form elicitation is how the server asks the user to confirm; declared so a call that needs
+  // it is answered with the question and not with "this client does not support it".
   "io.modelcontextprotocol/clientCapabilities": { elicitation: { form: {} } },
 };
 
@@ -36,7 +36,14 @@ export class GmailMcpError extends Error {
   constructor(public kind: "refused" | "unreachable" | "not_found" | "rate_limited" | "needs_confirmation" | "failed", message: string, public status = 502) { super(message); }
   /** The call was sent and no answer came in time: whether the server did it is not known. */
   timedOut = false;
+  /** With `needs_confirmation`: what Google asks the user. Not set when it is a question HydraOps cannot show. */
+  question?: GoogleQuestion;
 }
+
+/** What Google asks the user before a call runs, as its server words it, and the state that goes back with the answer. */
+export interface GoogleQuestion { message: string; title: string; options: { value: string; label: string }[]; state: string }
+/** The user's answer to it: one of the question's own options. */
+export interface GoogleAnswer { state: string; choice: string }
 
 const textOfResult = (result: any): string => (Array.isArray(result?.content) ? result.content : []).filter((c: any) => c?.type === "text").map((c: any) => String(c.text ?? "")).join("\n").trim();
 
@@ -55,35 +62,39 @@ async function rpc(token: string, method: string, params: Record<string, unknown
   return { status: res.status, body };
 }
 
-/** What a tool answered, and the question Google asked before running it, when it asked one and it was answered. */
-export interface ToolAnswer { data: any; asked?: string }
-
 /**
  * One tool of the server, as the account the token belongs to.
  *
  * Google asks the user to confirm some calls (sending to someone else, archiving, the bin): the
- * answer is then not the tool's but a question, `input_required`, with the choices it takes.
- * With `confirm` the question is answered "allow once" and the call is sent again with that
- * answer: the caller says so only when the user already approved this very call in HydraOps,
- * where the card showed what it does. Never "always": each call is its own approval. Without
- * `confirm`, or when the question is not the one known here, nothing is answered and the call
- * fails as `needs_confirmation`.
+ * answer is then not the tool's but a question, `input_required`, with a message and the choices
+ * it takes. Nothing has run. The question is the user's to answer, so it is never answered here:
+ * the call fails as `needs_confirmation` with the question, HydraOps shows it, and the same call
+ * made again with `answer` carries the option the user chose.
  */
-export async function runTool(token: string, name: string, args: Record<string, unknown>, opts: { confirm?: boolean; timeoutMs?: number } = {}): Promise<ToolAnswer> {
-  const first = await once(token, name, { name, arguments: args }, opts.timeoutMs ?? 60_000);
-  if (first?.resultType !== "input_required") return { data: dataOf(first) };
-  const requests = first.inputRequests && typeof first.inputRequests === "object" ? first.inputRequests : {};
-  const keys = Object.keys(requests);
-  const question = requests.approval_choice;
-  const choice = question?.params?.requestedSchema?.properties?.approval_choice;
-  // The question's own title ("Allow sending this email?"); its message repeats the mail and is not kept.
-  const title = String(choice?.title ?? "").replace(/\s+/g, " ").trim().slice(0, 200) || `confirm ${name}`;
-  // Only the one question known here, offering "allow once", with the state to send back.
-  const known = keys.length === 1 && Array.isArray(choice?.enum) && choice.enum.includes("ALLOW_ONCE") && typeof first.requestState === "string" && first.requestState;
-  if (!opts.confirm || !known) throw new GmailMcpError("needs_confirmation", `Google asks the user to confirm this (${title}).`, 409);
-  const second = await once(token, name, { name, arguments: args, requestState: first.requestState, inputResponses: { approval_choice: { action: "accept", content: { approval_choice: "ALLOW_ONCE" } } } }, opts.timeoutMs ?? 60_000);
-  if (second?.resultType === "input_required") throw new GmailMcpError("needs_confirmation", `Google asked again after its confirmation was answered (${title}).`, 409);
-  return { data: dataOf(second), asked: title };
+export async function runTool(token: string, name: string, args: Record<string, unknown>, opts: { answer?: GoogleAnswer; timeoutMs?: number } = {}): Promise<any> {
+  const reply = opts.answer ? { requestState: opts.answer.state, inputResponses: { approval_choice: { action: "accept", content: { approval_choice: opts.answer.choice } } } } : {};
+  const result = await once(token, name, { name, arguments: args, ...reply }, opts.timeoutMs ?? 60_000);
+  if (result?.resultType !== "input_required") return dataOf(result);
+  const question = questionOf(result);
+  const err = new GmailMcpError("needs_confirmation", `Google asks the user to confirm this (${question?.title || name}).`, 409);
+  err.question = question;
+  throw err;
+}
+/** The question of an `input_required` result; undefined when it is not the one known here (one choice among options). */
+function questionOf(result: any): GoogleQuestion | undefined {
+  const requests = result?.inputRequests && typeof result.inputRequests === "object" ? result.inputRequests : {};
+  const params = requests.approval_choice?.params;
+  const choice = params?.requestedSchema?.properties?.approval_choice;
+  const values: string[] = Array.isArray(choice?.enum) ? choice.enum.filter((v: unknown) => typeof v === "string" && /^[A-Z][A-Z0-9_]{0,60}$/.test(v)) : [];
+  if (Object.keys(requests).length !== 1 || !values.length || values.length !== choice.enum.length || typeof result.requestState !== "string" || !result.requestState) return undefined;
+  const names: unknown[] = Array.isArray(choice.enumNames) ? choice.enumNames : [];
+  const words = (v: string) => { const s = v.toLowerCase().replace(/_/g, " "); return s[0].toUpperCase() + s.slice(1); };
+  return {
+    message: String(params.message ?? "").slice(0, 20_000),
+    title: String(choice.title ?? "").replace(/\s+/g, " ").trim().slice(0, 300),
+    options: values.map((value, i) => ({ value, label: String(names[i] ?? "").trim().slice(0, 120) || words(value) })),
+    state: result.requestState,
+  };
 }
 const dataOf = (result: any): any => {
   if (result?.structuredContent && typeof result.structuredContent === "object") return result.structuredContent;
@@ -91,7 +102,7 @@ const dataOf = (result: any): any => {
 };
 /** A tool with no confirmation to give: reading. */
 export async function callTool(token: string, name: string, args: Record<string, unknown>, timeoutMs = 60_000): Promise<any> {
-  return (await runTool(token, name, args, { timeoutMs })).data;
+  return runTool(token, name, args, { timeoutMs });
 }
 
 /** One tools/call: the result as it came (the tool's, or a question), or the failure it is. */
@@ -299,28 +310,26 @@ export function canWrite(op: string): boolean {
 
 /**
  * A change to labels, the bin, or a new label, through the server: the Gmail API's shape of the
- * answer, and what Google asked, if it asked. `confirm` as in runTool.
+ * answer. `answer` is the user's, when Google asked about this very change before.
  */
-export async function writeOp(token: string, op: string, p: { id?: string; add?: string[]; remove?: string[]; name?: string }, confirm: boolean): Promise<{ body: any; asked?: string }> {
+export async function writeOp(token: string, op: string, p: { id?: string; add?: string[]; remove?: string[]; name?: string }, answer?: GoogleAnswer): Promise<any> {
   const id = str(p.id);
-  const asked: string[] = [];
-  const run = async (name: string, args: Record<string, unknown>) => { const r = await runTool(token, name, args, { confirm }); if (r.asked) asked.push(r.asked); return r.data; };
-  const done = (body: any) => ({ body, ...(asked.length ? { asked: asked.join("; ") } : {}) });
+  const run = (name: string, args: Record<string, unknown>) => runTool(token, name, args, { answer });
   if (op === "message_modify") {
     const out = await run("update_message_labels", { messageId: id, ...(p.add?.length ? { addLabelIds: p.add } : {}), ...(p.remove?.length ? { removeLabelIds: p.remove } : {}) });
-    return done({ id, ...(Array.isArray(out?.labelIds) ? { labelIds: list(out.labelIds) } : {}) });
+    return { id, ...(Array.isArray(out?.labelIds) ? { labelIds: list(out.labelIds) } : {}) };
   }
   if (op === "thread_modify") {
     // The server adds and removes in two tools; what is taken off goes first, as a move reads.
     if (p.remove?.length) await run("unlabel_thread", { threadId: id, labelIds: p.remove });
-    if (p.add?.length) await run("label_thread", { threadId: id, labelIds: p.add });
-    return done({ id });
+    if (p.add?.length) await runTool(token, "label_thread", { threadId: id, labelIds: p.add }, p.remove?.length ? {} : { answer });
+    return { id };
   }
   const bin: Record<string, [string, string]> = { message_trash: ["trash_message", "messageId"], message_untrash: ["untrash_message", "messageId"], thread_trash: ["trash_thread", "threadId"], thread_untrash: ["untrash_thread", "threadId"] };
-  if (bin[op]) { await run(bin[op][0], { [bin[op][1]]: id }); return done({ id }); }
+  if (bin[op]) { await run(bin[op][0], { [bin[op][1]]: id }); return { id }; }
   if (op === "label_create") {
     const out = await run("create_label", { displayName: str(p.name), labelListVisibility: "LABEL_SHOW", messageListVisibility: "SHOW" });
-    return done({ id: str(out?.labelId), name: str(out?.name) || str(out?.displayName) || str(p.name), type: "user" });
+    return { id: str(out?.labelId), name: str(out?.name) || str(out?.displayName) || str(p.name), type: "user" };
   }
   throw new GmailMcpError("failed", `${op} is not done through Google's Gmail MCP server.`);
 }
@@ -331,7 +340,7 @@ export interface McpMessage {
   files: { name: string; type: string; bytes: Buffer }[];
   replyTo?: string; forward?: string; draftId?: string;
 }
-export interface McpComposed { id: string; messageId?: string; threadId?: string; to: string[]; cc: string[]; bcc: string[]; subject: string; asked?: string; notes: string[] }
+export interface McpComposed { id: string; messageId?: string; threadId?: string; to: string[]; cc: string[]; bcc: string[]; subject: string; notes: string[] }
 
 /**
  * A draft saved or changed, or a message sent, through the server's own tools: a new message
@@ -340,7 +349,7 @@ export interface McpComposed { id: string; messageId?: string; threadId?: string
  * A draft that forwards has no tool: it is a draft that quotes the original's text, without the
  * original's attachments, and says so in `notes`.
  */
-export async function composeOp(token: string, kind: "draft" | "draft_update" | "send", m: McpMessage, confirm: boolean): Promise<McpComposed> {
+export async function composeOp(token: string, kind: "draft" | "draft_update" | "send", m: McpMessage, answer?: GoogleAnswer): Promise<McpComposed> {
   const attachments = m.files.map((f) => ({ filename: f.name, mimeType: f.type, content: f.bytes.toString("base64"), inline: false }));
   const who = { ...(m.to.length ? { to: m.to } : {}), ...(m.cc.length ? { cc: m.cc } : {}), ...(m.bcc.length ? { bcc: m.bcc } : {}) };
   const files = attachments.length ? { attachments } : {};
@@ -376,8 +385,7 @@ export async function composeOp(token: string, kind: "draft" | "draft_update" | 
     else { name = "update_draft"; args = { draftId: str(m.draftId), ...fields }; }
   }
   // Bigger than a read: attachments travel inside the call.
-  const r = await runTool(token, name, args, { confirm, timeoutMs: 110_000 });
-  let out = r.data ?? {};
+  let out = (await runTool(token, name, args, { answer, timeoutMs: 110_000 })) ?? {};
   const draft = kind !== "send";
   // The server answers a reply or a forward with ids alone: who it went to and under which
   // subject are read from the message it sent, so the agent can tell the user.
@@ -387,6 +395,6 @@ export async function composeOp(token: string, kind: "draft" | "draft_update" | 
   return {
     id: str(out.id) || (draft ? str(m.draftId) : ""), messageId: draft ? str(out.messageId) || undefined : str(out.id) || undefined, threadId: str(out.threadId) || undefined,
     to: list(out.toRecipients).length ? list(out.toRecipients) : to, cc: list(out.ccRecipients).length ? list(out.ccRecipients) : m.cc, bcc: m.bcc,
-    subject: str(out.subject) || subject, ...(r.asked ? { asked: r.asked } : {}), notes,
+    subject: str(out.subject) || subject, notes,
   };
 }

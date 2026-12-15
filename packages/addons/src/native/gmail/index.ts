@@ -270,8 +270,8 @@ const messageFields = {
   forward: z.string().max(200).optional().describe("The id of a message to forward: its text and attachments are included after `text`."),
   attachments: z.array(z.string().max(200)).max(20).optional().describe("Files to attach, by the file name the conversation shows (the user's attachments or a file this task produced)."),
 };
-/** Google's MCP server asked for its own confirmation and it was answered once, because the user had approved this very call. */
-const askedLine = (r: any): string => (typeof r?.googleAsked === "string" && r.googleAsked ? `Google asked for its own confirmation ("${r.googleAsked.slice(0, 120)}") and it was answered "allow once" under the user's approval of this call` : "");
+/** Google's MCP server asked the user to confirm, and the user answered on the call's card. */
+const askedLine = (r: any): string => (typeof r?.googleAsked === "string" && r.googleAsked ? `Google asked the user to confirm ("${r.googleAsked.slice(0, 120)}") and the user answered "${String(r.googleAnswer || "no").slice(0, 60)}"` : "");
 const describeResult = (r: any): string => [r.to?.length ? `to ${r.to.join(", ")}` : "", r.cc?.length ? `cc ${r.cc.join(", ")}` : "", r.bcc?.length ? `bcc ${r.bcc.join(", ")}` : "", `subject "${r.subject ?? ""}"`, r.attachments?.length ? `${r.attachments.length} attachment(s): ${r.attachments.join(", ")}` : "", Array.isArray(r.notes) && r.notes.length ? `note: ${r.notes.map(String).join("; ").slice(0, 600)}` : "", askedLine(r)].filter(Boolean).join(" · ");
 
 export const gmailDraftTool: HydraTool = {
@@ -350,6 +350,7 @@ export const gmailSendTool: HydraTool = {
     try {
       // The arguments go as they are: the API accepts this run only as the execution of the call the user approved, argument for argument.
       const { ok, status, data } = await callApi("POST", "/gmail/send", { agentId, taskId: taskIdOf(ctx), args: a }, 150_000);
+      if (data?.waiting) return `Not sent yet: ${data.message}`;
       if (!ok) return `Not sent${[400, 403, 404, 409].includes(status) ? "" : ` (Gmail answered ${status})`}: ${data?.message || data?.error || "Gmail refused the request."}`;
       return `Sent from ${data.account?.email}: message ${data.messageId ?? data.id ?? "?"}${data.threadId ? ` (thread ${data.threadId})` : ""} — ${describeResult(data)}. Tell the user it was sent.`;
     } catch (e: any) {
@@ -383,6 +384,7 @@ async function organize(ctx: ToolContext | undefined, toolName: string, args: Re
   try {
     // The arguments go as they are: for a held tool the API runs them only as the call the user approved.
     const { ok, status, data } = await callApi("POST", "/gmail/organize", { agentId, taskId: taskIdOf(ctx), toolName, args }, 180_000);
+    if (data?.waiting) return `Not finished yet: ${data.message}`;
     if (!ok) return `Not done${[400, 403, 404, 409].includes(status) ? "" : ` (Gmail answered ${status})`}: ${data?.message || data?.error || "Gmail refused the request."}`;
     if (data.created) return `Label "${data.created.name}" created in ${data.account?.email} (id ${data.created.id}). Use it with gmail_organize action label.`;
     const unit = data.threads ? "thread" : "message";

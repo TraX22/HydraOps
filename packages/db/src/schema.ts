@@ -240,6 +240,10 @@ export const pendingActions = sqliteTable(
     decidedAt: integer("decided_at", { mode: "timestamp" }),
     // When the Telegram bot sent this call with its Approve / Reject buttons.
     notifiedAt: integer("notified_at", { mode: "timestamp" }),
+    // What the service behind an approved call asks the user before running it (Google, for
+    // some mail): the question, what is already done of the call, and the user's answer. The
+    // row goes back to "pending" while the question waits. Null for every other call.
+    question: text("question", { mode: "json" }),
   },
   (t) => ({
     channelIdx: index("pending_actions_channel_idx").on(t.channel),
