@@ -6,6 +6,7 @@
  * Reading: cells (a tab or a range, with its formulas), matches (where a text is in a document).
  * Writing: append (rows or text at the end, over nothing), set_cells, replace_text. Which of
  * them the user approved is the API's to know, as with the rest of Drive.
+ * A new sheet is made here too (createSheet), for the numbers a CSV would spoil.
  *
  * Google takes a cell's text as if it were typed, so one that starts with `=` would be a
  * formula, and a formula can go out to an address. Every text is therefore written as text (an
@@ -13,7 +14,8 @@
  * formulas: the API tells those from the rest by the call's `formulas`.
  */
 import { GoogleMcpError, runTool, type GoogleAnswer, type GoogleMcpServer } from "./google-mcp.js";
-import { DriveParamError, fileId, info, othersWith, str, type DriveFile } from "./drive-mcp.js";
+import { createHash } from "node:crypto";
+import { DriveParamError, fileId, info, othersWith, str, writeOp, type DriveFile } from "./drive-mcp.js";
 
 const server = (product: string, name: string, env: string): GoogleMcpServer => ({ product, url: () => (process.env[env] || `https://${name}.googleapis.com/mcp/v1`).replace(/\/$/, "") });
 const SHEETS = server("Sheets", "sheetsmcp", "GOOGLE_SHEETS_MCP_BASE");
@@ -59,11 +61,13 @@ function only(file: DriveFile, type: string, what: string): void {
 // ─── Sheets ─────────────────────────────────────────────────────────────────
 
 interface Tab { title: string; rows: number; columns: number }
-async function tabsOf(token: string, id: string): Promise<Tab[]> {
-  const out = await call(SHEETS, token, "get_spreadsheet", { spreadsheetId: id, fields: ["sheets.properties.title", "sheets.properties.gridProperties", "sheets.properties.sheetType"] });
-  return (Array.isArray(out?.content?.sheets) ? out.content.sheets : []).map((s: any) => s?.properties ?? {})
+const tabsOf = async (token: string, id: string): Promise<Tab[]> => (await sheetOf(token, id)).tabs;
+async function sheetOf(token: string, id: string): Promise<{ tabs: Tab[]; locale: string }> {
+  const out = await call(SHEETS, token, "get_spreadsheet", { spreadsheetId: id, fields: ["properties.locale", "sheets.properties.title", "sheets.properties.gridProperties", "sheets.properties.sheetType"] });
+  const tabs = (Array.isArray(out?.content?.sheets) ? out.content.sheets : []).map((s: any) => s?.properties ?? {})
     .filter((p: any) => str(p.title) && (p.sheetType ?? "GRID") === "GRID")
     .map((p: any) => ({ title: p.title, rows: Number(p.gridProperties?.rowCount) || 0, columns: Number(p.gridProperties?.columnCount) || 0 }));
+  return { tabs, locale: str(out?.content?.properties?.locale).slice(0, 20) };
 }
 const quoteTab = (title: string): string => `'${title.replace(/'/g, "''")}'`;
 const colName = (n: number): string => { let s = ""; for (let i = n; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + ((i - 1) % 26)) + s; return s; };
@@ -90,15 +94,15 @@ function pickTab(tabs: Tab[], wanted: string | undefined, file: DriveFile): Tab 
 }
 const a1 = (tab: Tab, b: { col: number; row: number; col2: number; row2: number }): string => `${quoteTab(tab.title)}!${colName(b.col)}${b.row}:${colName(b.col2)}${b.row2}`;
 
-/** What was typed in each cell of a range that is not empty, by its name ("B2"): a formula, or the value. */
-async function entered(token: string, id: string, range: string): Promise<Map<string, { formula?: string; value?: string }>> {
+/** What was typed in each cell of a range that is not empty, by its name ("B2"): a formula, or the value, and whether that is a text. */
+async function entered(token: string, id: string, range: string): Promise<Map<string, { formula?: string; value?: string; text?: true }>> {
   const out = await call(SHEETS, token, "get_spreadsheet", { spreadsheetId: id, includeGridData: true, ranges: [range], fields: ["sheets.data.startRow", "sheets.data.startColumn", "sheets.data.rowData.values.userEnteredValue", "sheets.data.rowData.values.formattedValue"] });
-  const cells = new Map<string, { formula?: string; value?: string }>();
+  const cells = new Map<string, { formula?: string; value?: string; text?: true }>();
   for (const grid of out?.content?.sheets?.[0]?.data ?? []) {
     (grid?.rowData ?? []).forEach((row: any, r: number) => (row?.values ?? []).forEach((cell: any, c: number) => {
       const v = cell?.userEnteredValue;
       if (!v || !Object.keys(v).length) return;
-      cells.set(`${colName((grid.startColumn ?? 0) + c + 1)}${(grid.startRow ?? 0) + r + 1}`, { ...(typeof v.formulaValue === "string" ? { formula: v.formulaValue } : {}), value: String(cell.formattedValue ?? Object.values(v)[0] ?? "") });
+      cells.set(`${colName((grid.startColumn ?? 0) + c + 1)}${(grid.startRow ?? 0) + r + 1}`, { ...(typeof v.formulaValue === "string" ? { formula: v.formulaValue } : {}), ...(typeof v.stringValue === "string" ? { text: true as const } : {}), value: String(cell.formattedValue ?? Object.values(v)[0] ?? "") });
     }));
   }
   return cells;
@@ -115,16 +119,85 @@ function rowsOf(v: unknown): (string | number | boolean | null)[][] {
   }
   return rows;
 }
+/** A number with decimals as a program writes it. Where the account uses a decimal comma, Google reads 14.99 as a text, 1.234 as 1234 and 1.5 as the first of May. */
+const DECIMAL = /^-?(0|[1-9]\d*)\.\d+$/;
 /**
- * A value as it is sent: a text stays a text. An apostrophe first is how Google is told so, and
+ * A value as it is sent: a text stays a text, and a number with decimals is sent as a number. An apostrophe first is how Google is told so, and
  * it is not kept in the cell. A formula goes as it is only when the call asks for formulas.
  */
 export function asCell(v: string | number | boolean | null, formulas: boolean): string | number | boolean | null {
   if (typeof v !== "string") return v;
   if (formulas && v.startsWith("=")) return v;
+  if (DECIMAL.test(v)) return Number(v);
   const first = v.replace(/^[\s​-‏⁠﻿]+/, "")[0] ?? "";
   if (!"=+-@'＝＋－＠".includes(first) || !first) return v;
   return /^-\d[\d.,]*%?$/.test(v) ? v : `'${v}`; // Google keeps even "+1" as a formula
+}
+
+/** A CSV with a mark in the place of every number with decimals, and the numbers: mark i stands for numbers[i]. */
+export function decimalsApart(csv: string): { text: string; numbers: string[]; mark: string } {
+  // What parts the cells is guessed as Google does, from the first line that has something.
+  const first = (csv.split(/\r?\n/).find((l) => l.trim()) ?? "").replace(/"[^"]*"/g, "");
+  const [part] = [",", ";", "\t"].map((c) => [c, first.split(c).length] as const).reduce((a, b) => (b[1] > a[1] ? b : a));
+  // The same for the same text: a call Google asks the user about is repeated as it was.
+  const mark = `HO${createHash("sha256").update(csv).digest("hex").slice(0, 10)}N`;
+  const numbers: string[] = [];
+  let text = "", cell = "", quoted = false;
+  const end = () => {
+    const bare = cell.trim().replace(/^"([^"]*)"$/, "$1").trim();
+    if (DECIMAL.test(bare)) { text += `${mark}${numbers.length}E`; numbers.push(bare); } else text += cell;
+    cell = "";
+  };
+  for (const ch of csv) {
+    if (ch === '"') quoted = !quoted;
+    if (!quoted && (ch === part || ch === "\n" || ch === "\r")) { end(); text += ch; } else cell += ch;
+  }
+  end();
+  return { text, numbers, mark };
+}
+
+/** Puts the numbers where their marks still are, some rows at a time; `put` is told how many after each. */
+async function fillDecimals(token: string, id: string, { numbers, mark }: { numbers: string[]; mark: string }, put: (n: number) => void): Promise<void> {
+  const [tab] = await tabsOf(token, id);
+  if (!tab) return;
+  const got = await call(SHEETS, token, "get_values", { spreadsheetId: id, range: quoteTab(tab.title) });
+  const rows: string[][] = (Array.isArray(got?.values) ? got.values : []).map((r: unknown[]) => r.map((v) => String(v ?? "")));
+  const marks = new RegExp(`${mark}(\\d+)E`, "g");
+  const width = rows.reduce((n, r) => Math.max(n, r.length), 1), step = Math.max(1, Math.floor(10_000 / width));
+  for (let at = 0; at < rows.length; at += step) {
+    let found = 0;
+    // A mark that shares its cell was not a cell of its own for Google: its text goes back as it was.
+    const values = rows.slice(at, at + step).map((r) => Array.from({ length: width }, (_, c) => ((r[c] ?? "").includes(mark) ? asCell(r[c].replace(marks, (_m, i) => { found++; return numbers[Number(i)] ?? ""; }), false) : null)));
+    if (!found) continue;
+    await call(SHEETS, token, "update_values", { spreadsheetId: id, range: a1(tab, { col: 1, row: at + 1, col2: width, row2: at + values.length }), values });
+    put(found);
+  }
+}
+
+/** Whether the Sheets server works for this account, asked with the id of no file: it answers that there is none. */
+async function sheetsWork(token: string): Promise<boolean> {
+  try { await call(SHEETS, token, "get_spreadsheet", { spreadsheetId: `1${"A".repeat(43)}`, fields: ["properties.locale"] }); return true; }
+  catch (e) { return e instanceof GoogleMcpError && e.kind === "not_found"; }
+}
+
+/**
+ * A new sheet from CSV. Google reads the CSV by the account's country, and a decimal point is
+ * not a decimal point everywhere (see DECIMAL): those numbers stay out of the CSV and are
+ * written after, as numbers. That takes the Sheets server; without it the sheet is made from
+ * the CSV as it is, and the answer says what may be wrong (`decimals`).
+ */
+export async function createSheet(token: string, p: Record<string, unknown>, me: string, answer?: GoogleAnswer): Promise<any> {
+  const apart = decimalsApart(str(p.text));
+  if (!apart.numbers.length) return writeOp(token, "create", p, me, answer);
+  if (!(await sheetsWork(token))) return { ...(await writeOp(token, "create", p, me, answer)), decimals: "unchecked" };
+  const made = await writeOp(token, "create", { ...p, text: apart.text }, me, answer);
+  let left = apart.numbers.length;
+  for (let attempt = 0; left > 0 && attempt < 3; attempt++) {
+    if (attempt) await new Promise((r) => setTimeout(r, 1500));
+    try { await fillDecimals(token, made.file.id, apart, (n) => { left -= n; }); }
+    catch (e: any) { console.warn(`[key-proxy] drive: writing the decimal numbers of a new sheet failed: ${e?.message ?? e}`); }
+  }
+  return { ...made, ...(left > 0 ? { decimals: "missing" } : {}) };
 }
 
 /** New rows under the last one that has something, in any column: nothing is written over. */
@@ -158,6 +231,9 @@ async function target(token: string, file: DriveFile, p: Record<string, unknown>
   return { tab, box: to, rows: rows.map((r) => [...r, ...Array(width - r.length).fill(null)]) };
 }
 
+/** A text a person would take for a number, with its currency or its percent sign. */
+const LOOKS_A_NUMBER = /^[-+]?[$€£]?\s?\d[\d.,]*\s?[%$€£]?$/;
+
 async function cells(token: string, file: DriveFile, p: Record<string, unknown>): Promise<any> {
   only(file, SHEET, "read its text without `tab` or `range`.");
   // What a set_cells call would change: the same cells it would write, and what each has now.
@@ -168,7 +244,7 @@ async function cells(token: string, file: DriveFile, p: Record<string, unknown>)
       .map((x) => { const now = there.get(x.cell); return { cell: x.cell, before: now?.formula ?? now?.value ?? "", after: String(x.after), ...(now?.formula ? { wasFormula: true } : {}) }; });
     return { file, tab: t.tab.title, changes };
   }
-  const tabs = await tabsOf(token, file.id);
+  const { tabs, locale } = await sheetOf(token, file.id);
   const asked = str(p.range).trim() ? parseRange(p.range) : undefined;
   const tab = pickTab(tabs, str(p.tab).trim() || asked?.tab, file);
   const full = { col: asked?.box.col ?? 1, row: asked?.box.row ?? 1, col2: asked ? asked.box.col2 ?? asked.box.col : tab.columns, row2: asked ? asked.box.row2 ?? asked.box.row : tab.rows };
@@ -179,12 +255,15 @@ async function cells(token: string, file: DriveFile, p: Record<string, unknown>)
   const width = values.reduce((n, r) => Math.max(n, r.length), 0);
   // The formulas, when they are not too many to ask for. One that shows nothing is not in the
   // values, so every cell asked for is looked at, and only in a very large tab those with values.
-  const formulas: Record<string, string> = {};
+  const formulas: Record<string, string> = {}, asText: string[] = [];
   const whole = (box.row2 - box.row + 1) * (box.col2 - box.col + 1) <= FORMULA_BOX_MAX;
   if (values.length * width <= FORMULA_CELLS_MAX && (whole || values.length)) {
-    for (const [name, c] of await entered(token, file.id, a1(tab, whole ? box : { ...box, col2: box.col + width - 1, row2: box.row + values.length - 1 }))) if (c.formula) formulas[name] = c.formula;
+    for (const [name, c] of await entered(token, file.id, a1(tab, whole ? box : { ...box, col2: box.col + width - 1, row2: box.row + values.length - 1 }))) {
+      if (c.formula) formulas[name] = c.formula;
+      else if (c.text && LOOKS_A_NUMBER.test(c.value ?? "")) asText.push(name);
+    }
   }
-  return { file, tabs, tab: tab.title, first: { col: box.col, row: box.row }, columns: Array.from({ length: width }, (_, i) => colName(box.col + i)), rows: values.map((r) => r.map((x) => String(x ?? ""))), formulas, formulasRead: values.length * width <= FORMULA_CELLS_MAX };
+  return { file, tabs, tab: tab.title, first: { col: box.col, row: box.row }, columns: Array.from({ length: width }, (_, i) => colName(box.col + i)), rows: values.map((r) => r.map((x) => String(x ?? ""))), formulas, ...(locale ? { locale } : {}), ...(asText.length ? { asText } : {}), formulasRead: values.length * width <= FORMULA_CELLS_MAX };
 }
 
 // ─── Docs ───────────────────────────────────────────────────────────────────

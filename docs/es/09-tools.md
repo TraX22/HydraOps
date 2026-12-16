@@ -394,7 +394,7 @@ Un archivo puede haberlo escrito otra persona, así que lo leído queda marcado 
 
 Lo que un agente escribe en una celda queda como texto o como número; es una fórmula solo cuando el agente la pide, y entonces la tarjeta lo dice. Solo se editan en el lugar las planillas y los documentos del propio Google: un archivo de Excel o de Word se descarga, se cambia y se vuelve a subir como versión nueva.
 
-En una planilla creada a partir de un texto, los números con decimales pueden quedar como texto si tu cuenta de Google usa coma decimal. Con **Solo los archivos de HydraOps**, Google no deja mover un archivo a la raíz de Mi unidad, solo a una carpeta que haya creado HydraOps.
+En una planilla creada a partir de un texto, HydraOps escribe los números con decimales por su cuenta, con la Google Sheets API. Si no tenés activada esa API y tu cuenta de Google usa coma decimal, Google los lee mal (14.99 queda como texto y 1.5 se vuelve una fecha); el agente te avisa cuando eso puede haber pasado. Con **Solo los archivos de HydraOps**, Google no deja mover un archivo a la raíz de Mi unidad, solo a una carpeta que haya creado HydraOps.
 
 Si la fila dice que el servidor de Google rechazó la cuenta, mirá [Problemas frecuentes](./14-troubleshooting.md).
 

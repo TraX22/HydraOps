@@ -21,7 +21,7 @@ import { GoogleError, REAUTH_CODES, authBase, checkRedirectUri, fromApi, readBod
 import { googleClient } from "./gmail.js";
 import { GoogleMcpError, type GoogleAnswer } from "./google-mcp.js";
 import { DriveParamError, isReadOp, isWriteOp, probe, readOp, writeOp } from "./drive-mcp.js";
-import { editRead, editWrite, isEditRead, isEditWrite } from "./drive-edit.js";
+import { createSheet, editRead, editWrite, isEditRead, isEditWrite } from "./drive-edit.js";
 
 const SIGNIN_TIMEOUT_MS = 10 * 60_000;
 const REFRESH_AHEAD_MS = 5 * 60_000;
@@ -210,7 +210,7 @@ export async function callOp(id: string, op: unknown, params: unknown, answer?: 
   const token = await accessToken(id);
   const p = params && typeof params === "object" ? (params as Record<string, unknown>) : {};
   try {
-    const body = isWriteOp(op) ? await writeOp(token, op, p, account.email, answer) : isEditWrite(op) ? await editWrite(token, op, p, account.email, answer)
+    const body = op === "create" && p.kind === "sheet" ? await createSheet(token, p, account.email, answer) : isWriteOp(op) ? await writeOp(token, op, p, account.email, answer) : isEditWrite(op) ? await editWrite(token, op, p, account.email, answer)
       : isEditRead(op) ? await editRead(token, op, p) : await readOp(token, op, p, account.email);
     await noteRefusal(id, undefined);
     if (writes) console.log(`[key-proxy] drive: ${op} as ${account.email}${answer ? `; the user answered Google's question with ${answer.choice}` : ""}`);
