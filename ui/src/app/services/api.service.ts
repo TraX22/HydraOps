@@ -633,6 +633,10 @@ export interface HeldPreview {
     files?: { id: string; name: string; type: string; folder: boolean; link?: string; others?: string[] | null; missing?: boolean }[];
     folder?: { name: string; others: string[] | null };
     source?: { name: string; size: number; path: string };
+    /** drive_edit on a sheet: the cells it writes, with what each has now. */
+    cells?: { tab: string; total: number; list: { cell: string; before: string; after: string; wasFormula?: boolean }[] };
+    /** drive_edit on a document: how many times the text is there, and the first ones with what is around them. */
+    matches?: { count: number; samples: { before: string; after: string }[] };
     /** The images, HTML or formulas of a new file that could make Google visit an address. */
     reaches?: string[];
     /** Google could not be asked: the account, the folder and who sees it are missing here. */

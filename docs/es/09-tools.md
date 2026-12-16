@@ -353,7 +353,7 @@ Los agentes pueden buscar, leer y descargar los archivos de las cuentas de Googl
 
 ### 1. El cliente de Google
 
-Es el mismo que usa Gmail: un solo cliente OAuth tuyo sirve para los dos. Si todavía no lo creaste, seguí [Gmail, sección 1](#1-crear-el-cliente-oauth-en-google-cloud), con *Use this client for an AI-powered agent* marcado. Después, en ese proyecto, en **APIs & Services → Library**, activá dos más: **Google Drive API** y **Google Drive MCP API**.
+Es el mismo que usa Gmail: un solo cliente OAuth tuyo sirve para los dos. Si todavía no lo creaste, seguí [Gmail, sección 1](#1-crear-el-cliente-oauth-en-google-cloud), con *Use this client for an AI-powered agent* marcado. Después, en ese proyecto, en **APIs & Services → Library**, activá dos más: **Google Drive API** y **Google Drive MCP API**. Para que los agentes editen planillas y documentos, activá también estas cuatro: **Google Sheets API**, **Google Sheets MCP API**, **Google Docs API** y **Google Docs MCP API**. Sin ellas, lo demás funciona igual.
 
 ### 2. Conectar una cuenta, y hasta dónde llega
 
@@ -372,22 +372,27 @@ Abrí el enlace, iniciá sesión y aceptá, igual que con Gmail. **Cambiar**, en
 Dale al agente las herramientas en la vista Agentes (una línea `drive` le da todas) y pedile: "buscá en mi Drive la propuesta de Galaxy y decime el precio", "guardame acá la planilla de costos". Tiene:
 
 - `drive_search`: archivos y carpetas por palabras del nombre o del contenido, por tipo, por carpeta, por fecha, compartidos con vos o destacados; o lo que hay en una carpeta.
-- `drive_read`: el texto de un documento, una planilla, una presentación, un PDF o un archivo de texto.
+- `drive_read`: el texto de un documento, una planilla, una presentación, un PDF o un archivo de texto. De una planilla de Google también puede leer una pestaña o unas celdas, con sus fórmulas.
 - `drive_download`: guarda el archivo en la tarea; lo recibís debajo de la respuesta. Hasta **10 MB**, que es el límite de Google en este servidor. Un documento, una planilla o una presentación de Google se guarda como `.docx`, `.xlsx` o `.pptx`, o como PDF, texto o CSV si lo pedís.
 
 - `drive_create`: algo nuevo. Una carpeta, un documento de Google, una planilla de Google, un archivo de texto o un archivo del chat (uno que adjuntaste o uno que hizo el agente), subido tal cual. Hasta **7 MB**, que es lo que acepta el servidor de Google.
+- `drive_append`: filas debajo de la última de una planilla de Google, o texto al final de un documento de Google. Nunca escribe encima de nada.
+- `drive_edit`: celdas de una planilla de Google, o un texto de un documento de Google, cambiado en todos los lugares donde aparece.
 - `drive_change`: cambiarle el nombre a un archivo, mover algunos a una carpeta, reemplazar uno por una versión nueva o mandar algunos a la papelera. Solo se pueden reemplazar los archivos que se subieron, no los documentos, planillas o presentaciones de Google.
 
-**Qué te pide aprobación.** Buscar, leer y descargar no, porque nada cambia. Crear tampoco: un archivo nuevo lo ves solo vos y nunca pisa a otro. Esto te espera siempre, de a uno:
+**Qué te pide aprobación.** Buscar, leer y descargar no, porque nada cambia. Crear tampoco, ni agregar al final de una planilla o un documento tuyo: lo ves solo vos y nada de lo que había cambia. Esto te espera siempre, de a uno:
 
+- Todo `drive_edit`. La tarjeta muestra lo que hay ahora y lo que va a haber, celda por celda o texto por texto. Google guarda la versión anterior en el historial del archivo.
 - Todo `drive_change`. La tarjeta nombra los archivos, quién más los ve y adónde van.
-- Crear algo en una **carpeta que ve otra gente**, porque también lo verían. La tarjeta dice quiénes son.
-- Crear un documento con imágenes o HTML, o una planilla con fórmulas, **cuando el agente leyó contenido ajeno** en esa tarea: Google puede visitar las direcciones escritas ahí.
+- Crear algo en una **carpeta que ve otra gente**, o agregar a un **archivo que ve otra gente**, porque también lo verían. La tarjeta dice quiénes son.
+- Crear un documento con imágenes o HTML, o una planilla con fórmulas, o agregarle fórmulas a una, **cuando el agente leyó contenido ajeno** en esa tarea: Google puede visitar las direcciones escritas ahí.
 - La papelera, dos veces: después de que aprobás, Google hace su propia pregunta y la contestás en la misma tarjeta. Google vacía la papelera a los 30 días.
 
 Los agentes no pueden compartir un archivo ni borrarlo definitivamente.
 
 Un archivo puede haberlo escrito otra persona, así que lo leído queda marcado como **contenido ajeno**: si después el agente quiere hacer algo con efectos, eso te espera.
+
+Lo que un agente escribe en una celda queda como texto o como número; es una fórmula solo cuando el agente la pide, y entonces la tarjeta lo dice. Solo se editan en el lugar las planillas y los documentos del propio Google: un archivo de Excel o de Word se descarga, se cambia y se vuelve a subir como versión nueva.
 
 En una planilla creada a partir de un texto, los números con decimales pueden quedar como texto si tu cuenta de Google usa coma decimal. Con **Solo los archivos de HydraOps**, Google no deja mover un archivo a la raíz de Mi unidad, solo a una carpeta que haya creado HydraOps.
 

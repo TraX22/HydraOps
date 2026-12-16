@@ -116,7 +116,8 @@ Leonardo, Google Imagen and Veo, xAI Grok Imagine, or from your own ComfyUI.
   you set, and answer direct messages.
 - **Gmail.** Agents search and read the mailboxes you connect, write drafts, and send
   only with your approval. New mail can go to an agent as a task.
-- **Google Drive.** Agents search, read and download your files and save new ones, as far
+- **Google Drive.** Agents search, read and download your files, save new ones, and fill in your
+  sheets and documents, as far
   as you allow in each account: only the files HydraOps creates, the whole Drive to read,
   or all of it. Changing or binning a file you already have waits for your approval.
 - **A shared calendar.** Notes the agents read as context, and actions that become tasks

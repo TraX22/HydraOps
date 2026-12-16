@@ -168,6 +168,10 @@ async function describeGmailTidy(deps: HeldActionsDeps, a: any): Promise<string>
  * text (the notice only carries its beginning). Without the API's answer the warning still goes.
  */
 function driveReaches(a: any, p: any): string {
+  if (a.toolName === "drive_append" || a.toolName === "drive_edit") {
+    const formulas: string[] = a.args?.formulas === true ? [a.args.rows ?? a.args.values ?? []].flat(2).filter((c: unknown): c is string => typeof c === "string" && c.startsWith("=")) : [];
+    return formulas.length ? ["⚠ It writes formulas: one can make Google visit an address. Check them before approving.", ...formulas.slice(0, 6).map((x) => `• ${clip(x.replace(/\s+/g, " "), 200)}`), ...(formulas.length > 6 ? [`… and ${formulas.length - 6} more: see them in the app.`] : [])].join("\n") : "";
+  }
   if (a.toolName !== "drive_create" || !a.args?.text || !["document", "sheet"].includes(a.args?.kind)) return "";
   if (!p) return "⚠ Its text could not be checked here. If it has images, HTML or formulas, Google may visit the addresses in them when it opens the file: read it whole in the app before approving.";
   const all: string[] = Array.isArray(p.reaches) ? p.reaches.map(String) : [];
@@ -180,7 +184,24 @@ function driveReaches(a: any, p: any): string {
   ].join("\n");
 }
 
-const isDriveWrite = (a: any): boolean => a?.toolName === "drive_change" || a?.toolName === "drive_create";
+/** What a drive_edit or drive_append call puts inside a file, next to what is there now. */
+function driveInside(a: any, p: any): string {
+  const args = a.args ?? {}, q = (v: unknown, n = 80) => clip(String(v ?? "").replace(/\s+/g, " "), n) || "(empty)";
+  const tab = args.tab ? ` of the tab "${clip(String(args.tab), 80)}"` : "";
+  if (a.toolName === "drive_append" && Array.isArray(args.rows)) {
+    const rows: unknown[][] = args.rows;
+    return [`Rows to add at the end${tab}: ${rows.length}`, ...rows.slice(0, 8).map((r) => `• ${clip((Array.isArray(r) ? r : []).map((c) => q(c, 40)).join(" | "), 160)}`), ...(rows.length > 8 ? [`… and ${rows.length - 8} more: the app shows them all.`] : [])].join("\n");
+  }
+  if (a.toolName !== "drive_edit") return "";
+  if (args.find !== undefined) {
+    return [`Text to change${tab}: ${q(args.find, 400)}`, args.replace ? `New text: ${q(args.replace, 600)}` : "It is taken out.", String(args.replace ?? "").length > 600 ? "(The new text is cut here: the app shows it whole.)" : "", p?.matches ? `It is there ${p.matches.count} time${p.matches.count === 1 ? "" : "s"}, and all of them change.` : ""].filter(Boolean).join("\n");
+  }
+  const list: any[] = Array.isArray(p?.cells?.list) ? p.cells.list : [];
+  if (!list.length) return `Cells${tab}: ${q(args.range, 100)}. What they have now could not be read: see the new values in the app.`;
+  return [`Cells in "${clip(String(p.cells.tab), 80)}" (now → then):`, ...list.slice(0, 12).map((c) => `• ${c.cell}: ${q(c.before, 60)}${c.wasFormula ? " (a formula)" : ""} → ${q(c.after, 60)}`), ...(p.cells.total > 12 ? [`… and ${p.cells.total - 12} more: the app shows them.`] : [])].join("\n");
+}
+
+const isDriveWrite = (a: any): boolean => ["drive_change", "drive_create", "drive_append", "drive_edit"].includes(a?.toolName);
 /** Who else sees a file or a folder, as the API reads it: nobody, a list, or not told by Google. */
 const seenBy = (others: unknown): string => (!Array.isArray(others) ? "Google does not say who else sees it" : others.length ? `seen by ${clip(others.slice(0, 5).map(String).join(", "), 200)}${others.length > 5 ? ` and ${others.length - 5} more` : ""}` : "only you see it");
 /**
@@ -195,12 +216,13 @@ async function describeDrive(deps: HeldActionsDeps, a: any): Promise<string> {
     p = res.ok ? ((await res.json()) as any)?.drive ?? null : null;
   } catch { /* shown by id below */ }
   const files: any[] = Array.isArray(p?.files) ? p.files : [];
-  const ids: string[] = Array.isArray(args.ids) ? args.ids.map(String) : [];
+  const inside = a.toolName === "drive_append" || a.toolName === "drive_edit";
+  const ids: string[] = inside ? [String(args.id ?? "")] : Array.isArray(args.ids) ? args.ids.map(String) : [];
   const words: Record<string, string> = { rename: "rename", move: "move", replace: "replace with a new version", trash: "move to the bin" };
   const lines = files.slice(0, 20).map((f) => (f.missing ? `• (no longer there) ${f.id}` : `• ${clip(String(f.name), 120)}${f.folder ? " (folder, with everything in it)" : ""}${Array.isArray(f.others) && !f.others.length ? "" : ` — ${seenBy(f.others)}`}`));
   if (files.length > 20) lines.push(`… and ${files.length - 20} more (the app shows them all).`);
   if (!lines.length && ids.length) lines.push(`The files could not be read to show them here; their ids: ${clip(ids.join(", "), 600)}`);
-  const what = a.toolName === "drive_create" ? `create a ${String(args.kind ?? "file")}${args.name ? ` "${clip(String(args.name), 120)}"` : ""}` : `${words[String(args.action)] ?? String(args.action)} ${ids.length} file${ids.length === 1 ? "" : "s"}`;
+  const what = a.toolName === "drive_create" ? `create a ${String(args.kind ?? "file")}${args.name ? ` "${clip(String(args.name), 120)}"` : ""}` : inside ? (a.toolName === "drive_append" ? "add to a file" : "change what is in a file") : `${words[String(args.action)] ?? String(args.action)} ${ids.length} file${ids.length === 1 ? "" : "s"}`;
   const where = p?.account ?? args.account;
   return [
     `⏸ Google Drive — ${a.agentId} wants to ${what}${where ? ` in ${where}` : ""}`,
@@ -210,6 +232,7 @@ async function describeDrive(deps: HeldActionsDeps, a: any): Promise<string> {
     args.action === "rename" ? `New name: ${clip(String(args.name ?? ""), 200)}` : "",
     p?.folder ? `${args.action === "move" ? "To the folder" : "In the folder"}: ${clip(String(p.folder.name), 120)} (${seenBy(p.folder.others)})` : args.folder ? `Folder: ${clip(String(args.folder), 200)}` : "",
     p?.source ? `File: ${clip(String(p.source.name), 120)}, ${Math.max(1, Math.round(Number(p.source.size) / 1024))} KB` : args.file ? `File: ${clip(String(args.file), 200)}` : "",
+    driveInside(a, p),
     driveReaches(a, p),
     args.text ? clip(String(args.text), 1200) : "",
     String(args.text ?? "").length > 1200 ? `(${String(args.text).length - 1200} more characters are not shown here: the app shows the whole text.)` : "",

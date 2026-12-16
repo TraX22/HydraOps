@@ -353,7 +353,7 @@ The agents can search, read and download the files of the Google Drive accounts 
 
 ### 1. The Google client
 
-It is the same one Gmail uses: one OAuth client of your own serves both. If you have not created it, follow [Gmail, section 1](#1-create-the-oauth-client-in-google-cloud), with *Use this client for an AI-powered agent* ticked. Then, in that project, under **APIs & Services → Library**, enable two more: **Google Drive API** and **Google Drive MCP API**.
+It is the same one Gmail uses: one OAuth client of your own serves both. If you have not created it, follow [Gmail, section 1](#1-create-the-oauth-client-in-google-cloud), with *Use this client for an AI-powered agent* ticked. Then, in that project, under **APIs & Services → Library**, enable two more: **Google Drive API** and **Google Drive MCP API**. For the agents to edit sheets and documents, enable these four as well: **Google Sheets API**, **Google Sheets MCP API**, **Google Docs API** and **Google Docs MCP API**. Without them the rest works the same.
 
 ### 2. Connect an account, and how far it reaches
 
@@ -372,22 +372,27 @@ Open the link, sign in and accept, as with Gmail. **Change**, on the account's r
 Give the agent the tools in the Agents view (one line `drive` gives it all of them) and ask: "find the Galaxy proposal in my Drive and tell me the price", "save me the costs sheet here". It has:
 
 - `drive_search`: files and folders by words in the name or the content, by kind, by folder, by date, shared with you or starred; or what is in a folder.
-- `drive_read`: the text of a document, a sheet, slides, a PDF or a text file.
+- `drive_read`: the text of a document, a sheet, slides, a PDF or a text file. Of a Google sheet it can also read one tab or some cells, with their formulas.
 - `drive_download`: saves the file into the task; you get it under the reply. Up to **10 MB**, which is Google's limit on this server. A Google document, sheet or slides is saved as `.docx`, `.xlsx` or `.pptx`, or as PDF, text or CSV if you ask.
 
 - `drive_create`: something new. A folder, a Google document, a Google sheet, a text file, or a file of the chat (one you attached or one the agent made), uploaded as it is. Up to **7 MB**, which is what Google's server takes.
+- `drive_append`: rows under the last one of a Google sheet, or text at the end of a Google document. It never writes over anything.
+- `drive_edit`: cells of a Google sheet, or a text of a Google document, changed everywhere it is.
 - `drive_change`: rename a file, move some to a folder, replace one by a new version, or move some to the bin. Only files that were uploaded can be replaced, not Google documents, sheets or slides.
 
-**What asks for your approval.** Searching, reading and downloading do not, because nothing changes. Neither does creating: a new file is seen by you alone and never overwrites another. These always wait for you, one by one:
+**What asks for your approval.** Searching, reading and downloading do not, because nothing changes. Neither does creating, nor adding at the end of a sheet or a document of yours: only you see it, and nothing that was there changes. These always wait for you, one by one:
 
+- Every `drive_edit`. The card shows what there is now and what there will be, cell by cell or text by text. Google keeps the version before it in the file's history.
 - Every `drive_change`. The card names the files, who else sees them and where they go.
-- Creating something in a **folder other people see**, since they would see it too. The card says who they are.
-- Creating a document with images or HTML, or a sheet with formulas, **when the agent has read outside content** in that task: Google may visit the addresses written in them.
+- Creating something in a **folder other people see**, or adding to a **file other people see**, since they would see it too. The card says who they are.
+- Creating a document with images or HTML, or a sheet with formulas, or adding formulas to one, **when the agent has read outside content** in that task: Google may visit the addresses written in them.
 - The bin, twice: after you approve, Google asks its own question and you answer it on the same card. Google empties the bin after 30 days.
 
 Agents cannot share a file or delete one for good.
 
 A file may have been written by someone else, so what is read is marked as **outside content**: if the agent then wants to do something with effects, that waits for you.
+
+What an agent writes in a cell is written as text or as a number; it is a formula only when the agent asks for one, and then the card says so. Only Google's own sheets and documents are edited in place: an Excel or Word file is downloaded, changed and put back as a new version.
 
 In a sheet created from a text, numbers with decimals may stay as text if your Google account uses a decimal comma. With **Only HydraOps' files**, Google does not let a file be moved to the top of My Drive, only to a folder HydraOps created.
 

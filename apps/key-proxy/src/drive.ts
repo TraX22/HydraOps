@@ -21,6 +21,7 @@ import { GoogleError, REAUTH_CODES, authBase, checkRedirectUri, fromApi, readBod
 import { googleClient } from "./gmail.js";
 import { GoogleMcpError, type GoogleAnswer } from "./google-mcp.js";
 import { DriveParamError, isReadOp, isWriteOp, probe, readOp, writeOp } from "./drive-mcp.js";
+import { editRead, editWrite, isEditRead, isEditWrite } from "./drive-edit.js";
 
 const SIGNIN_TIMEOUT_MS = 10 * 60_000;
 const REFRESH_AHEAD_MS = 5 * 60_000;
@@ -201,16 +202,18 @@ async function check(id: string): Promise<void> {
  * when Google asked about this very call; without it, a question comes back as `google_confirmation`.
  */
 export async function callOp(id: string, op: unknown, params: unknown, answer?: GoogleAnswer): Promise<{ op: string; body: any }> {
-  if (!isReadOp(op) && !isWriteOp(op)) throw new GoogleError("unknown_op", `"${String(op).slice(0, 40)}" is not a Drive operation HydraOps performs.`);
+  const writes = isWriteOp(op) || isEditWrite(op);
+  if (!writes && !isReadOp(op) && !isEditRead(op)) throw new GoogleError("unknown_op", `"${String(op).slice(0, 40)}" is not a Drive operation HydraOps performs.`);
   const account = (await load()).accounts.find((a) => a.id === id);
   if (!account) throw new GoogleError("no_such_account", "That Drive account is not connected.", 404);
-  if (isWriteOp(op) && account.level === "read") throw new GoogleError("read_only", `${account.email} is connected to read only. The user changes how far it reaches in Tools → Google Drive.`, 403);
+  if (writes && account.level === "read") throw new GoogleError("read_only", `${account.email} is connected to read only. The user changes how far it reaches in Tools → Google Drive.`, 403);
   const token = await accessToken(id);
   const p = params && typeof params === "object" ? (params as Record<string, unknown>) : {};
   try {
-    const body = isWriteOp(op) ? await writeOp(token, op, p, account.email, answer) : await readOp(token, op, p, account.email);
+    const body = isWriteOp(op) ? await writeOp(token, op, p, account.email, answer) : isEditWrite(op) ? await editWrite(token, op, p, account.email, answer)
+      : isEditRead(op) ? await editRead(token, op, p) : await readOp(token, op, p, account.email);
     await noteRefusal(id, undefined);
-    if (isWriteOp(op)) console.log(`[key-proxy] drive: ${op} as ${account.email}${answer ? `; the user answered Google's question with ${answer.choice}` : ""}`);
+    if (writes) console.log(`[key-proxy] drive: ${op} as ${account.email}${answer ? `; the user answered Google's question with ${answer.choice}` : ""}`);
     return { op, body };
   } catch (e) {
     if (e instanceof DriveParamError) throw new GoogleError(e.code, e.message, e.code === "too_large" ? 413 : 400);
@@ -220,7 +223,7 @@ export async function callOp(id: string, op: unknown, params: unknown, answer?: 
       asks.question = e.question;
       throw asks;
     }
-    if (isWriteOp(op) && e.timedOut) throw new GoogleError("mcp_unreachable", `Google's Drive MCP server did not answer in time, so it is not known whether this was done. Look in the Drive of ${account.email} before trying again.`, 503);
+    if (writes && e.timedOut) throw new GoogleError("mcp_unreachable", `Google's server did not answer in time, so it is not known whether this was done. Look in the Drive of ${account.email} before trying again.`, 503);
     if (e.kind === "refused") {
       await noteRefusal(id, e.message.slice(0, 300));
       throw new GoogleError("mcp_refused", `Google's Drive MCP server refused ${account.email}: ${e.message.slice(0, 200)} The user sees what to change in Tools → Google Drive.`, 409);

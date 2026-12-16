@@ -7,6 +7,7 @@
  * the ones that write (create, rename, move, replace, trash). What the caller gives is checked
  * and the server's query is built here, so the text an agent searches for is always a quoted
  * value and never a piece of the query. Sharing a file and deleting one for good are not in it.
+ * What is inside a Google sheet or document is drive-edit.ts's.
  */
 import { readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
@@ -30,8 +31,9 @@ export interface DriveFile {
   size?: number; created?: string; modified?: string; owner?: string; parent?: string; link?: string; trashed?: boolean;
 }
 
-const str = (v: unknown): string => (typeof v === "string" ? v : "");
+export const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const FOLDER = "application/vnd.google-apps.folder";
+const DOCUMENT = "application/vnd.google-apps.document";
 const SHORTCUT = "application/vnd.google-apps.shortcut";
 /** The link a person opens. The one the server gives carries the number of the Google account that asked: it goes. */
 function cleanLink(raw: unknown): string | undefined {
@@ -69,7 +71,7 @@ export const FILE_KINDS: Record<string, string> = {
   audio: "mimeType contains 'audio/'",
   text: "mimeType contains 'text/'",
 };
-function fileId(v: unknown, what = "file"): string {
+export function fileId(v: unknown, what = "file"): string {
   const id = str(v).trim();
   if (!ID_RE.test(id)) throw new DriveParamError("bad_id", `"${id.slice(0, 40)}" is not a Drive ${what} id.`);
   return id;
@@ -121,7 +123,7 @@ const EXPORTS: Record<string, { mime: string; ext: string }> = {
 const AS: Record<string, { mime: string; ext: string }> = { pdf: { mime: "application/pdf", ext: ".pdf" }, text: { mime: "text/plain", ext: ".txt" }, csv: { mime: "text/csv", ext: ".csv" } };
 
 const call = (token: string, name: string, args: Record<string, unknown>, timeoutMs?: number, answer?: GoogleAnswer) => runTool(SERVER, token, name, args, { timeoutMs, answer });
-const info = async (token: string, id: string): Promise<DriveFile> => toFile(await call(token, "get_file_metadata", { fileId: id, excludeContentSnippets: true }));
+export const info = async (token: string, id: string): Promise<DriveFile> => toFile(await call(token, "get_file_metadata", { fileId: id, excludeContentSnippets: true }));
 
 /** Whether the server takes this account's token at all: one small search, its answer not used. */
 export async function probe(token: string): Promise<void> { await call(token, "list_recent_files", { pageSize: 1, excludeContentSnippets: true }, 30_000); }
@@ -130,7 +132,7 @@ export async function probe(token: string): Promise<void> { await call(token, "l
  * Who sees a file or folder besides the account itself, as words for a person; null when Google
  * does not say (someone else's folder may not show its list to those it was shared with).
  */
-async function othersWith(token: string, id: string, me: string): Promise<string[] | null> {
+export async function othersWith(token: string, id: string, me: string): Promise<string[] | null> {
   if (id === "root") return []; // My Drive itself cannot be shared
   let list: any[];
   try {
@@ -170,6 +172,15 @@ export async function readOp(token: string, op: DriveReadOp, p: Record<string, u
     const downloaded = async () => { const d = await call(token, "download_file_content", { fileId: id }, 90_000); return PLAIN.test(str(d?.mimeType)) ? Buffer.from(str(d?.content), "base64").toString("utf-8").replace(/^\uFEFF/, "") : ""; };
     // A text file as it is: read_file_content escapes a .md's marks, and gives nothing for a very short one.
     if (PLAIN.test(file.type) && (file.size ?? 0) <= DOWNLOAD_MAX_BYTES) return { file, text: await downloaded() };
+    // A Google document as Markdown: read_file_content breaks an emoji and cuts as many letters
+    // off the end. Its pictures come inside the text, as data nobody reads: they go.
+    if (file.type === DOCUMENT) {
+      try {
+        const d = await call(token, "download_file_content", { fileId: id, exportMimeType: "text/markdown" }, 90_000);
+        const text = Buffer.from(str(d?.content), "base64").toString("utf-8").replace(/^\uFEFF/, "").replace(/<?data:[a-z]+\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]*>?/gi, "(image)");
+        if (text.trim()) return { file, text };
+      } catch (e) { if (!(e instanceof GoogleMcpError) || e.kind !== "failed") throw e; } // too large to export: the other way
+    }
     let text = str((await call(token, "read_file_content", { fileId: id }, 90_000))?.fileContent);
     // The server sometimes names a Google document and gives no text of it, and gives it when downloaded.
     if (!text.trim() && file.type.startsWith("application/vnd.google-apps.")) {

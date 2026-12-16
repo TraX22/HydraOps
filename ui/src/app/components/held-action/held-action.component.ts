@@ -148,6 +148,28 @@ import { IconComponent } from '../icon/icon.component';
           } @else if (d.file) {
             <div class="cal-row"><span class="cal-label">{{ 'chat.held.drive.file' | translate }}</span>{{ d.file }}</div>
           }
+          @if (drivePreview()?.cells; as c) {
+            <div class="cal-row"><span class="cal-label">{{ 'chat.held.drive.tab' | translate }}</span>{{ c.tab }}</div>
+            <div class="drive-cells"><table>
+              <thead><tr><th></th><th>{{ 'chat.held.drive.before' | translate }}</th><th>{{ 'chat.held.drive.after' | translate }}</th></tr></thead>
+              <tbody>@for (x of c.list; track x.cell) { <tr><th>{{ x.cell }}</th><td [class.was-formula]="x.wasFormula">{{ x.before || '—' }}</td><td>{{ x.after || '—' }}</td></tr> }</tbody>
+            </table></div>
+            @if (c.total > c.list.length) { <p class="post-warn">{{ 'chat.held.drive.moreCells' | translate:{ n: c.total - c.list.length } }}</p> }
+          } @else if (d.rows.length) {
+            @if (d.tab) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.drive.tab' | translate }}</span>{{ d.tab }}</div> }
+            @if (d.range) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.drive.range' | translate }}</span>{{ d.range }}</div> }
+            <div class="drive-cells"><table><tbody>@for (r of d.rows; track $index) { <tr>@for (x of r; track $index) { <td>{{ x }}</td> }</tr> }</tbody></table></div>
+          }
+          @if (d.find) {
+            @if (d.tab) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.drive.tab' | translate }}</span>{{ d.tab }}</div> }
+            <div class="cal-row"><span class="cal-label">{{ 'chat.held.drive.before' | translate }}</span><span class="drive-swap">{{ d.find }}</span></div>
+            <div class="cal-row"><span class="cal-label">{{ 'chat.held.drive.after' | translate }}</span><span class="drive-swap">{{ d.replace || ('chat.held.drive.takenOut' | translate) }}</span></div>
+            @if (drivePreview()?.matches; as m) {
+              <p class="post-extra">{{ 'chat.held.drive.times' | translate:{ n: m.count } }}</p>
+              <ul class="drive-where">@for (s of m.samples; track $index) { <li>…{{ s.before }}<del>{{ d.find }}</del> <ins>{{ d.replace }}</ins>{{ s.after }}…</li> }</ul>
+            }
+          }
+          @if (d.hasFormulas) { <p class="post-warn">{{ 'chat.held.drive.formulas' | translate }}</p> }
           @if (d.text) { <div class="post-part"><div class="post-body drive-text"><pre class="post-text">{{ d.text }}</pre></div></div> }
           @if (d.action === 'create' && drivePreview()?.reaches?.length) { <p class="post-warn">{{ 'chat.held.drive.note.createOwn' | translate }}</p> }
           @if (drivePreview()?.problem; as why) { <p class="post-warn">{{ why }}</p> }
@@ -495,6 +517,12 @@ import { IconComponent } from '../icon/icon.component';
     .drive-list .mail-from { max-width: 100%; }
     .drive-list .mail-from a { color: inherit; }
     .drive-text { max-height: 260px; overflow: auto; }
+    .drive-cells { max-height: 260px; overflow: auto; margin: 4px 0; }
+    .drive-cells table { border-collapse: collapse; font-size: 12px; }
+    .drive-cells th, .drive-cells td { border: 1px solid var(--border-color, rgba(128, 128, 128, .35)); padding: 3px 8px; text-align: left; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .drive-cells .was-formula { font-family: ui-monospace, monospace; color: #d97706; }
+    .drive-swap { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .drive-where { margin: 2px 0; padding-left: 18px; font-size: 12px; max-height: 200px; overflow: auto; }
     .commit-list li { grid-template-columns: max-content minmax(0, 1fr) max-content; }
     .commit-hash { font-family: ui-monospace, monospace; font-size: 11.5px; color: var(--text-muted); }
     .post-act app-icon svg { width: 14px; height: 14px; vertical-align: -2px; margin-right: 2px; }
@@ -673,14 +701,20 @@ export class HeldActionComponent implements OnInit {
     const action = typeof a['action'] === 'string' && ['archive', 'read', 'trash'].includes(a['action'] as string) ? (a['action'] as string) : 'archive';
     return { account: typeof a['account'] === 'string' ? (a['account'] as string) : '', action, ids: Array.isArray(a['ids']) ? (a['ids'] as unknown[]).map(String) : [], threads: a['threads'] === true };
   }
-  /** A drive_change call, or a drive_create one in a folder other people see. */
-  get driveCall(): { account: string; action: string; ids: string[]; name: string; folder: string; file: string; text: string } | null {
+  /** A call that writes in Drive: to files (drive_change, drive_create) or inside one (drive_append, drive_edit). */
+  get driveCall(): { account: string; action: string; ids: string[]; name: string; folder: string; file: string; text: string; tab: string; range: string; rows: string[][]; find: string; replace: string; hasFormulas: boolean } | null {
     const tool = this.action.toolName;
-    if (tool !== 'drive_change' && tool !== 'drive_create') return null;
+    if (!['drive_change', 'drive_create', 'drive_append', 'drive_edit'].includes(tool)) return null;
     const a = (this.action.args ?? {}) as Record<string, unknown>;
     const s = (k: string) => (typeof a[k] === 'string' ? (a[k] as string).trim() : '');
-    const action = tool === 'drive_create' ? (a['shared'] === true ? 'create' : 'createOwn') : ['rename', 'move', 'replace', 'trash'].includes(s('action')) ? s('action') : 'change';
-    return { account: s('account'), action, ids: Array.isArray(a['ids']) ? (a['ids'] as unknown[]).map(String) : [], name: s('name'), folder: s('folder'), file: s('file'), text: s('text') };
+    const inside = tool === 'drive_append' || tool === 'drive_edit';
+    const given = Array.isArray(a['rows']) ? a['rows'] : Array.isArray(a['values']) ? a['values'] : [];
+    const rows = inside ? (given as unknown[]).map(r => (Array.isArray(r) ? r : []).map(c => (c === null ? '' : String(c)))) : [];
+    const action = tool === 'drive_append' ? (a['shared'] === true ? 'append' : 'appendOwn') : tool === 'drive_edit' ? (typeof a['find'] === 'string' ? 'words' : 'cells') : tool === 'drive_create' ? (a['shared'] === true ? 'create' : 'createOwn') : ['rename', 'move', 'replace', 'trash'].includes(s('action')) ? s('action') : 'change';
+    return {
+      account: s('account'), action, ids: inside ? [s('id')] : Array.isArray(a['ids']) ? (a['ids'] as unknown[]).map(String) : [], name: s('name'), folder: s('folder'), file: s('file'), text: s('text'),
+      tab: s('tab'), range: s('range'), rows, find: inside && typeof a['find'] === 'string' ? a['find'] : '', replace: typeof a['replace'] === 'string' ? a['replace'] : '', hasFormulas: a['formulas'] === true && rows.some(r => r.some(c => c.startsWith('='))),
+    };
   }
   /** Who sees a file, short: a link and whole domains always (the server puts them first, in English), then up to three, and how many more. */
   people(others: string[]): string {
