@@ -89,7 +89,11 @@ export function cellsText(b: any): string {
   const formulas = Object.entries(b.formulas ?? {});
   if (!rows.length) return `${head}\n"${b.tab}" ${formulas.length ? `shows nothing in those cells, but they have formulas: ${formulas.slice(0, 300).map(([c, f]) => `${c} ${f}`).join("; ")}` : "has nothing in those cells."}`;
   const said = !b.formulasRead ? "Formulas not read: ask for fewer cells with `range` to see them." : formulas.length ? `Formulas (the cells above show their results): ${formulas.slice(0, 300).map(([c, f]) => `${c} ${f}`).join("; ")}${formulas.length > 300 ? `; and ${formulas.length - 300} more` : ""}` : "";
-  return [head, `Cells of "${b.tab}", separated by tabs, as the sheet shows them:`, text, said].filter(Boolean).join("\n");
+  const asText: string[] = Array.isArray(b.asText) ? b.asText : [];
+  // Without this, an agent that sees 14.99 and 14,99 in one column takes the wrong one for the mistake.
+  const texts = asText.length ? `Texts, not numbers, though they look like numbers (a sum skips them): ${asText.slice(0, 200).join(", ")}${asText.length > 200 ? `, and ${asText.length - 200} more` : ""}. The other numbers are real ones.` : "";
+  const country = b.locale ? ` (numbers and dates are written the way of its locale, ${b.locale})` : "";
+  return [head, `Cells of "${b.tab}", separated by tabs, as the sheet shows them${country}:`, text, said, texts].filter(Boolean).join("\n");
 }
 export const driveReadTool: HydraTool = {
   name: "drive_read",
@@ -243,6 +247,11 @@ export function reachesOut(a: any): string[] {
   return [...new Set([...addresses, ...found].map((x) => x.trim()).filter(Boolean))];
 }
 
+/** What may be wrong with the numbers of a new sheet, for the agent to tell the user. */
+const DECIMALS: Record<string, string> = {
+  unchecked: "Tell the user: its numbers with decimals may be wrong. If their Google account uses a decimal comma, Google reads 14.99 as a text and 1.5 as a date. To have them written right, they enable the Google Sheets API and the Google Sheets MCP API in their Google Cloud project (Tools → Google Drive has the links).",
+  missing: "Not finished: some numbers with decimals could not be written, and their cells have a code that starts with HO in their place. Tell the user; write those cells with drive_edit, or bin this file with drive_change and create it again.",
+};
 export const driveCreateTool: HydraTool = {
   name: "drive_create",
   title: "Create in Google Drive",
@@ -258,7 +267,7 @@ export const driveCreateTool: HydraTool = {
   schema: z.object({
     kind: z.enum(["folder", "document", "sheet", "text", "file"]),
     name: z.string().max(200).optional().describe("Its name in Drive. For `file`, its own name when not given."),
-    text: z.string().max(700_000).optional().describe("The content: Markdown for a document, CSV for a sheet, the text as it is for a text file. Without it, a document or a sheet is created empty."),
+    text: z.string().max(700_000).optional().describe("The content: Markdown for a document, CSV for a sheet (numbers with a decimal point, 14.99, whatever the user's country), the text as it is for a text file. Without it, a document or a sheet is created empty."),
     file: z.string().max(400).optional().describe("For `file`: its name in this task, or its path as this conversation lists it."),
     folder: z.string().max(200).optional().describe("The id of the folder to put it in, from drive_search or drive_create. My Drive when not given."),
     shared: z.boolean().optional().describe("true only after an answer said the folder is shared with other people: the user is asked to approve it."),
@@ -272,7 +281,7 @@ export const driveCreateTool: HydraTool = {
     if (!r.data) return r.text;
     const f = r.data.file;
     if (!f) return ["Not created: the user did not allow it.", askedLine(r.data)].filter(Boolean).join(" ");
-    return [`Created in the Drive of ${r.data.account?.email}${r.data.folder ? `, in "${r.data.folder.name}"` : ""}:`, fileLine(f), askedLine(r.data)].filter(Boolean).join("\n");
+    return [`Created in the Drive of ${r.data.account?.email}${r.data.folder ? `, in "${r.data.folder.name}"` : ""}:`, fileLine(f), DECIMALS[r.data.decimals] ?? "", askedLine(r.data)].filter(Boolean).join("\n");
   },
 };
 

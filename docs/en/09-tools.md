@@ -394,7 +394,7 @@ A file may have been written by someone else, so what is read is marked as **out
 
 What an agent writes in a cell is written as text or as a number; it is a formula only when the agent asks for one, and then the card says so. Only Google's own sheets and documents are edited in place: an Excel or Word file is downloaded, changed and put back as a new version.
 
-In a sheet created from a text, numbers with decimals may stay as text if your Google account uses a decimal comma. With **Only HydraOps' files**, Google does not let a file be moved to the top of My Drive, only to a folder HydraOps created.
+In a sheet created from a text, HydraOps writes the numbers with decimals itself, through the Google Sheets API. Without that API enabled, and if your Google account uses a decimal comma, Google misreads them (14.99 stays as text, 1.5 becomes a date); the agent warns you when that may have happened. With **Only HydraOps' files**, Google does not let a file be moved to the top of My Drive, only to a folder HydraOps created.
 
 If the row says that Google's server refused the account, see [Troubleshooting](./14-troubleshooting.md).
 
