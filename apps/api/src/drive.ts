@@ -17,11 +17,11 @@ import path from "node:path";
 import { eq } from "drizzle-orm";
 import { askAboutPendingAction, createPendingAction, systemConfigs, tasks } from "@hydraops/db";
 import { storageDir } from "@hydraops/config";
-import { driveReachesOut } from "@hydraops/addons";
+import { driveFormulas, driveReachesOut } from "@hydraops/addons";
 
 const CONFIG_KEY = "drive_config";
 /** What an agent may ask for reading; `people` is for the approval card only. */
-const AGENT_READS = new Set(["search", "info", "read", "download"]);
+const AGENT_READS = new Set(["search", "info", "read", "cells", "download"]);
 const CHANGES = new Set(["rename", "move", "replace", "trash"]);
 const CHANGE_MAX = 50;
 const FILE_ID = /^[A-Za-z0-9_-]{5,200}$/;
@@ -71,6 +71,15 @@ function idsOf(args: any): string[] | null {
   return ids.length >= 1 && ids.length <= CHANGE_MAX && ids.every((id) => FILE_ID.test(id)) ? ids : null;
 }
 
+/** The tools that write, each with a door only through /drive/write. */
+const WRITERS = new Set(["drive_create", "drive_append", "drive_change", "drive_edit"]);
+/** What drive_append and drive_edit say of the inside of a file. */
+const inside = (a: any) => ({ tab: a.tab, rows: a.rows, text: a.text, range: a.range, values: a.values, formulas: a.formulas === true, find: a.find, replace: a.replace });
+/** How much of what a cell has now is sent to the card. What it will have is never cut: it is what the user approves. */
+const BEFORE_MAX = 500;
+/** What keeps an edit from being possible, told on the card before the user approves it. */
+const EDIT_PROBLEMS = new Set(["bad_range", "bad_rows", "bad_find", "no_tab", "not_editable", "other_kind", "in_the_bin", "text_not_found", "too_large", "edit_refused"]);
+
 /** The last moment a file may have changed to be the one a held call was about (the row keeps whole seconds, and Windows may date a file a few milliseconds ahead of the clock). */
 const heldUntil = (createdAt: Date): number => createdAt.getTime() + 1050;
 
@@ -82,6 +91,10 @@ export interface DrivePreview {
   folder?: { name: string; others: string[] | null };
   /** The file of HydraOps that is uploaded. */
   source?: { name: string; size: number; path: string };
+  /** drive_edit on a sheet: every cell it writes, whole, with what each has now (`beforeLength`: that was cut, and this is how long it is). */
+  cells?: { tab: string; list: { cell: string; before: string; beforeLength?: number; after: string; wasFormula?: boolean }[] };
+  /** drive_edit on a document: how many times the text is there, and the first ones with what is around them. */
+  matches?: { count: number; samples: { before: string; after: string }[] };
   /** The images, HTML or formulas of a new file that could make Google visit an address. */
   reaches?: string[];
   /** Google could not be asked: the account, the folder and who sees it are missing here. */
@@ -228,12 +241,12 @@ export function mountDrive(api: express.Router, { db, sameSiteOnly, callbackPara
     const taskId = typeof req.body?.taskId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(req.body.taskId) ? req.body.taskId : undefined;
     const toolName = String(req.body?.toolName ?? "");
     const asked = req.body?.args && typeof req.body.args === "object" ? req.body.args : {};
-    if (toolName !== "drive_create" && toolName !== "drive_change") return res.status(400).json({ error: "bad_tool", message: "Not a tool that writes to Drive." });
+    if (!WRITERS.has(toolName)) return res.status(400).json({ error: "bad_tool", message: "Not a tool that writes to Drive." });
     // What changes something, or is put where others see it, runs from the arguments the user
     // approved. A new file of the user's own needs none; it has a call to claim only when it
     // comes back with the answer to a question of Google's.
     const claim = await claimApprovedCall(toolName, agentId, asked);
-    if (!claim && (toolName === "drive_change" || asked.shared === true)) {
+    if (!claim && (toolName === "drive_change" || toolName === "drive_edit" || asked.shared === true)) {
       console.warn(`[api] drive: a ${toolName} call for ${agentId || "?"} matched no approved call: refused`);
       return res.status(403).json({ error: "not_approved", message: "This is not done in Drive without the user's approval of that exact call, and there is no approved call matching this one." });
     }
@@ -241,7 +254,7 @@ export function mountDrive(api: express.Router, { db, sameSiteOnly, callbackPara
     const question = claim?.question?.answer ? claim.question : null;
     const account = await accountFor(agentId, args.account);
     const who = { id: account.id, email: account.email, level: account.level };
-    const op = toolName === "drive_create" ? "create" : String(args.action ?? "");
+    const op = toolName === "drive_create" ? "create" : toolName === "drive_append" ? "append" : toolName === "drive_edit" ? (args.find !== undefined ? "replace_text" : "set_cells") : String(args.action ?? "");
     if (toolName === "drive_change" && !CHANGES.has(op)) return res.status(400).json({ error: "bad_action", message: `"${op.slice(0, 40)}" is not an action of drive_change.` });
 
     let source: string | undefined;
@@ -252,7 +265,7 @@ export function mountDrive(api: express.Router, { db, sameSiteOnly, callbackPara
       if (!found) return res.status(404).json({ error: "no_such_file", message: `"${String(args.file).slice(0, 120)}" is not a file of this task or one attached to this conversation. Give its name as the task has it.` });
       source = found.path;
     }
-    const ids = op === "create" ? [""] : idsOf(args);
+    const ids = op === "create" ? [""] : idsOf(toolName === "drive_change" ? args : { ids: [args.id] });
     if (!ids || (ids.length > 1 && (op === "rename" || op === "replace"))) return res.status(400).json({ error: "bad_ids", message: op === "rename" || op === "replace" ? `drive_change ${op} takes one file id in \`ids\`.` : `Give 1 to ${CHANGE_MAX} file ids in \`ids\`.` });
 
     const states = new Map<string, string>((question?.items ?? []).map((i: any) => [String(i.id ?? ""), i.state]));
@@ -266,7 +279,8 @@ export function mountDrive(api: express.Router, { db, sameSiteOnly, callbackPara
       try {
         const out = await proxy("POST", "/call", {
           accountId: account.id, op,
-          params: { ...(id ? { id } : {}), kind: args.kind, name: args.name, text: args.text, folder: args.folder, source, ...(claim && source ? { unchangedSince: heldUntil(claim.createdAt) } : {}), shared: !!claim && args.shared === true },
+          params: { ...(id ? { id } : {}), kind: args.kind, name: args.name, text: args.text, folder: args.folder, source, ...(claim && source ? { unchangedSince: heldUntil(claim.createdAt) } : {}), shared: !!claim && args.shared === true,
+            ...(toolName === "drive_append" || toolName === "drive_edit" ? inside(args) : {}) },
           ...(question ? { answer: { state: states.get(id), choice: question.answer.value } } : {}),
         }, 400_000);
         body = out?.body ?? {};
@@ -298,7 +312,7 @@ export function mountDrive(api: express.Router, { db, sameSiteOnly, callbackPara
   /** What a held drive_create or drive_change is about, read from the STORED call: names in place of ids, and who else sees them. */
   async function preview(row: any): Promise<DrivePreview> {
     const args = row.args && typeof row.args === "object" ? row.args : {};
-    const reaches = row.toolName === "drive_create" ? driveReachesOut(args) : [];
+    const reaches = row.toolName === "drive_create" ? driveReachesOut(args) : driveFormulas(args);
     // What the text reaches needs no answer from Google, so it is told without one too.
     const about = await describe(row, args).catch((e: any): DrivePreview => { if (!reaches.length) throw e; return { unread: true }; });
     return { ...about, ...(reaches.length ? { reaches } : {}) };
@@ -311,9 +325,9 @@ export function mountDrive(api: express.Router, { db, sameSiteOnly, callbackPara
     if (account.level === "read") return { ...out, problem: `${account.email} is connected to read only.` };
     const read = async (op: string, id: string) => (await proxy("POST", "/call", { accountId: account.id, op, params: { id } }, 70_000))?.body ?? {};
     const others = async (id: string): Promise<string[] | null> => (await read("people", id).catch(() => ({}))).others ?? null;
-    const creates = row.toolName === "drive_create";
+    const creates = row.toolName === "drive_create", edits = row.toolName === "drive_edit" || row.toolName === "drive_append";
     if (!creates) {
-      const ids = idsOf(args);
+      const ids = idsOf(edits ? { ids: [args.id] } : args);
       if (!ids) return { ...out, problem: "The call names no file." };
       const one = async (id: string) => {
         try {
@@ -324,6 +338,15 @@ export function mountDrive(api: express.Router, { db, sameSiteOnly, callbackPara
       out.files = [];
       for (let i = 0; i < ids.length; i += 5) out.files.push(...(await Promise.all(ids.slice(i, i + 5).map(one))));
       if (out.files.every((f) => f.missing)) out.problem = ids.length === 1 ? "That file is no longer in Drive." : "None of those files is in Drive any more.";
+    }
+    if (row.toolName === "drive_edit" && !out.problem) {
+      // What it would change, as it is now; what Google or the file says against it is why approving would fail.
+      const op = args.find !== undefined ? "matches" : "cells";
+      try {
+        const now = (await proxy("POST", "/call", { accountId: account.id, op, params: { id: args.id, ...inside(args) } }, 200_000))?.body ?? {};
+        if (op === "matches") out.matches = { count: Number(now.count) || 0, samples: now.samples ?? [] };
+        else out.cells = { tab: String(now.tab ?? ""), list: (now.changes ?? []).map((c: any) => { const before = String(c.before); return { ...c, before: before.slice(0, BEFORE_MAX), ...(before.length > BEFORE_MAX ? { beforeLength: before.length } : {}) }; }) };
+      } catch (e: any) { if (!EDIT_PROBLEMS.has(e?.code)) throw e; out.problem = e.message; }
     }
     if ((creates || args.action === "move") && String(args.folder ?? "").trim()) {
       const id = String(args.folder).trim();
