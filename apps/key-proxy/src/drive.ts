@@ -19,8 +19,8 @@ import path from "node:path";
 import { KeystoreError, keyStoreDir, readStore, writeStore } from "@hydraops/config";
 import { GoogleError, REAUTH_CODES, authBase, checkRedirectUri, fromApi, readBody, registerService, sendJson, tokenRequest, whoAmI } from "./google-client.js";
 import { googleClient } from "./gmail.js";
-import { GoogleMcpError } from "./google-mcp.js";
-import { DriveParamError, isOp, probe, readOp } from "./drive-mcp.js";
+import { GoogleMcpError, type GoogleAnswer } from "./google-mcp.js";
+import { DriveParamError, isReadOp, isWriteOp, probe, readOp, writeOp } from "./drive-mcp.js";
 
 const SIGNIN_TIMEOUT_MS = 10 * 60_000;
 const REFRESH_AHEAD_MS = 5 * 60_000;
@@ -195,18 +195,32 @@ async function check(id: string): Promise<void> {
   try { await probe(await accessToken(id)); await noteRefusal(id, undefined); }
   catch (e) { if (e instanceof GoogleMcpError && e.kind === "refused") await noteRefusal(id, e.message.slice(0, 300)); throw e; }
 }
-export async function callOp(id: string, op: unknown, params: unknown): Promise<{ op: string; body: any }> {
-  if (!isOp(op)) throw new GoogleError("unknown_op", `"${String(op).slice(0, 40)}" is not a Drive operation HydraOps performs.`);
+/**
+ * One operation as one account. Whether a writing one was approved is the API's to know: it
+ * takes them through a door of their own (see drive.ts there). `answer`: what the user chose
+ * when Google asked about this very call; without it, a question comes back as `google_confirmation`.
+ */
+export async function callOp(id: string, op: unknown, params: unknown, answer?: GoogleAnswer): Promise<{ op: string; body: any }> {
+  if (!isReadOp(op) && !isWriteOp(op)) throw new GoogleError("unknown_op", `"${String(op).slice(0, 40)}" is not a Drive operation HydraOps performs.`);
   const account = (await load()).accounts.find((a) => a.id === id);
   if (!account) throw new GoogleError("no_such_account", "That Drive account is not connected.", 404);
+  if (isWriteOp(op) && account.level === "read") throw new GoogleError("read_only", `${account.email} is connected to read only. The user changes how far it reaches in Tools → Google Drive.`, 403);
   const token = await accessToken(id);
+  const p = params && typeof params === "object" ? (params as Record<string, unknown>) : {};
   try {
-    const body = await readOp(token, op, params && typeof params === "object" ? (params as Record<string, unknown>) : {});
+    const body = isWriteOp(op) ? await writeOp(token, op, p, account.email, answer) : await readOp(token, op, p, account.email);
     await noteRefusal(id, undefined);
+    if (isWriteOp(op)) console.log(`[key-proxy] drive: ${op} as ${account.email}${answer ? `; the user answered Google's question with ${answer.choice}` : ""}`);
     return { op, body };
   } catch (e) {
     if (e instanceof DriveParamError) throw new GoogleError(e.code, e.message, e.code === "too_large" ? 413 : 400);
     if (!(e instanceof GoogleMcpError)) throw e;
+    if (e.kind === "needs_confirmation") {
+      const asks = new GoogleError("google_confirmation", e.message, 409);
+      asks.question = e.question;
+      throw asks;
+    }
+    if (isWriteOp(op) && e.timedOut) throw new GoogleError("mcp_unreachable", `Google's Drive MCP server did not answer in time, so it is not known whether this was done. Look in the Drive of ${account.email} before trying again.`, 503);
     if (e.kind === "refused") {
       await noteRefusal(id, e.message.slice(0, 300));
       throw new GoogleError("mcp_refused", `Google's Drive MCP server refused ${account.email}: ${e.message.slice(0, 200)} The user sees what to change in Tools → Google Drive.`, 409);
@@ -229,25 +243,28 @@ export async function status(): Promise<unknown> {
   };
 }
 
+/** A call may carry the text of a document to create; the API takes requests up to 1 MB. */
+const CALL_MAX_BYTES = 1536 * 1024;
+const answerOf = (v: any): GoogleAnswer | undefined => (typeof v?.state === "string" && v.state && typeof v?.choice === "string" && v.choice ? { state: v.state, choice: v.choice } : undefined);
 /** The control endpoints under /drive/… (the API relays them; nothing here is reachable from the network). */
 export async function handleControl(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse, route: string): Promise<boolean> {
   try {
     if (!fromApi(req)) { sendJson(res, 403, { error: { code: "not_from_api", message: "The Drive control endpoints take JSON requests from the API only." } }); return true; }
     if (route === "/status" && req.method === "GET") { sendJson(res, 200, await status()); return true; }
     if (req.method !== "POST" || !["/connect", "/finish", "/cancel", "/disconnect", "/check", "/call"].includes(route)) return false;
-    const b = await readBody(req);
+    const b = await readBody(req, route === "/call" ? CALL_MAX_BYTES : undefined);
     if (route === "/connect") sendJson(res, 200, await startConnect(b.level, String(b.redirectUri ?? ""), typeof b.id === "string" && b.id ? b.id : undefined));
     else if (route === "/finish") sendJson(res, 200, { ok: true, account: await finishConnect(String(b.code ?? ""), String(b.state ?? "")) });
     else if (route === "/cancel") { cancelConnect(); sendJson(res, 200, { ok: true }); }
     else if (route === "/disconnect") { await disconnect(String(b.id ?? "")); sendJson(res, 200, { ok: true }); }
     else if (route === "/check") { await check(String(b.id ?? "")).catch((e) => { if (!(e instanceof GoogleMcpError && e.kind === "refused")) throw e; }); sendJson(res, 200, { ok: true }); }
-    else sendJson(res, 200, await callOp(String(b.accountId ?? ""), b.op, b.params));
+    else sendJson(res, 200, await callOp(String(b.accountId ?? ""), b.op, b.params, answerOf(b.answer)));
     return true;
   } catch (e: any) {
     const known = e instanceof GoogleError ? e : e instanceof GoogleMcpError ? new GoogleError("mcp_failed", e.message, e.status) : null;
     if (!known) console.error("[key-proxy] drive: request failed:", e?.message ?? e);
     const status = known && known.status >= 400 && known.status <= 599 ? known.status : 500;
-    sendJson(res, status, { error: { code: known?.code ?? "drive_failed", message: known?.message ?? "The request to Google Drive failed." } });
+    sendJson(res, status, { error: { code: known?.code ?? "drive_failed", message: known?.message ?? "The request to Google Drive failed.", ...(known?.question ? { question: known.question } : {}) } });
     return true;
   }
 }

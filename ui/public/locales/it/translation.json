@@ -212,6 +212,42 @@
     "linksNotOpenedMany": "La risposta cita {{links}}, pagine lette in richieste precedenti. In questa risposta l'agente non ha aperto nessuna pagina: ciò che ne dice non viene da una nuova lettura.",
     "imageFromRequestText": "Il modello non ha scritto il prompt per il motore di immagini, quindi l'immagine è stata creata dal tuo messaggio così com'è. Il motore non ha visto la conversazione né le immagini allegate.",
     "held": {
+      "drive": {
+        "account": "Account",
+        "files": "{{n}} file",
+        "missing": "(non c'è più)",
+        "wholeFolder": "una cartella, con tutto il contenuto",
+        "seenBy": "visibile a {{who}}",
+        "loading": "lettura dei file…",
+        "failed": "Non è stato possibile leggere i file per mostrarli.",
+        "newName": "Nuovo nome",
+        "name": "Nome",
+        "folder": "Cartella",
+        "file": "File",
+        "willSee": "Il contenuto di questa cartella è visibile anche a: {{who}}",
+        "unknownPeople": "Google non dice chi altro vede questa cartella.",
+        "unknownFile": "Google non dice chi altro lo vede",
+        "anyone": "chiunque abbia il link",
+        "domain": "tutti in {{domain}}",
+        "act": {
+          "createOwn": "Creare in Drive",
+          "create": "Creare in una cartella condivisa",
+          "rename": "Rinominare",
+          "move": "Spostare",
+          "replace": "Sostituire con una nuova versione",
+          "trash": "Spostare nel cestino",
+          "change": "Modificare"
+        },
+        "note": {
+          "createOwn": "Il testo contiene immagini, HTML o formule: Google può visitare gli indirizzi presenti quando apre il file. Controllali prima di approvare.",
+          "create": "Ciò che viene messo lì è visibile a tutti quelli che hanno accesso alla cartella. Si approva ogni volta.",
+          "rename": "Il file resta dov'è. Si approva ogni volta.",
+          "move": "Chi vede la cartella vedrà ciò che vi viene spostato. Si approva ogni volta.",
+          "replace": "Drive conserva la versione precedente per 30 giorni. Si approva ogni volta.",
+          "trash": "Google svuota il cestino dopo 30 giorni; fino ad allora si possono recuperare. Si approva ogni volta.",
+          "change": "Si approva ogni volta."
+        }
+      },
       "google": {"title": "Google ti chiede di confermare", "done": "Già fatti, senza domanda: {{n}}.", "all": "La tua risposta vale per tutti e {{n}}.", "note": "Hai approvato questo in HydraOps. Questa domanda è di Google, e non viene fatto nulla finché non rispondi.", "noteAlways": "Hai approvato questo in HydraOps. Questa domanda è di Google, e non viene fatto nulla finché non rispondi. Una risposta “sempre” la conserva Google: smette di chiedere, e HydraOps chiede ancora la tua approvazione."},
       "service": {
         "new": "Installare il servizio {{name}} {{version}}",
@@ -1248,7 +1284,7 @@
     },
     "drive": {
       "name": "Google Drive",
-      "description": "I tuoi file: gli agenti li cercano, li leggono e li scaricano, fin dove permetti tu",
+      "description": "I tuoi file: gli agenti li cercano, li leggono, li scaricano e ne creano, fin dove lo permetti",
       "sameClient": "È il client usato dalla scheda Gmail, e si cambia lì. Nel suo progetto Google Cloud, abilita la Google Drive API e la",
       "appHint": "Lo stesso client serve per Gmail e Drive. Crealo nel tuo progetto Google Cloud (tipo \"Desktop app\", con \"Use this client for an AI-powered agent\" spuntato) e, in quel progetto, abilita la Google Drive API e la",
       "connectTitle": "Collega un account Google Drive",
@@ -1268,7 +1304,7 @@
       "refused": "Il server Drive di Google ha rifiutato questo account. Nel progetto Google Cloud del tuo client, abilita la Google Drive API e la Google Drive MCP API e controlla che il client abbia spuntata la casella \"Use this client for an AI-powered agent\".",
       "checkAgain": "Controlla di nuovo",
       "disconnectConfirm": "Scollegare {{email}} da Drive? I suoi token di Drive vengono eliminati da qui e nessun agente potrà usarlo finché non lo colleghi di nuovo. Gmail non viene toccato.",
-      "approvalHint": "Cercare, leggere e scaricare non richiedono approvazione: nel tuo Drive non cambia nulla. Un file può averlo scritto qualcun altro, quindi ciò che viene letto arriva agli agenti come contenuto esterno.",
+      "approvalHint": "Cercare, leggere, scaricare e creare nuovi file non richiedono approvazione. Rinominare, spostare, sostituire, mettere nel cestino e mettere qualcosa in una cartella vista da altri aspettano sempre la tua. Un file può essere stato scritto da qualcun altro: ciò che viene letto arriva agli agenti come contenuto esterno.",
       "errors": {
         "scope_missing": "Google non ha concesso l'accesso a Drive. Collega di nuovo e spunta l'autorizzazione.",
         "other_account": "Hai effettuato l'accesso con un altro account. Ricomincia e scegli quello giusto nel selettore account di Google.",

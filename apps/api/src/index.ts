@@ -5822,7 +5822,7 @@ api.post("/x/read", async (req, res) => {
  * The approved held call (any tool) this request is the run of, claimed so it serves once:
  * same agent, same tool, same arguments. Null when there is none.
  */
-async function claimApprovedCall(toolName: string, agentId: string, args: unknown): Promise<{ id: string; args: Record<string, any>; question: CallQuestion | null } | null> {
+async function claimApprovedCall(toolName: string, agentId: string, args: unknown): Promise<{ id: string; args: Record<string, any>; question: CallQuestion | null; taskId: string; createdAt: Date } | null> {
   const want = stableJson(args);
   const rows = await (db as any).select().from(pendingActions)
     .where(and(eq(pendingActions.toolName, toolName), eq(pendingActions.agentId, agentId), eq(pendingActions.status, "approved"), isNull(pendingActions.result)))
@@ -5832,7 +5832,7 @@ async function claimApprovedCall(toolName: string, agentId: string, args: unknow
     if (stableJson(stored) !== want) continue;
     const r = await (db as any).update(pendingActions).set({ result: "running on X…" })
       .where(and(eq(pendingActions.id, row.id), eq(pendingActions.status, "approved"), isNull(pendingActions.result))).run();
-    if ((r?.changes ?? 0) === 1) return { id: String(row.id), args: stored, question: questionOfAction(row) };
+    if ((r?.changes ?? 0) === 1) return { id: String(row.id), args: stored, question: questionOfAction(row), taskId: String(row.taskId), createdAt: new Date(row.createdAt) };
   }
   return null;
 }
@@ -6539,8 +6539,9 @@ async function googleCallbackPage(req: express.Request, res: express.Response, f
 api.get("/integrations/gmail/callback", (req, res) => googleCallbackPage(req, res, (params) => gmailProxy("POST", "/finish", params)));
 
 // ── Google Drive (see drive.ts): its accounts sign in with the same OAuth client ──
-mountDrive(api, {
-  db, sameSiteOnly, callbackParams: xCallbackParams, callbackPage: googleCallbackPage,
+const drive = mountDrive(api, {
+  db, sameSiteOnly, callbackParams: xCallbackParams, callbackPage: googleCallbackPage, claimApprovedCall,
+  googleQuestion: { of: callQuestionOf, refuses: refusesQuestion, message: GOOGLE_ASKS_MESSAGE },
   saveGoogleClient: (clientId, clientSecret) => gmailProxy("POST", "/app", { clientId, clientSecret }),
 });
 
@@ -8966,6 +8967,8 @@ api.get("/security/actions/:id/preview", securityLimiter, async (req, res) => {
     if (row.toolName === "create_addon") return res.json(await proposedAddonPreview(row.args, String(row.agentId ?? "").toLowerCase()));
     if (row.toolName === "services_install") return res.json(await proposedServicePreview(row.args));
     if (row.toolName === "services_recipe_install") return res.json(await proposedRecipePreview(row.args));
+    // A held change in Drive, or a file put in a folder others see: the files by name, the folder, who else sees them.
+    if (row.toolName === "drive_change" || row.toolName === "drive_create") return res.json({ kind: "drive", drive: await drive.preview(row) });
     if (row.toolName !== "gmail_tidy") return res.json({ kind: null });
     const cached = gmailHeldPreviews.get(id);
     if (cached && Date.now() - cached.at < 10 * 60_000) return res.json(cached.body);
