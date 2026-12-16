@@ -186,19 +186,22 @@ function driveReaches(a: any, p: any): string {
 
 /** What a drive_edit or drive_append call puts inside a file, next to what is there now. */
 function driveInside(a: any, p: any): string {
-  const args = a.args ?? {}, q = (v: unknown, n = 80) => clip(String(v ?? "").replace(/\s+/g, " "), n) || "(empty)";
+  const args = a.args ?? {};
+  let cut = false;
+  const q = (v: unknown, n = 80) => { const s = String(v ?? "").replace(/\s+/g, " "); if (s.length > n) cut = true; return clip(s, n) || "(empty)"; };
+  const whole = (lines: string[]) => [...lines, ...(cut ? ["⚠ Some of it is cut here: read it whole in the app before approving."] : [])].filter(Boolean).join("\n");
   const tab = args.tab ? ` of the tab "${clip(String(args.tab), 80)}"` : "";
   if (a.toolName === "drive_append" && Array.isArray(args.rows)) {
     const rows: unknown[][] = args.rows;
-    return [`Rows to add at the end${tab}: ${rows.length}`, ...rows.slice(0, 8).map((r) => `• ${clip((Array.isArray(r) ? r : []).map((c) => q(c, 40)).join(" | "), 160)}`), ...(rows.length > 8 ? [`… and ${rows.length - 8} more: the app shows them all.`] : [])].join("\n");
+    return whole([`Rows to add at the end${tab}: ${rows.length}`, ...rows.slice(0, 8).map((r) => `• ${q((Array.isArray(r) ? r : []).map((c) => q(c, 40)).join(" | "), 160)}`), ...(rows.length > 8 ? [`… and ${rows.length - 8} more: the app shows them all.`] : [])]);
   }
   if (a.toolName !== "drive_edit") return "";
   if (args.find !== undefined) {
-    return [`Text to change${tab}: ${q(args.find, 400)}`, args.replace ? `New text: ${q(args.replace, 600)}` : "It is taken out.", String(args.replace ?? "").length > 600 ? "(The new text is cut here: the app shows it whole.)" : "", p?.matches ? `It is there ${p.matches.count} time${p.matches.count === 1 ? "" : "s"}, and all of them change.` : ""].filter(Boolean).join("\n");
+    return whole([`Text to change${tab}: ${q(args.find, 400)}`, args.replace ? `New text: ${q(args.replace, 600)}` : "It is taken out.", p?.matches ? `It is there ${p.matches.count} time${p.matches.count === 1 ? "" : "s"}, and all of them change.` : ""]);
   }
   const list: any[] = Array.isArray(p?.cells?.list) ? p.cells.list : [];
   if (!list.length) return `Cells${tab}: ${q(args.range, 100)}. What they have now could not be read: see the new values in the app.`;
-  return [`Cells in "${clip(String(p.cells.tab), 80)}" (now → then):`, ...list.slice(0, 12).map((c) => `• ${c.cell}: ${q(c.before, 60)}${c.wasFormula ? " (a formula)" : ""} → ${q(c.after, 60)}`), ...(p.cells.total > 12 ? [`… and ${p.cells.total - 12} more: the app shows them.`] : [])].join("\n");
+  return whole([`Cells in "${clip(String(p.cells.tab), 80)}" (now → then):`, ...list.slice(0, 12).map((c) => `• ${c.cell}: ${q(c.before, 60)}${c.wasFormula ? " (a formula)" : ""} → ${q(c.after, 60)}`), ...(list.length > 12 ? [`… and ${list.length - 12} more: the app shows them all.`] : [])]);
 }
 
 const isDriveWrite = (a: any): boolean => ["drive_change", "drive_create", "drive_append", "drive_edit"].includes(a?.toolName);

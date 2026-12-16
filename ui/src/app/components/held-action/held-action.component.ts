@@ -152,9 +152,9 @@ import { IconComponent } from '../icon/icon.component';
             <div class="cal-row"><span class="cal-label">{{ 'chat.held.drive.tab' | translate }}</span>{{ c.tab }}</div>
             <div class="drive-cells"><table>
               <thead><tr><th></th><th>{{ 'chat.held.drive.before' | translate }}</th><th>{{ 'chat.held.drive.after' | translate }}</th></tr></thead>
-              <tbody>@for (x of c.list; track x.cell) { <tr><th>{{ x.cell }}</th><td [class.was-formula]="x.wasFormula">{{ x.before || '—' }}</td><td>{{ x.after || '—' }}</td></tr> }</tbody>
+              <tbody>@for (x of allCells() ? c.list : c.list.slice(0, 200); track x.cell) { <tr><th>{{ x.cell }}</th><td [class.was-formula]="x.wasFormula">{{ x.before || '—' }}@if (x.beforeLength) { <span class="drive-cut">… {{ 'chat.held.drive.cut' | translate:{ n: x.beforeLength } }}</span> }</td><td>{{ x.after || '—' }}</td></tr> }</tbody>
             </table></div>
-            @if (c.total > c.list.length) { <p class="post-warn">{{ 'chat.held.drive.moreCells' | translate:{ n: c.total - c.list.length } }}</p> }
+            @if (!allCells() && c.list.length > 200) { <button type="button" class="drive-more" (click)="allCells.set(true)">{{ 'chat.held.drive.moreCells' | translate:{ n: c.list.length - 200 } }}</button> }
           } @else if (d.rows.length) {
             @if (d.tab) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.drive.tab' | translate }}</span>{{ d.tab }}</div> }
             @if (d.range) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.drive.range' | translate }}</span>{{ d.range }}</div> }
@@ -521,6 +521,8 @@ import { IconComponent } from '../icon/icon.component';
     .drive-cells table { border-collapse: collapse; font-size: 12px; }
     .drive-cells th, .drive-cells td { border: 1px solid var(--border-color, rgba(128, 128, 128, .35)); padding: 3px 8px; text-align: left; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; }
     .drive-cells .was-formula { font-family: ui-monospace, monospace; color: #d97706; }
+    .drive-cut { color: #d97706; font-size: 11px; }
+    .drive-more { background: none; border: 0; padding: 2px 0; color: #d97706; font-size: 12px; text-decoration: underline; cursor: pointer; }
     .drive-swap { white-space: pre-wrap; overflow-wrap: anywhere; }
     .drive-where { margin: 2px 0; padding-left: 18px; font-size: 12px; max-height: 200px; overflow: auto; }
     .commit-list li { grid-template-columns: max-content minmax(0, 1fr) max-content; }
@@ -701,6 +703,8 @@ export class HeldActionComponent implements OnInit {
     const action = typeof a['action'] === 'string' && ['archive', 'read', 'trash'].includes(a['action'] as string) ? (a['action'] as string) : 'archive';
     return { account: typeof a['account'] === 'string' ? (a['account'] as string) : '', action, ids: Array.isArray(a['ids']) ? (a['ids'] as unknown[]).map(String) : [], threads: a['threads'] === true };
   }
+  /** A change of many cells shows the first 200 until the user asks for the rest. */
+  readonly allCells = signal(false);
   /** A call that writes in Drive: to files (drive_change, drive_create) or inside one (drive_append, drive_edit). */
   get driveCall(): { account: string; action: string; ids: string[]; name: string; folder: string; file: string; text: string; tab: string; range: string; rows: string[][]; find: string; replace: string; hasFormulas: boolean } | null {
     const tool = this.action.toolName;

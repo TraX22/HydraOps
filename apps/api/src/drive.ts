@@ -75,7 +75,8 @@ function idsOf(args: any): string[] | null {
 const WRITERS = new Set(["drive_create", "drive_append", "drive_change", "drive_edit"]);
 /** What drive_append and drive_edit say of the inside of a file. */
 const inside = (a: any) => ({ tab: a.tab, rows: a.rows, text: a.text, range: a.range, values: a.values, formulas: a.formulas === true, find: a.find, replace: a.replace });
-const PREVIEW_CELLS = 200;
+/** How much of what a cell has now is sent to the card. What it will have is never cut: it is what the user approves. */
+const BEFORE_MAX = 500;
 /** What keeps an edit from being possible, told on the card before the user approves it. */
 const EDIT_PROBLEMS = new Set(["bad_range", "bad_rows", "bad_find", "no_tab", "not_editable", "other_kind", "in_the_bin", "text_not_found", "too_large", "edit_refused"]);
 
@@ -90,8 +91,8 @@ export interface DrivePreview {
   folder?: { name: string; others: string[] | null };
   /** The file of HydraOps that is uploaded. */
   source?: { name: string; size: number; path: string };
-  /** drive_edit on a sheet: the cells it writes, with what each has now. */
-  cells?: { tab: string; total: number; list: { cell: string; before: string; after: string; wasFormula?: boolean }[] };
+  /** drive_edit on a sheet: every cell it writes, whole, with what each has now (`beforeLength`: that was cut, and this is how long it is). */
+  cells?: { tab: string; list: { cell: string; before: string; beforeLength?: number; after: string; wasFormula?: boolean }[] };
   /** drive_edit on a document: how many times the text is there, and the first ones with what is around them. */
   matches?: { count: number; samples: { before: string; after: string }[] };
   /** The images, HTML or formulas of a new file that could make Google visit an address. */
@@ -344,7 +345,7 @@ export function mountDrive(api: express.Router, { db, sameSiteOnly, callbackPara
       try {
         const now = (await proxy("POST", "/call", { accountId: account.id, op, params: { id: args.id, ...inside(args) } }, 200_000))?.body ?? {};
         if (op === "matches") out.matches = { count: Number(now.count) || 0, samples: now.samples ?? [] };
-        else out.cells = { tab: String(now.tab ?? ""), total: (now.changes ?? []).length, list: (now.changes ?? []).slice(0, PREVIEW_CELLS).map((c: any) => ({ ...c, before: String(c.before).slice(0, 500), after: String(c.after).slice(0, 500) })) };
+        else out.cells = { tab: String(now.tab ?? ""), list: (now.changes ?? []).map((c: any) => { const before = String(c.before); return { ...c, before: before.slice(0, BEFORE_MAX), ...(before.length > BEFORE_MAX ? { beforeLength: before.length } : {}) }; }) };
       } catch (e: any) { if (!EDIT_PROBLEMS.has(e?.code)) throw e; out.problem = e.message; }
     }
     if ((creates || args.action === "move") && String(args.folder ?? "").trim()) {

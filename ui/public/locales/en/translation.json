@@ -235,7 +235,7 @@
         "after": "Then",
         "takenOut": "(taken out)",
         "times": "Places where it is: {{n}}. All of them change:",
-        "moreCells": "And {{n}} more cells, not shown here: see the whole call in the details.",
+        "moreCells": "And {{n}} more cells: show them", "cut": "({{n}} characters in all)",
         "formulas": "It writes formulas: one can make Google visit an address. Check them before approving.",
         "act": {
           "append": "Add to a shared file",

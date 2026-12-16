@@ -235,7 +235,7 @@
         "after": "Después",
         "takenOut": "(se quita)",
         "times": "Lugares donde aparece: {{n}}. Cambian todos:",
-        "moreCells": "Y {{n}} celdas más que no se muestran acá: mirá la llamada completa en los detalles.",
+        "moreCells": "Y {{n}} celdas más: mostrarlas", "cut": "({{n}} caracteres en total)",
         "formulas": "Escribe fórmulas: una puede hacer que Google visite una dirección. Revisalas antes de aprobar.",
         "act": {
           "append": "Agregar a un archivo compartido",
