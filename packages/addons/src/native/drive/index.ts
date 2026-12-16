@@ -175,12 +175,15 @@ const FORMULA_SIGN = /[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]/;
 
 /**
  * The formulas of a CSV text. Which mark separates its cells is Google's guess, so this reads no
- * cells: whatever starts with a formula's sign after any mark is one, unless it is a number or
- * dashes and nothing after it carries on the sum (`-1<line break>*IMAGE(…)` inside quotes). It may
- * take a text for a formula, never the other way round. One pass, so a long text costs no more.
+ * cells: whatever starts with a formula's sign after any mark is one. Numbers and dashes are let
+ * off only in a text with no parenthesis at all: going out to an address takes a function, a
+ * function takes a parenthesis, and a formula can break over lines (`-<line break>IMAGE(…)`
+ * inside quotes). It may take a text for a formula, never the other way round. One pass, so a
+ * long text costs no more.
  */
 function formulasOf(text: string): string[] {
   const found: string[] = [];
+  const calls = /[(（]/.test(text);
   let start = true;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
@@ -188,13 +191,9 @@ function formulasOf(text: string): string[] {
     if (CELL_BLANK.test(c)) continue;
     if (start && FORMULA_SIGN.test(c)) {
       let end = i + 1;
-      while (end < text.length && !CELL_MARK.test(text[end])) end++;
-      const plain = /^(?:[+-][$€£]?[\d.\s]*\d[\d.\s]*%?|-+)\s*$/.test(text.slice(i, Math.min(end, i + 60))) && end - i <= 60;
-      let next = end;
-      if (text[next] === '"' || text[next] === "'") next++;
-      const closed = next >= text.length || (CELL_MARK.test(text[next]) && text[next] !== '"' && text[next] !== "'");
-      while (next < text.length && (CELL_MARK.test(text[next]) || CELL_BLANK.test(text[next]) || /[\d.%$€£]/.test(text[next]))) next++;
-      if (!plain || !closed || /[*/^&<>=]/.test(text[next] ?? "")) found.push(text.slice(i, i + 300).split(/[\r\n]/)[0]);
+      while (end < text.length && end - i <= 60 && !CELL_MARK.test(text[end])) end++;
+      const plain = end - i <= 60 && /^(?:[+-][$€£]?[\d.\s]*\d[\d.\s]*%?|-+)\s*$/.test(text.slice(i, end));
+      if (calls || !plain) found.push(text.slice(i, i + 300).split(/[\r\n]/)[0]);
     }
     start = false;
   }

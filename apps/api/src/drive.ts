@@ -212,8 +212,11 @@ export function mountDrive(api: express.Router, { db, sameSiteOnly, callbackPara
       if (own || ((await channelOf(taskId)) !== undefined && (await channelOf(parts[1])) === (await channelOf(taskId)))) places.push(rel);
     }
     for (const place of places) {
-      const full = path.join(storageDir, place);
-      const [real, root] = await Promise.all([full, path.join(storageDir, place.split("/")[0])].map((f) => realpath(f).catch(() => "")));
+      const base = path.resolve(storageDir, place.startsWith("uploads/") ? "uploads" : "results");
+      const full = path.resolve(storageDir, place);
+      if (!full.startsWith(base + path.sep)) continue;
+      // Again on the real path: a link inside the folder may lead out of it.
+      const real = await realpath(full).catch(() => ""), root = await realpath(base).catch(() => "");
       const st = real && root && real.startsWith(root + path.sep) ? await stat(real).catch(() => null) : null;
       if (st?.isFile()) return { path: place, name: name.replace(/^\d{13}-/, ""), size: st.size, changedAt: Math.max(st.mtimeMs, st.ctimeMs) };
     }
