@@ -134,6 +134,7 @@ import { IconComponent } from '../icon/icon.component';
           } @else if (d.ids.length) {
             <p class="post-extra mail-ids">{{ d.ids.join(', ') }}</p>
           }
+          @if (drivePreview()?.unread) { <p class="post-warn">{{ 'chat.held.drive.failed' | translate }}</p> }
           @if (d.name) { <div class="cal-row"><span class="cal-label">{{ (d.action === 'rename' ? 'chat.held.drive.newName' : 'chat.held.drive.name') | translate }}</span>{{ d.name }}</div> }
           @if (drivePreview()?.folder; as f) {
             <div class="cal-row"><span class="cal-label">{{ 'chat.held.drive.folder' | translate }}</span>{{ f.name }}</div>

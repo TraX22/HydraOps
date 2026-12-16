@@ -71,8 +71,8 @@ function idsOf(args: any): string[] | null {
   return ids.length >= 1 && ids.length <= CHANGE_MAX && ids.every((id) => FILE_ID.test(id)) ? ids : null;
 }
 
-/** The last moment a file may have changed to be the one a held call was about (the row keeps whole seconds). */
-const heldUntil = (createdAt: Date): number => createdAt.getTime() + 999;
+/** The last moment a file may have changed to be the one a held call was about (the row keeps whole seconds, and Windows may date a file a few milliseconds ahead of the clock). */
+const heldUntil = (createdAt: Date): number => createdAt.getTime() + 1050;
 
 /** What the card of a held call shows. `problem`: why approving it could only fail. */
 export interface DrivePreview {
@@ -84,6 +84,8 @@ export interface DrivePreview {
   source?: { name: string; size: number; path: string };
   /** The images, HTML or formulas of a new file that could make Google visit an address. */
   reaches?: string[];
+  /** Google could not be asked: the account, the folder and who sees it are missing here. */
+  unread?: boolean;
 }
 
 export function mountDrive(api: express.Router, { db, sameSiteOnly, callbackParams, saveGoogleClient, callbackPage, claimApprovedCall, googleQuestion }: DriveDeps): { preview: (row: any) => Promise<DrivePreview> } {
@@ -294,7 +296,9 @@ export function mountDrive(api: express.Router, { db, sameSiteOnly, callbackPara
   async function preview(row: any): Promise<DrivePreview> {
     const args = row.args && typeof row.args === "object" ? row.args : {};
     const reaches = row.toolName === "drive_create" ? driveReachesOut(args) : [];
-    return { ...(await describe(row, args)), ...(reaches.length ? { reaches } : {}) };
+    // What the text reaches needs no answer from Google, so it is told without one too.
+    const about = await describe(row, args).catch((e: any): DrivePreview => { if (!reaches.length) throw e; return { unread: true }; });
+    return { ...about, ...(reaches.length ? { reaches } : {}) };
   }
   async function describe(row: any, args: any): Promise<DrivePreview> {
     let account: any;

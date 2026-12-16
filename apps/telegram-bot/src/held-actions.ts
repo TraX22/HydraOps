@@ -165,21 +165,19 @@ async function describeGmailTidy(deps: HeldActionsDeps, a: any): Promise<string>
 
 /**
  * What in a new Drive file could make Google visit an address, taken by the API from the whole
- * text (the notice only carries its beginning). A creation outside a shared folder is held for
- * nothing else, so without the API's answer the warning still goes.
+ * text (the notice only carries its beginning). Without the API's answer the warning still goes.
  */
 function driveReaches(a: any, p: any): string {
-  if (a.toolName !== "drive_create") return "";
-  const all: string[] = Array.isArray(p?.reaches) ? p.reaches.map(String) : [];
-  if (!all.length && (p || a.args?.shared === true || !a.args?.text)) return "";
-  // The address is what matters, and it may be far into a long formula.
-  const short = (x: string) => {
-    const urls = x.match(/https?:\/\/[^\s"'<>)]+/gi) ?? [];
-    return x.length <= 140 ? x : `${clip(x, 60)}${urls.length ? ` (goes to ${clip(urls.join(" , "), 150)})` : ""}`;
-  };
-  const list = all.slice(0, 6).map((x) => `• ${short(x.replace(/\s+/g, " "))}`);
-  if (all.length > 6) list.push(`… and ${all.length - 6} more: open the app to see them before approving.`);
-  return ["⚠ Its text has images, HTML or formulas: Google may visit the addresses in them when it opens the file. Check them before approving.", ...(list.length ? list : ["They could not be listed here: see them in the app."])].join("\n");
+  if (a.toolName !== "drive_create" || !a.args?.text || !["document", "sheet"].includes(a.args?.kind)) return "";
+  if (!p) return "⚠ Its text could not be checked here. If it has images, HTML or formulas, Google may visit the addresses in them when it opens the file: read it whole in the app before approving.";
+  const all: string[] = Array.isArray(p.reaches) ? p.reaches.map(String) : [];
+  if (!all.length) return "";
+  return [
+    "⚠ Its text has images, HTML or formulas: Google may visit the addresses in them when it opens the file. What was found:",
+    ...all.slice(0, 6).map((x) => `• ${clip(x.replace(/\s+/g, " "), 200)}`),
+    ...(all.length > 6 ? [`… and ${all.length - 6} more.`] : []),
+    "An address can also be written in pieces that do not show here: read the whole text in the app before approving.",
+  ].join("\n");
 }
 
 const isDriveWrite = (a: any): boolean => a?.toolName === "drive_change" || a?.toolName === "drive_create";
@@ -207,6 +205,7 @@ async function describeDrive(deps: HeldActionsDeps, a: any): Promise<string> {
   return [
     `⏸ Google Drive — ${a.agentId} wants to ${what}${where ? ` in ${where}` : ""}`,
     p?.problem ? `⚠ ${clip(String(p.problem), 300)}` : "",
+    p?.unread || (!p && a.toolName === "drive_create") ? "⚠ Google could not be asked about the folder or who sees it." : "",
     lines.join("\n"),
     args.action === "rename" ? `New name: ${clip(String(args.name ?? ""), 200)}` : "",
     p?.folder ? `${args.action === "move" ? "To the folder" : "In the folder"}: ${clip(String(p.folder.name), 120)} (${seenBy(p.folder.others)})` : args.folder ? `Folder: ${clip(String(args.folder), 200)}` : "",

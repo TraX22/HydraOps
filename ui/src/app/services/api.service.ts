@@ -635,6 +635,8 @@ export interface HeldPreview {
     source?: { name: string; size: number; path: string };
     /** The images, HTML or formulas of a new file that could make Google visit an address. */
     reaches?: string[];
+    /** Google could not be asked: the account, the folder and who sees it are missing here. */
+    unread?: boolean;
   };
   /** service: the recipe was written by the agent (services_recipe_install), not taken from the catalog. */
   written?: boolean;

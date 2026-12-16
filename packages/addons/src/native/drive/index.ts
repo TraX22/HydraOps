@@ -167,54 +167,55 @@ export function driveCreateProblem(a: any): string | null {
   return null;
 }
 
+/** Where a cell may begin, whatever separates them and however they are quoted. */
+const CELL_MARK = /[,;|\t\r\n\v\f\u0085\u2028\u2029"']/;
+/** What may come before the first character that counts. */
+const CELL_BLANK = /[\s\u200B-\u200F\u2060\uFEFF]/;
+const FORMULA_SIGN = /[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]/;
+
 /**
- * The cells of a CSV text. What separates them is not known here (Google guesses it), so any of
- * the usual marks does; a quoted cell is kept whole, with its line breaks. Null when a quote is
- * never closed: where its cells end is then anyone's guess.
+ * The formulas of a CSV text. Which mark separates its cells is Google's guess, so this reads no
+ * cells: whatever starts with a formula's sign after any mark is one, unless it is a number or
+ * dashes and nothing after it carries on the sum (`-1<line break>*IMAGE(…)` inside quotes). It may
+ * take a text for a formula, never the other way round. One pass, so a long text costs no more.
  */
-function cellsOf(text: string): { cell: string; afterTab: boolean }[] | null {
-  const out: { cell: string; afterTab: boolean }[] = [];
-  let cell = "", quoted = false, afterTab = false;
-  const end = (mark: string) => { out.push({ cell, afterTab }); cell = ""; afterTab = mark === "\t"; };
+function formulasOf(text: string): string[] {
+  const found: string[] = [];
+  let start = true;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
-    if (quoted) {
-      if (c !== '"') cell += c;
-      else if (text[i + 1] === '"') { cell += c; i++; }
-      else quoted = false;
-    } else if (c === '"' && !cell) quoted = true;
-    else if (",;|\t\r\n".includes(c)) end(c);
-    else cell += c;
+    if (CELL_MARK.test(c)) { start = true; continue; }
+    if (CELL_BLANK.test(c)) continue;
+    if (start && FORMULA_SIGN.test(c)) {
+      let end = i + 1;
+      while (end < text.length && !CELL_MARK.test(text[end])) end++;
+      const plain = /^(?:[+-][$€£]?[\d.\s]*\d[\d.\s]*%?|-+)\s*$/.test(text.slice(i, Math.min(end, i + 60))) && end - i <= 60;
+      let next = end;
+      if (text[next] === '"' || text[next] === "'") next++;
+      const closed = next >= text.length || (CELL_MARK.test(text[next]) && text[next] !== '"' && text[next] !== "'");
+      while (next < text.length && (CELL_MARK.test(text[next]) || CELL_BLANK.test(text[next]) || /[\d.%$€£]/.test(text[next]))) next++;
+      if (!plain || !closed || /[*/^&<>=]/.test(text[next] ?? "")) found.push(text.slice(i, i + 300).split(/[\r\n]/)[0]);
+    }
+    start = false;
   }
-  if (quoted) return null;
-  end("");
-  return out;
+  return found;
 }
 
 /**
  * What in this text could make Google go out to an address when it turns it into a document or a
  * sheet: an image or HTML in Markdown, a formula in CSV (IMAGE, IMPORTXML…, whose names change
  * with the account's language, so any formula counts). The address can carry data away though
- * nobody else sees the file. Empty when there is nothing.
+ * nobody else sees the file. Empty when there is nothing; otherwise every address of the whole
+ * text first, since an image or a formula may name one written elsewhere, then the beginning of
+ * each image, tag or formula. An address can also be written in pieces: this list is a help to
+ * the user, not the reason the call waits.
  */
 export function reachesOut(a: any): string[] {
   const text = String(a?.text ?? "");
-  let found: string[] = [];
-  if (a?.kind === "document" && /!\[|<[a-z!/?]/i.test(text)) {
-    // An image may name its address elsewhere in the text: `![a][r]` … `[r]: http://…`.
-    found = text.match(/!\[[^\]]*\]?(?:\([^)]*\)?|\[[^\]]*\]?)?|<[a-z!/?][^>]*>?|^\s*\[[^\]\n]+\]:[^\n]*/gim) ?? [text];
-  } else if (a?.kind === "sheet") {
-    const cells = cellsOf(text);
-    if (!cells) return /[=+\-@＝＋－＠]/.test(text) ? [text.trim()] : [];
-    for (const { cell, afterTab } of cells) {
-      const c = cell.replace(/^[\s"​-‏⁠]+/, "").trim();
-      // A sign starts a formula too (`+1*IMAGE(…)`), unless the whole cell is a number or only dashes.
-      const formula = /^[=+\-@＝＋－＠]/.test(c) && !/^[+-]?[$€£]?\d[\d.,\s]*%?$/.test(c) && !/^-+$/.test(c);
-      // A tab may be only a space inside a formula: `-1<tab>*IMAGE(…)`.
-      if (formula || (afterTab && /^[*/^&<>]/.test(c))) found.push(c);
-    }
-  }
-  return [...new Set(found.map((x) => x.trim()).filter(Boolean))];
+  const found: string[] = a?.kind === "document" ? text.match(/!\[[^\n]{0,200}|<[a-z!/?][^\n>]{0,200}>?/gi) ?? [] : a?.kind === "sheet" ? formulasOf(text) : [];
+  if (!found.length) return [];
+  const addresses = text.match(/(?:\b[a-z][a-z\d+.-]{0,20}:)?\/\/[^\s"'<>)\]]+/gi) ?? [];
+  return [...new Set([...addresses, ...found].map((x) => x.trim()).filter(Boolean))];
 }
 
 export const driveCreateTool: HydraTool = {
