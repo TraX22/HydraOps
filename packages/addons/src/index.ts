@@ -24,6 +24,7 @@ import { xDmTool } from './native/x/dm.js';
 import { xListsTool, xExploreTool } from './native/x/lists.js';
 import { gmailAccountsTool, gmailSearchTool, gmailReadTool, gmailDraftTool, gmailSendTool, gmailOrganizeTool, gmailTidyTool } from './native/gmail/index.js';
 import { driveTools } from './native/drive/index.js';
+export { reachesOut as driveReachesOut } from './native/drive/index.js';
 import { delegateTaskTool } from './native/delegate_task/index.js';
 import { rememberTool } from './native/remember/index.js';
 import { recallTool } from './native/recall/index.js';

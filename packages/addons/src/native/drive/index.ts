@@ -168,16 +168,53 @@ export function driveCreateProblem(a: any): string | null {
 }
 
 /**
- * Whether Google, turning this text into a document or a sheet, could go out to an address
- * written in it: an image or HTML in Markdown, a formula in CSV (IMAGE, IMPORTXML…, whose names
- * change with the account's language, so any formula counts). The address can carry data away
- * though nobody else sees the file.
+ * The cells of a CSV text. What separates them is not known here (Google guesses it), so any of
+ * the usual marks does; a quoted cell is kept whole, with its line breaks. Null when a quote is
+ * never closed: where its cells end is then anyone's guess.
  */
-export function reachesOut(a: any): boolean {
+function cellsOf(text: string): { cell: string; afterTab: boolean }[] | null {
+  const out: { cell: string; afterTab: boolean }[] = [];
+  let cell = "", quoted = false, afterTab = false;
+  const end = (mark: string) => { out.push({ cell, afterTab }); cell = ""; afterTab = mark === "\t"; };
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c !== '"') cell += c;
+      else if (text[i + 1] === '"') { cell += c; i++; }
+      else quoted = false;
+    } else if (c === '"' && !cell) quoted = true;
+    else if (",;|\t\r\n".includes(c)) end(c);
+    else cell += c;
+  }
+  if (quoted) return null;
+  end("");
+  return out;
+}
+
+/**
+ * What in this text could make Google go out to an address when it turns it into a document or a
+ * sheet: an image or HTML in Markdown, a formula in CSV (IMAGE, IMPORTXML…, whose names change
+ * with the account's language, so any formula counts). The address can carry data away though
+ * nobody else sees the file. Empty when there is nothing.
+ */
+export function reachesOut(a: any): string[] {
   const text = String(a?.text ?? "");
-  if (a?.kind === "document") return /!\[|<[a-z!/?]/i.test(text);
-  if (a?.kind === "sheet") return /(?:^|[,;\t\r\n"'|])\s*(?:=|[+\-@]\s*[^\s\d.,;])/.test(text);
-  return false;
+  let found: string[] = [];
+  if (a?.kind === "document" && /!\[|<[a-z!/?]/i.test(text)) {
+    // An image may name its address elsewhere in the text: `![a][r]` … `[r]: http://…`.
+    found = text.match(/!\[[^\]]*\]?(?:\([^)]*\)?|\[[^\]]*\]?)?|<[a-z!/?][^>]*>?|^\s*\[[^\]\n]+\]:[^\n]*/gim) ?? [text];
+  } else if (a?.kind === "sheet") {
+    const cells = cellsOf(text);
+    if (!cells) return /[=+\-@＝＋－＠]/.test(text) ? [text.trim()] : [];
+    for (const { cell, afterTab } of cells) {
+      const c = cell.replace(/^[\s"​-‏⁠]+/, "").trim();
+      // A sign starts a formula too (`+1*IMAGE(…)`), unless the whole cell is a number or only dashes.
+      const formula = /^[=+\-@＝＋－＠]/.test(c) && !/^[+-]?[$€£]?\d[\d.,\s]*%?$/.test(c) && !/^-+$/.test(c);
+      // A tab may be only a space inside a formula: `-1<tab>*IMAGE(…)`.
+      if (formula || (afterTab && /^[*/^&<>]/.test(c))) found.push(c);
+    }
+  }
+  return [...new Set(found.map((x) => x.trim()).filter(Boolean))];
 }
 
 export const driveCreateTool: HydraTool = {
@@ -188,7 +225,7 @@ export const driveCreateTool: HydraTool = {
   // A new file is seen by nobody but the user, so it waits for no approval. In a folder other
   // people see it would reach them: the API refuses that without `shared`, and `shared` waits.
   // One that makes Google fetch an address waits too, when the task has read outside content.
-  risk: (args) => (driveCreateProblem(args) ? {} : args?.shared === true ? { sensitive: true, approval: "always" } : reachesOut(args) ? { sensitive: true } : {}),
+  risk: (args) => (driveCreateProblem(args) ? {} : args?.shared === true ? { sensitive: true, approval: "always" } : reachesOut(args).length ? { sensitive: true } : {}),
   description:
     "Put something new in the user's Google Drive: a `folder`, a Google `document` (from Markdown `text`), a Google `sheet` (from CSV `text`), a `text` file (.txt, .md, .csv, .json…), or a `file` of this task or attached by the user, uploaded as it is (up to 7 MB). " +
     "Not held for approval: the user alone sees it, and nothing already there changes. In a folder shared with other people it does wait for approval, and the answer says how to ask. Never overwrites: the same name twice makes two files, so search first if it may exist.",

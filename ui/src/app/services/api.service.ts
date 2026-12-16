@@ -633,6 +633,8 @@ export interface HeldPreview {
     files?: { id: string; name: string; type: string; folder: boolean; link?: string; others?: string[] | null; missing?: boolean }[];
     folder?: { name: string; others: string[] | null };
     source?: { name: string; size: number; path: string };
+    /** The images, HTML or formulas of a new file that could make Google visit an address. */
+    reaches?: string[];
   };
   /** service: the recipe was written by the agent (services_recipe_install), not taken from the catalog. */
   written?: boolean;

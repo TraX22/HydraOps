@@ -163,6 +163,25 @@ async function describeGmailTidy(deps: HeldActionsDeps, a: any): Promise<string>
   ].join("\n\n");
 }
 
+/**
+ * What in a new Drive file could make Google visit an address, taken by the API from the whole
+ * text (the notice only carries its beginning). A creation outside a shared folder is held for
+ * nothing else, so without the API's answer the warning still goes.
+ */
+function driveReaches(a: any, p: any): string {
+  if (a.toolName !== "drive_create") return "";
+  const all: string[] = Array.isArray(p?.reaches) ? p.reaches.map(String) : [];
+  if (!all.length && (p || a.args?.shared === true || !a.args?.text)) return "";
+  // The address is what matters, and it may be far into a long formula.
+  const short = (x: string) => {
+    const urls = x.match(/https?:\/\/[^\s"'<>)]+/gi) ?? [];
+    return x.length <= 140 ? x : `${clip(x, 60)}${urls.length ? ` (goes to ${clip(urls.join(" , "), 150)})` : ""}`;
+  };
+  const list = all.slice(0, 6).map((x) => `• ${short(x.replace(/\s+/g, " "))}`);
+  if (all.length > 6) list.push(`… and ${all.length - 6} more: open the app to see them before approving.`);
+  return ["⚠ Its text has images, HTML or formulas: Google may visit the addresses in them when it opens the file. Check them before approving.", ...(list.length ? list : ["They could not be listed here: see them in the app."])].join("\n");
+}
+
 const isDriveWrite = (a: any): boolean => a?.toolName === "drive_change" || a?.toolName === "drive_create";
 /** Who else sees a file or a folder, as the API reads it: nobody, a list, or not told by Google. */
 const seenBy = (others: unknown): string => (!Array.isArray(others) ? "Google does not say who else sees it" : others.length ? `seen by ${clip(others.slice(0, 5).map(String).join(", "), 200)}${others.length > 5 ? ` and ${others.length - 5} more` : ""}` : "only you see it");
@@ -192,7 +211,9 @@ async function describeDrive(deps: HeldActionsDeps, a: any): Promise<string> {
     args.action === "rename" ? `New name: ${clip(String(args.name ?? ""), 200)}` : "",
     p?.folder ? `${args.action === "move" ? "To the folder" : "In the folder"}: ${clip(String(p.folder.name), 120)} (${seenBy(p.folder.others)})` : args.folder ? `Folder: ${clip(String(args.folder), 200)}` : "",
     p?.source ? `File: ${clip(String(p.source.name), 120)}, ${Math.max(1, Math.round(Number(p.source.size) / 1024))} KB` : args.file ? `File: ${clip(String(args.file), 200)}` : "",
+    driveReaches(a, p),
     args.text ? clip(String(args.text), 1200) : "",
+    String(args.text ?? "").length > 1200 ? `(${String(args.text).length - 1200} more characters are not shown here: the app shows the whole text.)` : "",
     `${args.action === "trash" ? "Google empties the bin after 30 days; until then you can recover them. " : ""}Expires in 24 h.`,
   ].filter(Boolean).join("\n\n");
 }

@@ -148,6 +148,7 @@ import { IconComponent } from '../icon/icon.component';
             <div class="cal-row"><span class="cal-label">{{ 'chat.held.drive.file' | translate }}</span>{{ d.file }}</div>
           }
           @if (d.text) { <div class="post-part"><div class="post-body drive-text"><pre class="post-text">{{ d.text }}</pre></div></div> }
+          @if (d.action === 'create' && drivePreview()?.reaches?.length) { <p class="post-warn">{{ 'chat.held.drive.note.createOwn' | translate }}</p> }
           @if (drivePreview()?.problem; as why) { <p class="post-warn">{{ why }}</p> }
           <p class="post-cost">{{ ('chat.held.drive.note.' + d.action) | translate }}</p>
         </div>

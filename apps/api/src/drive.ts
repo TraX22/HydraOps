@@ -17,6 +17,7 @@ import path from "node:path";
 import { eq } from "drizzle-orm";
 import { askAboutPendingAction, createPendingAction, systemConfigs, tasks } from "@hydraops/db";
 import { storageDir } from "@hydraops/config";
+import { driveReachesOut } from "@hydraops/addons";
 
 const CONFIG_KEY = "drive_config";
 /** What an agent may ask for reading; `people` is for the approval card only. */
@@ -81,6 +82,8 @@ export interface DrivePreview {
   folder?: { name: string; others: string[] | null };
   /** The file of HydraOps that is uploaded. */
   source?: { name: string; size: number; path: string };
+  /** The images, HTML or formulas of a new file that could make Google visit an address. */
+  reaches?: string[];
 }
 
 export function mountDrive(api: express.Router, { db, sameSiteOnly, callbackParams, saveGoogleClient, callbackPage, claimApprovedCall, googleQuestion }: DriveDeps): { preview: (row: any) => Promise<DrivePreview> } {
@@ -290,6 +293,10 @@ export function mountDrive(api: express.Router, { db, sameSiteOnly, callbackPara
   /** What a held drive_create or drive_change is about, read from the STORED call: names in place of ids, and who else sees them. */
   async function preview(row: any): Promise<DrivePreview> {
     const args = row.args && typeof row.args === "object" ? row.args : {};
+    const reaches = row.toolName === "drive_create" ? driveReachesOut(args) : [];
+    return { ...(await describe(row, args)), ...(reaches.length ? { reaches } : {}) };
+  }
+  async function describe(row: any, args: any): Promise<DrivePreview> {
     let account: any;
     try { account = await accountFor(String(row.agentId ?? "").toLowerCase(), args.account); }
     catch (e: any) { return { problem: e?.message || "The account cannot be used." }; }
