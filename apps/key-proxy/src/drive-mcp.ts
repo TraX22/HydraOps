@@ -1,7 +1,8 @@
 /**
  * drive-mcp.ts — Google Drive through Google's own MCP server, the road Google's terms ask of
  * a tool driven by an AI agent. There is no other one here: what the server does not do,
- * HydraOps does not do in Drive.
+ * HydraOps does not do in Drive. A file too large for a request to it goes through the same
+ * server with Google's own gwscli, when the user has installed it (gwscli.ts).
  *
  * A closed table of operations: the ones that read (search, info, people, read, download) and
  * the ones that write (create, rename, move, replace, trash). What the caller gives is checked
@@ -13,6 +14,7 @@ import { readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { resultsDir, storageDir, uploadsDir } from "@hydraops/config";
 import { GoogleMcpError, runTool, type GoogleAnswer, type GoogleMcpServer } from "./google-mcp.js";
+import { DriveParamError, downloadLarge, uploadLarge, whyNotLarge } from "./gwscli.js";
 
 const SERVER: GoogleMcpServer = { product: "Drive", url: () => (process.env.GOOGLE_DRIVE_MCP_BASE || "https://drivemcp.googleapis.com/mcp/v1").replace(/\/$/, "") };
 
@@ -23,7 +25,9 @@ export const UPLOAD_MAX_BYTES = 7 * 1024 * 1024;
 const PAGE_MAX = 50;
 const ID_RE = /^[A-Za-z0-9_-]{5,200}$/;
 
-export class DriveParamError extends Error { constructor(public code: string, message: string) { super(message); } }
+export { DriveParamError };
+/** What a long transfer answers to: the user's answer to a question of Google's, and the signal that stops it. */
+export interface Run { answer?: GoogleAnswer; signal?: AbortSignal }
 
 /** A file or a folder, as the rest of HydraOps sees it. */
 export interface DriveFile {
@@ -150,7 +154,7 @@ export async function othersWith(token: string, id: string, me: string): Promise
   return [...new Set(who)].sort((a, b) => width(a) - width(b));
 }
 
-export async function readOp(token: string, op: DriveReadOp, p: Record<string, unknown>, me = ""): Promise<any> {
+export async function readOp(token: string, op: DriveReadOp, p: Record<string, unknown>, me = "", signal?: AbortSignal): Promise<any> {
   if (op === "search") {
     const n = Math.round(Number(p.limit));
     const text = str(p.text).trim() || str(p.name).trim();
@@ -190,17 +194,33 @@ export async function readOp(token: string, op: DriveReadOp, p: Record<string, u
     return { file, text };
   }
   // download
-  if (file.size !== undefined && file.size > DOWNLOAD_MAX_BYTES) throw new DriveParamError("too_large", `"${file.name}" is ${(file.size / 1024 / 1024).toFixed(1)} MB and Google's Drive MCP server gives files up to ${DOWNLOAD_MAX_BYTES / 1024 / 1024} MB. The user opens it in Drive${file.link ? `: ${file.link}` : "."}`);
   const native = file.type.startsWith("application/vnd.google-apps.");
   const wanted = str(p.as);
   if (wanted && !native) throw new DriveParamError("bad_format", `"${file.name}" is not a Google document: it is saved as it is, without \`as\`.`);
   if (wanted && !AS[wanted]) throw new DriveParamError("bad_format", `A Google document is saved as ${Object.keys(AS).join(", ")}, or in its Office form when \`as\` is not given.`);
+  if (file.size !== undefined && file.size > DOWNLOAD_MAX_BYTES) {
+    const why = await whyNotLarge("down", file.name, file.size, DOWNLOAD_MAX_BYTES);
+    const inBrowser = `The user downloads it in the browser${file.link ? `: ${file.link}` : "."}`;
+    if (why) throw new DriveParamError(why.code, `${why.message} ${why.code === "needs_gwscli" ? `Or: ${inBrowser[0].toLowerCase()}${inBrowser.slice(1)}` : inBrowser}`);
+    const saved = await downloadLarge(token, id, file.size, await taskFolder(p.into), { signal }).catch((e) => {
+      throw e instanceof DriveParamError && e.code === "download_too_slow" ? new DriveParamError(e.code, `${e.message} ${inBrowser}`) : e;
+    });
+    return { file, saved: path.basename(saved), type: file.type };
+  }
   const form = native ? (wanted ? AS[wanted] : EXPORTS[file.type]) : undefined;
   if (native && !form) throw new DriveParamError("bad_format", `"${file.name}" (${file.type}) has no form that can be saved. The user opens it in Drive${file.link ? `: ${file.link}` : "."}`);
   const out = await call(token, "download_file_content", { fileId: id, ...(form ? { exportMimeType: form.mime } : {}) }, 110_000);
   if (typeof out?.content !== "string") throw new GoogleMcpError("failed", `Google's Drive MCP server gave no content for "${file.name}".`, 502);
   const name = form && !file.name.toLowerCase().endsWith(form.ext) ? `${file.name}${form.ext}` : file.name;
   return { file: { ...file, name }, content: out.content, type: str(out.mimeType) || form?.mime || file.type };
+}
+
+/** The folder of a task ("results/<task>", as the API names it), where a large file is left for the tool that asked. */
+async function taskFolder(v: unknown): Promise<string> {
+  const real = /^results\/[A-Za-z0-9_-]{1,64}$/.test(str(v)) ? await realpath(path.join(storageDir, str(v))).catch(() => "") : "";
+  const root = await realpath(resultsDir).catch(() => "");
+  if (!real || !root || !real.startsWith(root + path.sep)) throw new DriveParamError("no_folder", "This task has no folder to save the file into.");
+  return real;
 }
 
 // ─── Writing ────────────────────────────────────────────────────────────────
@@ -226,18 +246,29 @@ function titleOf(v: unknown): string {
  * A file of HydraOps to upload, by its path inside the storage folder as the API resolved it
  * ("uploads/<name>", "results/<task>/<name>"). Read here only from those two folders, whatever
  * the path says or links to. `unchangedSince`: for a call the user approved, the moment it was
- * proposed; a file written over since then is not the one they saw.
+ * proposed; a file written over since then is not the one they saw. One too large for a request
+ * is not read here: it comes back as `large`, for gwscli.
  */
-async function sourceFile(v: unknown, unchangedSince?: unknown): Promise<{ name: string; bytes: Buffer }> {
+interface Source { name: string; bytes?: Buffer; large?: { path: string; size: number; unchanged: () => Promise<void> } }
+async function sourceFile(v: unknown, unchangedSince?: unknown): Promise<Source> {
   const rel = str(v).replace(/\\/g, "/");
   const name = path.posix.basename(rel).replace(/^\d{13}-/, ""); // the upload time the chat puts before an attachment's name
   const real = rel ? await realpath(path.join(storageDir, rel)).catch(() => "") : "";
   const roots = await Promise.all([uploadsDir, resultsDir].map((d) => realpath(d).catch(() => "")));
   const st = real && roots.some((r) => r && real.startsWith(r + path.sep)) ? await stat(real).catch(() => null) : null;
   if (!st?.isFile()) throw new DriveParamError("no_such_file", `"${name.slice(0, 80)}" is not a file of this task or one attached in HydraOps.`);
-  if (st.size > UPLOAD_MAX_BYTES) throw new DriveParamError("too_large", `"${name}" is ${(st.size / 1024 / 1024).toFixed(1)} MB and Google's Drive MCP server takes files up to ${UPLOAD_MAX_BYTES / 1024 / 1024} MB. The user can upload it from the browser.`);
-  const bytes = await readFile(real), after = await stat(real);
-  if (typeof unchangedSince === "number" && Math.max(after.mtimeMs, after.ctimeMs) > unchangedSince) throw new DriveParamError("file_changed", `"${name}" changed after this was proposed to the user, so it is not what they approved. Propose it again.`);
+  const unchanged = async () => {
+    const after = await stat(real);
+    if (typeof unchangedSince === "number" && Math.max(after.mtimeMs, after.ctimeMs) > unchangedSince) throw new DriveParamError("file_changed", `"${name}" changed after this was proposed to the user, so it is not what they approved. Propose it again.`);
+  };
+  if (st.size > UPLOAD_MAX_BYTES) {
+    const why = await whyNotLarge("up", name, st.size, UPLOAD_MAX_BYTES);
+    if (why) throw why;
+    await unchanged();
+    return { name, large: { path: real, size: st.size, unchanged } };
+  }
+  const bytes = await readFile(real);
+  await unchanged();
   return { name, bytes };
 }
 const asText = (v: unknown): string => {
@@ -260,9 +291,10 @@ async function folderFor(token: string, v: unknown): Promise<{ id: string; name:
  * because a new file is the user's alone. In a folder other people see it would be theirs too,
  * so there it is made only with `shared`, which the API passes for a call the user approved.
  */
-async function create(token: string, p: Record<string, unknown>, me: string, answer?: GoogleAnswer): Promise<any> {
+async function create(token: string, p: Record<string, unknown>, me: string, { answer, signal }: Run): Promise<any> {
   const kind = str(p.kind);
   const args: Record<string, unknown> = {};
+  let large: Source["large"];
   if (kind === "folder") Object.assign(args, { title: titleOf(p.name), contentMimeType: FOLDER });
   else if (kind === "document" || kind === "sheet") {
     const text = asText(p.text);
@@ -277,7 +309,8 @@ async function create(token: string, p: Record<string, unknown>, me: string, ans
     const src = await sourceFile(p.source, p.unchangedSince);
     const given = str(p.name).trim() ? titleOf(p.name) : src.name, ext = extOf(src.name);
     const name = ext && extOf(given) !== ext ? `${given}${ext}` : given;
-    Object.assign(args, { title: name, base64Content: src.bytes.toString("base64"), contentMimeType: typeOf(name), disableConversionToGoogleType: true });
+    large = src.large;
+    Object.assign(args, { title: name, ...(src.bytes ? { base64Content: src.bytes.toString("base64") } : {}), contentMimeType: typeOf(name), disableConversionToGoogleType: true });
   } else throw new DriveParamError("bad_kind", `"${kind.slice(0, 40)}" is not something to create; use folder, document, sheet, text or file.`);
 
   let folder: { id: string; name: string } | undefined;
@@ -291,14 +324,14 @@ async function create(token: string, p: Record<string, unknown>, me: string, ans
     }
     args.parentId = folder.id;
   }
-  const made = toFile(await call(token, "create_file", args, 180_000, answer));
+  const made = toFile(large ? await uploadLarge(token, "create_file", large, args as Record<string, string | true>, { answer, signal }) : await call(token, "create_file", args, 180_000, answer));
   if (!made.id) throw new GoogleMcpError("failed", "Google's Drive MCP server did not say what it created.", 502);
   return { file: made, ...(folder ? { folder } : {}) };
 }
 
 const MOVE_TO_ROOT = "An account that reaches only HydraOps' files cannot move one to the top of My Drive; it can move it to a folder HydraOps created.";
-export async function writeOp(token: string, op: DriveWriteOp, p: Record<string, unknown>, me: string, answer?: GoogleAnswer): Promise<any> {
-  if (op === "create") return create(token, p, me, answer);
+export async function writeOp(token: string, op: DriveWriteOp, p: Record<string, unknown>, me: string, answer?: GoogleAnswer, signal?: AbortSignal): Promise<any> {
+  if (op === "create") return create(token, p, me, { answer, signal });
   const id = fileId(p.id);
   if (op === "trash") { await call(token, "trash_file", { fileId: id }, 60_000, answer); return { id }; }
   if (op === "rename") { await call(token, "update_file", { fileId: id, title: titleOf(p.name) }, 60_000, answer); return { id }; }
@@ -321,7 +354,8 @@ export async function writeOp(token: string, op: DriveWriteOp, p: Record<string,
   if (str(p.source)) {
     const src = await sourceFile(p.source, p.unchangedSince);
     if (extOf(file.name) && extOf(src.name) !== extOf(file.name)) throw new DriveParamError("other_kind", `"${src.name}" is not the same kind of file as "${file.name}": upload it as a new file instead.`);
-    content = { base64Content: src.bytes.toString("base64"), contentMimeType: file.type };
+    if (src.large) { await uploadLarge(token, "upload_file_revision", src.large, { fileId: id, contentMimeType: file.type }, { answer, signal }); return { id }; }
+    content = { base64Content: src.bytes!.toString("base64"), contentMimeType: file.type };
   } else {
     if (!PLAIN.test(file.type)) throw new DriveParamError("other_kind", `"${file.name}" is not a text file: it is replaced with a \`file\`, not with \`text\`.`);
     if (!asText(p.text)) throw new DriveParamError("bad_text", "The new version needs its `text` or a `file`.");

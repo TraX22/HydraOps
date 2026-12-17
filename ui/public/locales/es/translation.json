@@ -1321,6 +1321,21 @@
       "refused": "El servidor de Drive de Google rechazó esta cuenta. En el proyecto de Google Cloud de tu cliente, activá la Google Drive API y la Google Drive MCP API y revisá que el cliente tenga marcada la casilla «Use this client for an AI-powered agent».",
       "checkAgain": "Revisar de nuevo",
       "disconnectConfirm": "¿Desconectar {{email}} de Drive? Sus tokens de Drive se borran de acá y ningún agente podrá usarla hasta que la conectes de nuevo. Gmail no se toca.",
+      "large": {
+        "title": "Archivos grandes",
+        "missing": "sin instalar",
+        "hint": "El servidor de Google les recibe a los agentes archivos de hasta 7 MB y les entrega de hasta 10 MB. Con gwscli, el programa del propio Google, suben hasta 1 GB y bajan lo que llegue en alrededor de un minuto, que es el tiempo que gwscli le da a una descarga. Es opcional.",
+        "signed": "Se descarga de Google (unos 12 MB) y se instala solo si trae la firma de Google. Sus informes de uso a Google quedan apagados.",
+        "unsigned": "Se descarga de Google (unos 12 MB). Para Linux, Google no publica una firma ni una suma de control con las que compararlo: lo que lo respalda es la conexión segura con la dirección de Google. Sus informes de uso a Google quedan apagados.",
+        "unsupported": "Google no publica una versión que HydraOps pueda usar en este sistema.",
+        "install": "Instalar gwscli",
+        "installing": "Instalando…",
+        "update": "Actualizar gwscli",
+        "check": "Buscar una versión más nueva",
+        "latest": "Tenés la última.",
+        "remove": "Quitar",
+        "removeConfirm": "¿Quitar gwscli? Los agentes vuelven a archivos de hasta 7 MB para subir y 10 MB para bajar."
+      },
       "approvalHint": "Buscar, leer, descargar y crear archivos nuevos no piden aprobación. Cambiar el nombre, mover, reemplazar, mandar a la papelera y poner algo en una carpeta que ve otra gente esperan siempre la tuya. Un archivo puede haberlo escrito otra persona, así que lo leído les llega a los agentes como contenido ajeno.",
       "errors": {
         "scope_missing": "Google no concedió el acceso a Drive. Conectá de nuevo y marcá el permiso.",

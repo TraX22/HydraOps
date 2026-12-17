@@ -556,7 +556,12 @@ export interface DriveAccount {
   /** The agents allowed to use this account (kept by the API). */
   agents: string[];
 }
+/** Google's gwscli, which carries the files too large for a request. `signed`: its signature is checked on this system. */
+export interface DriveGwscli { supported: boolean; source?: string; signed: boolean; maxBytes: number; installed?: { version: string; sha256: string; size: number; installedAt: string } }
 export interface DriveIntegration {
+  gwscli?: DriveGwscli;
+  /** Only in the answer to `check`: Google has a newer one. */
+  gwscliUpdate?: boolean;
   enabled: boolean;
   /** Whether there is a Google OAuth client: the one Gmail uses too. */
   appConfigured: boolean;
@@ -1721,6 +1726,10 @@ export class ApiService {
   }
   checkDriveAccount(id: string): Observable<DriveIntegration> {
     return this.http.post<DriveIntegration>(`${this.base}/system/integrations/drive/check`, { id });
+  }
+  /** Installs Google's gwscli (a download from Google), asks whether there is a newer one, or removes it. */
+  driveGwscli(action: 'install' | 'check' | 'remove'): Observable<DriveIntegration> {
+    return this.http.post<DriveIntegration>(`${this.base}/system/integrations/drive/gwscli`, { action });
   }
   disconnectDriveAccount(id: string): Observable<DriveIntegration> {
     return this.http.post<DriveIntegration>(`${this.base}/system/integrations/drive/disconnect`, { id });

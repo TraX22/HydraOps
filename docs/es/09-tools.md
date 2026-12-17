@@ -373,9 +373,9 @@ Dale al agente las herramientas en la vista Agentes (una línea `drive` le da to
 
 - `drive_search`: archivos y carpetas por palabras del nombre o del contenido, por tipo, por carpeta, por fecha, compartidos con vos o destacados; o lo que hay en una carpeta.
 - `drive_read`: el texto de un documento, una planilla, una presentación, un PDF o un archivo de texto. De una planilla de Google también puede leer una pestaña o unas celdas, con sus fórmulas.
-- `drive_download`: guarda el archivo en la tarea; lo recibís debajo de la respuesta. Hasta **10 MB**, que es el límite de Google en este servidor. Un documento, una planilla o una presentación de Google se guarda como `.docx`, `.xlsx` o `.pptx`, o como PDF, texto o CSV si lo pedís.
+- `drive_download`: guarda el archivo en la tarea; lo recibís debajo de la respuesta. Hasta **10 MB**, que es el límite de Google en este servidor; para los más grandes, mirá [Archivos grandes](#4-archivos-grandes). Un documento, una planilla o una presentación de Google se guarda como `.docx`, `.xlsx` o `.pptx`, o como PDF, texto o CSV si lo pedís.
 
-- `drive_create`: algo nuevo. Una carpeta, un documento de Google, una planilla de Google, un archivo de texto o un archivo del chat (uno que adjuntaste o uno que hizo el agente), subido tal cual. Hasta **7 MB**, que es lo que acepta el servidor de Google.
+- `drive_create`: algo nuevo. Una carpeta, un documento de Google, una planilla de Google, un archivo de texto o un archivo del chat (uno que adjuntaste o uno que hizo el agente), subido tal cual. Hasta **7 MB**, que es lo que acepta el servidor de Google; para los más grandes, mirá [Archivos grandes](#4-archivos-grandes).
 - `drive_append`: filas debajo de la última de una planilla de Google, o texto al final de un documento de Google. Nunca escribe encima de nada.
 - `drive_edit`: celdas de una planilla de Google, o un texto de un documento de Google, cambiado en todos los lugares donde aparece.
 - `drive_change`: cambiarle el nombre a un archivo, mover algunos a una carpeta, reemplazar uno por una versión nueva o mandar algunos a la papelera. Solo se pueden reemplazar los archivos que se subieron, no los documentos, planillas o presentaciones de Google.
@@ -395,6 +395,18 @@ Un archivo puede haberlo escrito otra persona, así que lo leído queda marcado 
 Lo que un agente escribe en una celda queda como texto o como número; es una fórmula solo cuando el agente la pide, y entonces la tarjeta lo dice. Solo se editan en el lugar las planillas y los documentos del propio Google: un archivo de Excel o de Word se descarga, se cambia y se vuelve a subir como versión nueva.
 
 En una planilla creada a partir de un texto, HydraOps escribe los números con decimales por su cuenta, con la Google Sheets API. Si no tenés activada esa API y tu cuenta de Google usa coma decimal, Google los lee mal (14.99 queda como texto y 1.5 se vuelve una fecha); el agente te avisa cuando eso puede haber pasado. Con **Solo los archivos de HydraOps**, Google no deja mover un archivo a la raíz de Mi unidad, solo a una carpeta que haya creado HydraOps.
+
+### 4. Archivos grandes
+
+Un video, un modelo 3D o una grabación larga no entran en lo que el servidor de Google les recibe a los agentes. Para esos está **gwscli**, el programa del propio Google, que pasa por el mismo servidor en partes. Es opcional. En **Herramientas → Google Drive → Archivos grandes** apretá **Instalar gwscli**: HydraOps lo descarga de Google (unos 12 MB) y los agentes lo usan solos cuando un archivo lo necesita. Lo demás no cambia: las mismas herramientas, los mismos permisos y las mismas aprobaciones.
+
+- **Subir**: hasta **1 GB** por archivo, en no más de 20 minutos.
+- **Bajar**: lo que llegue en alrededor de **un minuto**, que es el tiempo que gwscli le da a una descarga y no se puede cambiar. Con 100 Mbps son unos 600 MB; con 20 Mbps, unos 120 MB. Si no llega a tiempo no se guarda nada, y el agente te da el enlace para bajarlo desde el navegador.
+- El disco necesita lugar para una copia del archivo, que se borra cuando termina la transferencia. Si frenás la tarea, se frena la transferencia.
+
+HydraOps guarda su propia copia de gwscli, aparte de la que puedas tener, y la usa con los informes de uso a Google apagados. **En Windows** se instala solo si trae la firma de Google. **En Linux** no hay con qué compararlo, porque Google no publica ni una firma ni una suma de control: lo que lo respalda es la conexión segura con la dirección de Google. La tarjeta muestra el SHA-256 del archivo, así podés comparar dos computadoras. Si el archivo cambia después de instalado, HydraOps deja de usarlo.
+
+gwscli no se actualiza solo. **Buscar una versión más nueva** le pregunta a Google y, si hay una, te ofrece instalarla.
 
 Si la fila dice que el servidor de Google rechazó la cuenta, mirá [Problemas frecuentes](./14-troubleshooting.md).
 

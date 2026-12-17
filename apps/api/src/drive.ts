@@ -16,7 +16,7 @@ import { realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { eq } from "drizzle-orm";
 import { askAboutPendingAction, createPendingAction, systemConfigs, tasks } from "@hydraops/db";
-import { storageDir } from "@hydraops/config";
+import { postLong, storageDir } from "@hydraops/config";
 import { driveFormulas, driveReachesOut } from "@hydraops/addons";
 
 const CONFIG_KEY = "drive_config";
@@ -59,6 +59,16 @@ async function proxy(method: "GET" | "POST", p: string, body?: unknown, timeoutM
   if (!r.ok) throw Object.assign(new Error(out?.error?.message || `key-proxy answered ${r.status}`), { status: r.status, code: out?.error?.code, ...(out?.error?.question ? { question: out.error.question } : {}) });
   return out;
 }
+/** A large file on its way to or from Drive takes up to 20 minutes in the key-proxy. */
+const TRANSFER_MS = 21 * 60_000;
+/** An operation that may move a large file: it waits for as long as that takes, and `signal` stops it. */
+async function longCall(body: unknown, signal: AbortSignal): Promise<any> {
+  const base = (process.env.KEY_PROXY_URL || "http://127.0.0.1:9099").replace(/\/$/, "");
+  const { ok, status, data } = await postLong(`${base}/drive/call`, body, { timeoutMs: TRANSFER_MS, signal });
+  if (!ok) throw Object.assign(new Error(data?.error?.message || `key-proxy answered ${status}`), { status, code: data?.error?.code, ...(data?.error?.question ? { question: data.error.question } : {}) });
+  return data;
+}
+const TASK_ID = /^[A-Za-z0-9_-]{1,64}$/;
 function failure(res: express.Response, e: any): void {
   res.status(e?.status ?? 503).json({ error: e?.code || "drive_failed", message: e?.message || "The request to Google failed." });
 }
@@ -75,6 +85,8 @@ function idsOf(args: any): string[] | null {
 const WRITERS = new Set(["drive_create", "drive_append", "drive_change", "drive_edit"]);
 /** What drive_append and drive_edit say of the inside of a file. */
 const inside = (a: any) => ({ tab: a.tab, rows: a.rows, text: a.text, range: a.range, values: a.values, formulas: a.formulas === true, find: a.find, replace: a.replace });
+/** The largest file that goes to Google inside a request (the key-proxy's own limit); larger ones need gwscli. */
+const REQUEST_MAX_BYTES = 7 * 1024 * 1024;
 /** How much of what a cell has now is sent to the card. What it will have is never cut: it is what the user approves. */
 const BEFORE_MAX = 500;
 /** What keeps an edit from being possible, told on the card before the user approves it. */
@@ -132,6 +144,22 @@ export function mountDrive(api: express.Router, { db, sameSiteOnly, callbackPara
     try { await run(req, res); } catch (e: any) { failure(res, e); }
   };
   const BASE = "/system/integrations/drive";
+  /**
+   * What stops a transfer: whoever asked for it is gone, or the user stopped the task. The tool
+   * that waits does not hear of the second, so the task is looked at while it lasts.
+   */
+  async function stoppable<T>(res: express.Response, taskId: string | undefined, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const stop = new AbortController();
+    const gone = () => { if (!res.writableFinished) stop.abort(new Error("Nobody waits for this transfer any more.")); };
+    res.once("close", gone);
+    const look = taskId ? setInterval(() => {
+      void db.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, taskId)).limit(1)
+        .then(([t]: any[]) => { if (t?.status === "cancelled") stop.abort(new Error("The user stopped the task.")); }, () => {});
+    }, 2_000) : undefined;
+    try { return await run(stop.signal); }
+    catch (e) { throw stop.signal.aborted ? Object.assign(stop.signal.reason as Error, { status: 409, code: "stopped" }) : e; }
+    finally { clearInterval(look); res.off("close", gone); }
+  }
 
   api.get(BASE, async (_req, res) => { try { res.json(await status()); } catch (e: any) { failure(res, e); } });
 
@@ -162,6 +190,13 @@ export function mountDrive(api: express.Router, { db, sameSiteOnly, callbackPara
   api.post(`${BASE}/cancel`, guarded(async (_req, res) => { await proxy("POST", "/cancel"); res.json(await status()); }));
   // Asks Google's server again, after the user changed something in Google Cloud.
   api.post(`${BASE}/check`, guarded(async (req, res) => { await proxy("POST", "/check", { id: String(req.body?.id ?? "") }, 60_000); res.json(await status()); }));
+  // Google's gwscli, for files too large for a request: installed, checked for a newer one, removed.
+  api.post(`${BASE}/gwscli`, guarded(async (req, res) => {
+    const action = String(req.body?.action ?? "");
+    const { data, ok, status: code } = await postLong(`${(process.env.KEY_PROXY_URL || "http://127.0.0.1:9099").replace(/\/$/, "")}/drive/gwscli`, { action }, { timeoutMs: 7 * 60_000 });
+    if (!ok) throw Object.assign(new Error(data?.error?.message || `key-proxy answered ${code}`), { status: code, code: data?.error?.code });
+    res.json({ ...(await status()), ...(action === "check" ? { gwscliUpdate: data.update === true } : {}) });
+  }));
   api.post(`${BASE}/disconnect`, guarded(async (req, res) => {
     const id = String(req.body?.id ?? "");
     await proxy("POST", "/disconnect", { id });
@@ -201,7 +236,11 @@ export function mountDrive(api: express.Router, { db, sameSiteOnly, callbackPara
     if (!AGENT_READS.has(op)) return res.status(400).json({ error: "unknown_op", message: `"${op.slice(0, 40)}" is not one of the ways to read Drive.` });
     const account = await accountFor(agentId, req.body?.account);
     const params = req.body?.params && typeof req.body.params === "object" ? req.body.params : {};
-    const out = await proxy("POST", "/call", { accountId: account.id, op, params }, 220_000);
+    const taskId = typeof req.body?.taskId === "string" && TASK_ID.test(req.body.taskId) ? req.body.taskId : undefined;
+    // Where a large file is left is said here, never by the caller: the folder of its own task.
+    const out = op === "download"
+      ? await stoppable(res, taskId, (signal) => longCall({ accountId: account.id, op, params: { ...params, into: taskId ? `results/${taskId}` : undefined } }, signal))
+      : await proxy("POST", "/call", { accountId: account.id, op, params }, 220_000);
     console.log(`[api] drive: ${agentId} did ${op} as ${account.email}`);
     res.json({ ok: true, op, account: { id: account.id, email: account.email, level: account.level }, body: out?.body ?? {} });
   }));
@@ -238,7 +277,7 @@ export function mountDrive(api: express.Router, { db, sameSiteOnly, callbackPara
 
   api.post("/drive/write", guarded(async (req, res) => {
     const agentId = String(req.body?.agentId ?? "").trim().toLowerCase();
-    const taskId = typeof req.body?.taskId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(req.body.taskId) ? req.body.taskId : undefined;
+    const taskId = typeof req.body?.taskId === "string" && TASK_ID.test(req.body.taskId) ? req.body.taskId : undefined;
     const toolName = String(req.body?.toolName ?? "");
     const asked = req.body?.args && typeof req.body.args === "object" ? req.body.args : {};
     if (!WRITERS.has(toolName)) return res.status(400).json({ error: "bad_tool", message: "Not a tool that writes to Drive." });
@@ -277,12 +316,13 @@ export function mountDrive(api: express.Router, { db, sameSiteOnly, callbackPara
     for (const id of left) {
       if (question && googleQuestion.refuses(question.answer.value)) { failed.push({ id, error: "the user did not allow it when Google asked" }); continue; }
       try {
-        const out = await proxy("POST", "/call", {
+        const request = {
           accountId: account.id, op,
           params: { ...(id ? { id } : {}), kind: args.kind, name: args.name, text: args.text, folder: args.folder, source, ...(claim && source ? { unchangedSince: heldUntil(claim.createdAt) } : {}), shared: !!claim && args.shared === true,
             ...(toolName === "drive_append" || toolName === "drive_edit" ? inside(args) : {}) },
           ...(question ? { answer: { state: states.get(id), choice: question.answer.value } } : {}),
-        }, 400_000);
+        };
+        const out = source ? await stoppable(res, taskId, (signal) => longCall(request, signal)) : await proxy("POST", "/call", request, 400_000);
         body = out?.body ?? {};
         done.push(id);
       } catch (e: any) {
@@ -365,6 +405,12 @@ export function mountDrive(api: express.Router, { db, sameSiteOnly, callbackPara
     if (String(args.file ?? "").trim()) {
       const src = await sourceOf(args.file, String(row.taskId ?? ""));
       if (src && src.changedAt > heldUntil(new Date(row.createdAt))) out.problem = `The file "${src.name}" changed after the agent proposed this. Reject it and ask the agent to propose it again.`;
+      // Too large for a request: without gwscli, or over its limit, approving it could only fail.
+      if (src && src.size > REQUEST_MAX_BYTES && !out.problem) {
+        const gws = (await proxy("GET", "/status")).gwscli;
+        if (src.size > Number(gws?.maxBytes)) out.problem = `The file "${src.name}" is over ${Math.round(Number(gws?.maxBytes) / 1024 / 1024)} MB, the largest HydraOps uploads to Drive.`;
+        else if (!gws?.installed) out.problem = `The file "${src.name}" is ${Math.ceil(src.size / 1024 / 1024)} MB. Files over ${REQUEST_MAX_BYTES / 1024 / 1024} MB need Google's gwscli: install it in Tools → Google Drive → Large files, then approve this.`;
+      }
       if (src) out.source = { name: src.name, size: src.size, path: src.path }; else out.problem = `The file "${String(args.file).slice(0, 120)}" is not in HydraOps.`;
     }
     return out;

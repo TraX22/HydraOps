@@ -21,10 +21,13 @@ import { GoogleError, REAUTH_CODES, authBase, checkRedirectUri, fromApi, readBod
 import { googleClient } from "./gmail.js";
 import { GoogleMcpError, type GoogleAnswer } from "./google-mcp.js";
 import { DriveParamError, isReadOp, isWriteOp, probe, readOp, writeOp } from "./drive-mcp.js";
+import { gwscliStatus, install, remove, updateAvailable } from "./gwscli.js";
 import { createSheet, editRead, editWrite, isEditRead, isEditWrite } from "./drive-edit.js";
 
 const SIGNIN_TIMEOUT_MS = 10 * 60_000;
 const REFRESH_AHEAD_MS = 5 * 60_000;
+/** For a call that may move a large file: the token has to last until it is done. */
+const TRANSFER_AHEAD_MS = 25 * 60_000;
 export const STORE_FILE = path.join(keyStoreDir, "drive.json");
 
 export const LEVELS = ["own", "read", "full"] as const;
@@ -156,11 +159,11 @@ export async function disconnect(id: string): Promise<void> {
 
 const expired = (email: string) => new GoogleError("drive_reauth_required", `The connection of ${email} to Drive expired: connect it again in Tools → Google Drive.`, 401);
 const refreshing = new Map<string, Promise<string>>();
-async function accessToken(id: string): Promise<string> {
+async function accessToken(id: string, aheadMs = REFRESH_AHEAD_MS): Promise<string> {
   const account = (await load()).accounts.find((a) => a.id === id);
   if (!account) throw new GoogleError("no_such_account", "That Drive account is not connected.", 404);
   if (account.status === "reauth" || !account.accessToken || !account.refreshToken) throw expired(account.email);
-  if ((account.expiresAt ?? 0) - Date.now() > REFRESH_AHEAD_MS) return account.accessToken;
+  if ((account.expiresAt ?? 0) - Date.now() > aheadMs) return account.accessToken;
   let job = refreshing.get(id);
   if (!job) {
     const used = account.refreshToken;
@@ -200,18 +203,19 @@ async function check(id: string): Promise<void> {
  * One operation as one account. Whether a writing one was approved is the API's to know: it
  * takes them through a door of their own (see drive.ts there). `answer`: what the user chose
  * when Google asked about this very call; without it, a question comes back as `google_confirmation`.
+ * `signal` stops a large file on its way.
  */
-export async function callOp(id: string, op: unknown, params: unknown, answer?: GoogleAnswer): Promise<{ op: string; body: any }> {
+export async function callOp(id: string, op: unknown, params: unknown, answer?: GoogleAnswer, signal?: AbortSignal): Promise<{ op: string; body: any }> {
   const writes = isWriteOp(op) || isEditWrite(op);
   if (!writes && !isReadOp(op) && !isEditRead(op)) throw new GoogleError("unknown_op", `"${String(op).slice(0, 40)}" is not a Drive operation HydraOps performs.`);
   const account = (await load()).accounts.find((a) => a.id === id);
   if (!account) throw new GoogleError("no_such_account", "That Drive account is not connected.", 404);
   if (writes && account.level === "read") throw new GoogleError("read_only", `${account.email} is connected to read only. The user changes how far it reaches in Tools → Google Drive.`, 403);
-  const token = await accessToken(id);
   const p = params && typeof params === "object" ? (params as Record<string, unknown>) : {};
+  const token = await accessToken(id, op === "download" || (writes && p.source) ? TRANSFER_AHEAD_MS : undefined);
   try {
-    const body = op === "create" && p.kind === "sheet" ? await createSheet(token, p, account.email, answer) : isWriteOp(op) ? await writeOp(token, op, p, account.email, answer) : isEditWrite(op) ? await editWrite(token, op, p, account.email, answer)
-      : isEditRead(op) ? await editRead(token, op, p) : await readOp(token, op, p, account.email);
+    const body = op === "create" && p.kind === "sheet" ? await createSheet(token, p, account.email, answer) : isWriteOp(op) ? await writeOp(token, op, p, account.email, answer, signal) : isEditWrite(op) ? await editWrite(token, op, p, account.email, answer)
+      : isEditRead(op) ? await editRead(token, op, p) : await readOp(token, op, p, account.email, signal);
     await noteRefusal(id, undefined);
     if (writes) console.log(`[key-proxy] drive: ${op} as ${account.email}${answer ? `; the user answered Google's question with ${answer.choice}` : ""}`);
     return { op, body };
@@ -241,7 +245,7 @@ export async function status(): Promise<unknown> {
   const [s, client] = [await load(), await googleClient()];
   const p = pending ?? finishing;
   return {
-    appConfigured: !!(client.clientId && client.clientSecret), clientId: client.clientId, accounts: s.accounts.map(publicAccount),
+    appConfigured: !!(client.clientId && client.clientSecret), clientId: client.clientId, accounts: s.accounts.map(publicAccount), gwscli: await gwscliStatus(),
     pending: p ? { url: p.url, expiresAt: new Date(p.expiresAt).toISOString(), level: p.level, ...(p === pending ? {} : { finishing: true }) } : null, lastError,
   };
 }
@@ -254,17 +258,27 @@ export async function handleControl(req: import("node:http").IncomingMessage, re
   try {
     if (!fromApi(req)) { sendJson(res, 403, { error: { code: "not_from_api", message: "The Drive control endpoints take JSON requests from the API only." } }); return true; }
     if (route === "/status" && req.method === "GET") { sendJson(res, 200, await status()); return true; }
-    if (req.method !== "POST" || !["/connect", "/finish", "/cancel", "/disconnect", "/check", "/call"].includes(route)) return false;
+    if (req.method !== "POST" || !["/connect", "/finish", "/cancel", "/disconnect", "/check", "/call", "/gwscli"].includes(route)) return false;
     const b = await readBody(req, route === "/call" ? CALL_MAX_BYTES : undefined);
     if (route === "/connect") sendJson(res, 200, await startConnect(b.level, String(b.redirectUri ?? ""), typeof b.id === "string" && b.id ? b.id : undefined));
     else if (route === "/finish") sendJson(res, 200, { ok: true, account: await finishConnect(String(b.code ?? ""), String(b.state ?? "")) });
     else if (route === "/cancel") { cancelConnect(); sendJson(res, 200, { ok: true }); }
     else if (route === "/disconnect") { await disconnect(String(b.id ?? "")); sendJson(res, 200, { ok: true }); }
     else if (route === "/check") { await check(String(b.id ?? "")).catch((e) => { if (!(e instanceof GoogleMcpError && e.kind === "refused")) throw e; }); sendJson(res, 200, { ok: true }); }
-    else sendJson(res, 200, await callOp(String(b.accountId ?? ""), b.op, b.params, answerOf(b.answer)));
+    else if (route === "/gwscli") {
+      if (b.action === "check") { sendJson(res, 200, { ok: true, update: await updateAvailable() }); return true; }
+      if (b.action !== "install" && b.action !== "remove") throw new GoogleError("bad_action", "gwscli is installed, checked or removed.");
+      await (b.action === "install" ? install() : remove());
+      sendJson(res, 200, { ok: true });
+    } else {
+      // Whoever asked is gone (the user stopped the task, the worker ended): a large file stops too.
+      const gone = new AbortController();
+      res.once("close", () => { if (!res.writableFinished) gone.abort(); });
+      sendJson(res, 200, await callOp(String(b.accountId ?? ""), b.op, b.params, answerOf(b.answer), gone.signal));
+    }
     return true;
   } catch (e: any) {
-    const known = e instanceof GoogleError ? e : e instanceof GoogleMcpError ? new GoogleError("mcp_failed", e.message, e.status) : null;
+    const known = e instanceof GoogleError ? e : e instanceof GoogleMcpError ? new GoogleError("mcp_failed", e.message, e.status) : e instanceof DriveParamError ? new GoogleError(e.code, e.message, 409) : null;
     if (!known) console.error("[key-proxy] drive: request failed:", e?.message ?? e);
     const status = known && known.status >= 400 && known.status <= 599 ? known.status : 500;
     sendJson(res, status, { error: { code: known?.code ?? "drive_failed", message: known?.message ?? "The request to Google Drive failed.", ...(known?.question ? { question: known.question } : {}) } });
