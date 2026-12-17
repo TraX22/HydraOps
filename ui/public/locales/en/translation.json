@@ -1996,6 +1996,7 @@
   },
   "links": {
     "leaving": "You are about to leave for the internet",
+    "openInside": "Open in HydraOps",
     "accept": "Accept"
   },
   "update": {

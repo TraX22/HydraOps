@@ -1,4 +1,6 @@
-import { Injectable, signal } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
+import { Router } from '@angular/router';
+import { BrowserPanelService } from './browser-panel.service';
 
 /** A link waiting for the user's answer, and where it sits on screen. */
 export interface PendingLink {
@@ -20,7 +22,12 @@ const SHOWN_CHARS = 220;
  */
 @Injectable({ providedIn: 'root' })
 export class ExternalLinkService {
+  private readonly browser = inject(BrowserPanelService);
+  private readonly router = inject(Router);
+
   readonly pending = signal<PendingLink | null>(null);
+  /** HydraOps has a browser of its own to open it in: only the desktop app does. */
+  readonly canOpenInside = this.browser.available;
 
   /** A web address on another site than the app itself. */
   isExternal(href: string | null | undefined): boolean {
@@ -56,6 +63,15 @@ export class ExternalLinkService {
     this.pending.set(null);
     // In the desktop shell this goes to the system browser (its window-open handler).
     if (p) window.open(p.url, '_blank', 'noopener');
+  }
+
+  /** Opens it in the browser panel, which is beside the chat: from another view, the app goes there. */
+  openInside(): void {
+    const p = this.pending();
+    this.pending.set(null);
+    if (!p) return;
+    if (this.router.url.split(/[?#]/)[0] !== '/') void this.router.navigateByUrl('/');
+    this.browser.openLink(p.url);
   }
 
   cancel(): void {
