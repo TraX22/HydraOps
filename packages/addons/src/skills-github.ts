@@ -12,6 +12,7 @@
 // commit, the tree), the files come from the raw host, which does not count, and what the
 // API answered is remembered a while so reading and installing what was just previewed
 // spends none.
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import {
   SKILL_FILE, SKILL_LIMITS, isValidSkillName, isAllowedSkillPath, isScriptPath, isCodePath,
@@ -34,6 +35,8 @@ export interface GitHubOrigin {
   ref: string;
   commit: string;
   path: string;
+  /** What the folder held then, in one mark (`contentOf`): tells a change in it from one elsewhere in the repository. */
+  content?: string;
 }
 
 export type GitHubFileStatus = 'text' | 'code' | 'script' | 'too-large' | 'not-allowed';
@@ -139,6 +142,9 @@ function enc(segments: string): string {
   return segments.split('/').map(encodeURIComponent).join('/');
 }
 
+/** Until when GitHub said it answers nothing more: what nobody asked for by hand waits until then. */
+let limitedUntil = 0;
+
 async function apiJson(fetchImpl: FetchLike, rel: string): Promise<any> {
   const r = await fetchImpl(`${API_HOST}${rel}`, {
     headers: { 'User-Agent': 'HydraOps', Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
@@ -146,8 +152,16 @@ async function apiJson(fetchImpl: FetchLike, rel: string): Promise<any> {
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (r.status === 404) throw new GitHubError('not_found', 'GitHub has no such repository, ref or folder (or it is private).');
-  if (r.status === 403 || r.status === 429) throw new GitHubError('rate_limited', 'GitHub is limiting requests from this computer for the moment (60 an hour without a token). Try again later.');
+  if (r.status === 403 || r.status === 429) {
+    const reset = r.headers.get('x-ratelimit-remaining') === '0' ? Number(r.headers.get('x-ratelimit-reset')) * 1000 : 0;
+    const wait = Number(r.headers.get('retry-after')) * 1000;
+    const retryAt = reset || (wait ? Date.now() + wait : 0);
+    if (retryAt > Date.now()) limitedUntil = retryAt;
+    throw new GitHubError('rate_limited', 'GitHub is limiting requests from this computer for the moment (60 an hour without a token). Try again later.', retryAt || undefined);
+  }
   if (!r.ok) throw new GitHubError('github_error', `GitHub answered ${r.status}.`);
+  // It answers: whatever limit it gave before is over (another network, an hour gone by).
+  limitedUntil = 0;
   return r.json();
 }
 
@@ -164,7 +178,9 @@ export async function rawText(fetchImpl: FetchLike, ref: GitHubRef, commit: stri
 }
 
 export class GitHubError extends Error {
-  constructor(public code: 'bad_url' | 'not_found' | 'rate_limited' | 'github_error' | 'no_skills' | 'no_addons' | 'not_an_addon' | 'too_large', message: string) {
+  constructor(public code: 'bad_url' | 'not_found' | 'rate_limited' | 'github_error' | 'no_skills' | 'no_addons' | 'not_an_addon' | 'too_large', message: string,
+    /** rate_limited: when GitHub answers again, as it says itself. */
+    public retryAt?: number) {
     super(message);
   }
 }
@@ -176,7 +192,7 @@ export class GitHubError extends Error {
 // answered a moment ago is kept here, so those later steps spend nothing: a repository's
 // facts and where a ref points for a few minutes (the preview shows the commit it read),
 // a tree for longer, since a commit's tree never changes. The explicit update check asks
-// GitHub again (`latestCommitOf`), so "is there a newer version?" is never answered from here.
+// GitHub again (`latestCommitOf`, or `originStates` when the user presses), so "is there a newer version?" is never answered from here.
 const REMEMBER_REPO_MS = 10 * 60_000;
 const REMEMBER_TREE_MS = 30 * 60_000;
 const REMEMBER_MAX = 64;
@@ -196,6 +212,7 @@ async function remember<T>(key: string, ttlMs: number, load: () => Promise<T>): 
 /** Drops everything remembered (tests, or a user who wants GitHub asked again right now). */
 export function forgetGitHubAnswers(): void {
   remembered.clear();
+  limitedUntil = 0;
 }
 
 export interface RepoInfo { description: string; stars: number; license: string | null; defaultBranch: string }
@@ -212,7 +229,7 @@ export function repoInfo(fetchImpl: FetchLike, ref: GitHubRef): Promise<RepoInfo
   });
 }
 
-/** The commit a branch, tag or commit id points at right now (`fresh`: asked again, not remembered). */
+/** The commit a branch, tag or commit id points at right now (`fresh`: asked again, whatever was remembered). */
 export function headCommit(fetchImpl: FetchLike, ref: GitHubRef, refName: string, fresh = false): Promise<string> {
   const load = async () => {
     const j = await apiJson(fetchImpl, `/repos/${enc(ref.owner)}/${enc(ref.repo)}/commits/${enc(refName)}`);
@@ -220,11 +237,11 @@ export function headCommit(fetchImpl: FetchLike, ref: GitHubRef, refName: string
     if (!/^[0-9a-f]{40}$/.test(sha)) throw new GitHubError('github_error', 'GitHub gave no commit for that ref.');
     return sha;
   };
-  if (fresh) { remembered.delete(`head:${ref.owner}/${ref.repo}@${refName}`); return load(); }
+  if (fresh) remembered.delete(`head:${ref.owner}/${ref.repo}@${refName}`);
   return remember(`head:${ref.owner}/${ref.repo}@${refName}`, REMEMBER_REPO_MS, load);
 }
 
-export interface TreeEntry { path: string; size: number }
+export interface TreeEntry { path: string; size: number; sha?: string }
 
 export function tree(fetchImpl: FetchLike, ref: GitHubRef, commit: string): Promise<{ files: TreeEntry[]; truncated: boolean }> {
   return remember(`tree:${ref.owner}/${ref.repo}@${commit}`, REMEMBER_TREE_MS, async () => {
@@ -232,7 +249,7 @@ export function tree(fetchImpl: FetchLike, ref: GitHubRef, commit: string): Prom
     const files: TreeEntry[] = [];
     for (const e of Array.isArray(j?.tree) ? j.tree : []) {
       if (e?.type !== 'blob' || typeof e.path !== 'string') continue;
-      files.push({ path: e.path, size: Number.isFinite(e.size) ? Number(e.size) : 0 });
+      files.push({ path: e.path, size: Number.isFinite(e.size) ? Number(e.size) : 0, ...(typeof e.sha === 'string' ? { sha: e.sha } : {}) });
     }
     return { files, truncated: j?.truncated === true };
   });
@@ -376,20 +393,70 @@ export async function readGitHubSkill(input: string, opts: { fetch?: FetchLike; 
     if (!installableStatus(f.status)) { skipped.push(f); continue; }
     if (files.length >= SKILL_LIMITS.maxFiles) { skipped.push({ ...f, status: 'too-large' }); continue; }
     const content = f.path === SKILL_FILE ? skillText : await rawText(fetchImpl, ref, commit, ref.path ? `${ref.path}/${f.path}` : f.path, SKILL_LIMITS.maxFileBytes);
-    if (content === null) { skipped.push({ ...f, status: 'too-large' }); continue; }
+    // Its size was already within the limit: what failed is the reading, and a skill missing a file is not installed.
+    if (content === null) throw new GitHubError('github_error', `"${f.path}" could not be read from GitHub.`);
     total += Buffer.byteLength(content, 'utf-8');
     if (total > SKILL_LIMITS.maxTotalBytes) throw new GitHubError('too_large', `The skill is larger than ${Math.round(SKILL_LIMITS.maxTotalBytes / 1024)} KB.`);
     files.push({ path: f.path, content });
   }
   let text = skillText;
   if (text.length > SKILL_LIMITS.maxViewChars) text = text.slice(0, SKILL_LIMITS.maxViewChars) + '\n\n[… cut: the file is longer than this shows]';
-  return { preview, text, files, skipped, origin: { repo: `${ref.owner}/${ref.repo}`, ref: refName, commit, path: ref.path } };
+  return { preview, text, files, skipped, origin: { repo: `${ref.owner}/${ref.repo}`, ref: refName, commit, path: ref.path, content: contentOf(t.files, ref.path) } };
 }
 
 /** The commit an installed skill's ref points at now (to tell whether its folder moved on). */
 export async function latestCommitOf(origin: GitHubOrigin, fetchImpl: FetchLike = fetch): Promise<string> {
   const [owner, repo] = origin.repo.split('/');
   return headCommit(fetchImpl, { owner, repo, ref: origin.ref, path: origin.path }, origin.ref, true);
+}
+
+/** One mark for everything a folder would install: the same mark, the same skill. Null when GitHub gave no ids for its files. */
+function contentOf(files: TreeEntry[], folder: string): string | undefined {
+  const ids = new Map(files.map((f) => [f.path, f.sha]));
+  const mine = filesOfFolder(files, folder).map((f) => [f.path, ids.get(folder ? `${folder}/${f.path}` : f.path)]);
+  if (!mine.length || mine.some(([, id]) => !id)) return undefined;
+  return createHash('sha1').update(JSON.stringify(mine)).digest('hex');
+}
+
+/** current: the same files; available: they changed; gone: the repository has no such skill folder any more; unknown: GitHub could not be asked (`error`). */
+export interface OriginState { state: 'current' | 'available' | 'gone' | 'unknown'; commit?: string; error?: GitHubError }
+
+/**
+ * Whether the folders installed skills came from have changed since. One question for where
+ * each repository's ref points and one for its files, however many skills came from it, plus
+ * one for each older commit a skill was installed from without writing down its contents.
+ * `fresh` is for a user who asks: GitHub is asked again now. Otherwise the answers of the
+ * last minutes count, and nothing is asked while GitHub is refusing.
+ */
+export async function originStates(origins: GitHubOrigin[], opts: { fetch?: FetchLike; fresh?: boolean } = {}): Promise<OriginState[]> {
+  const fetchImpl = opts.fetch ?? fetch;
+  const heads = new Map<string, Promise<string>>();
+  return Promise.all(origins.map(async (origin): Promise<OriginState> => {
+    const [owner, repo] = origin.repo.split('/');
+    const ref: GitHubRef = { owner, repo, ref: origin.ref, path: origin.path };
+    try {
+      if (!opts.fresh && limitedUntil > Date.now()) throw new GitHubError('rate_limited', 'GitHub is limiting requests from this computer for the moment.', limitedUntil);
+      const key = `${origin.repo}@${origin.ref}`;
+      if (!heads.has(key)) heads.set(key, headCommit(fetchImpl, ref, origin.ref, opts.fresh));
+      const commit = await heads.get(key)!;
+      if (commit === origin.commit) return { state: 'current', commit };
+      const now = await tree(fetchImpl, ref, commit);
+      const held = now.files.some((f) => f.path === (origin.path ? `${origin.path}/${SKILL_FILE}` : SKILL_FILE));
+      // A list GitHub cut short says nothing of what is not in it.
+      if (!held) return { state: now.truncated ? 'available' : 'gone', commit };
+      const content = contentOf(now.files, origin.path);
+      if (!content || now.truncated) return { state: 'available', commit };
+      let mine = origin.content;
+      if (!mine) {
+        // A commit the repository no longer has (its history was rewritten): nothing to compare with.
+        const then = await tree(fetchImpl, ref, origin.commit).catch((e) => { if (e instanceof GitHubError && e.code === 'not_found') return null; throw e; });
+        mine = then && !then.truncated ? contentOf(then.files, origin.path) : undefined;
+      }
+      return { state: mine === content ? 'current' : 'available', commit };
+    } catch (e) {
+      return { state: 'unknown', error: e instanceof GitHubError ? e : new GitHubError('github_error', 'GitHub could not be read.') };
+    }
+  }));
 }
 
 /** The address of a skill folder, for a later read or update from its origin. */
@@ -405,5 +472,5 @@ export function originFrom(value: unknown): GitHubOrigin | null {
   if (typeof o.ref !== 'string' || !NAME_PART.test(o.ref)) return null;
   if (typeof o.commit !== 'string' || !/^[0-9a-f]{40}$/.test(o.commit)) return null;
   if (typeof o.path !== 'string' || (o.path !== '' && o.path.split('/').some((seg: string) => seg === '' || seg === '..' || seg.startsWith('.')))) return null;
-  return { repo: o.repo, ref: o.ref, commit: o.commit, path: o.path };
+  return { repo: o.repo, ref: o.ref, commit: o.commit, path: o.path, ...(typeof o.content === 'string' && /^[0-9a-f]{40}$/.test(o.content) ? { content: o.content } : {}) };
 }

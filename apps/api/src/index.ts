@@ -44,7 +44,7 @@ loadDotenv({ path: envFile });
 
 import {
   createRegistry, rememberTool, listInstalledSkills, readSkillFile, scanSkill, writeSkillFolder, deleteSkill,
-  previewGitHubSkills, readGitHubSkill, latestCommitOf, originUrl, originFrom, GitHubError,
+  previewGitHubSkills, readGitHubSkill, latestCommitOf, originStates, originUrl, originFrom, GitHubError, type GitHubOrigin, type OriginState, type SkillFile,
   isValidSkillName, isAllowedSkillPath, skillFilePath, SKILL_LIMITS, skillsForPrompt, builtinSkillNames,
   renderPlanText, executionPrompt, type Plan, sweepVaults,
   parsePreset, presetServerEntry, presetMarkerOf, isPresetEntryModified, presetCommandLine, launcherInstallHint,
@@ -7499,11 +7499,12 @@ ${String(args.instructions ?? "")}` },
       return { ...a, findings: scanSkill(files) };
     });
     // A skill from GitHub says whether its folder has moved on since it was installed (one
-    // question per repository and ref, remembered a while; unanswerable = unknown).
-    const withUpdates = await Promise.all(installed.map(async (s) => {
-      const updateAvailable = await githubUpdateAvailable(s);
-      return updateAvailable === undefined ? s : { ...s, updateAvailable };
-    }));
+    // question per repository and ref, remembered a while); unanswerable is said as such.
+    const states = await githubSkillStates(installed);
+    const withUpdates = installed.map((s) => {
+      const now = states.get(s.name);
+      return now ? { ...s, update: { state: now.state, ...(now.error?.retryAt ? { retryAt: now.error.retryAt } : {}) } } : s;
+    });
     // The agents' list holds a fixed number of skills: the view says which installed ones are left out.
     const list = { limit: SKILL_LIMITS.maxInPrompt, unlisted: skillsForPrompt(installed).unlisted };
     res.json({ enabled: await skillsEnabled(), dir: skillsDir, installed: withUpdates, agents, pending, list });
@@ -7583,24 +7584,33 @@ api.post("/skills/catalog/:name/install", skillsLimiter, async (req, res) => {
 function githubFailure(res: express.Response, err: any): void {
   if (err instanceof GitHubError) {
     const status = err.code === "bad_url" ? 400 : err.code === "not_found" || err.code === "no_skills" || err.code === "no_addons" || err.code === "not_an_addon" ? 404 : err.code === "rate_limited" ? 429 : err.code === "too_large" ? 413 : 502;
-    res.status(status).json({ error: err.code, message: err.message });
+    res.status(status).json({ error: err.code, message: err.message, ...(err.retryAt ? { retryAt: err.retryAt } : {}) });
     return;
   }
   console.error("[api] skills from GitHub failed", err);
   res.status(502).json({ error: "github_error", message: "GitHub could not be read." });
 }
 
-/** The newest commit of each origin, remembered a while: opening the Skills view asks once per repository and ref. */
-const githubHeadCache = new Map<string, { at: number; commit: string }>();
-async function githubUpdateAvailable(skill: { source: string; origin?: { repo: string; ref: string; commit: string; path: string } }): Promise<boolean | undefined> {
-  if (skill.source !== "github" || !skill.origin) return undefined;
-  const key = `${skill.origin.repo}@${skill.origin.ref}`;
-  const hit = githubHeadCache.get(key);
-  let commit = hit && Date.now() - hit.at < SKILLS_CATALOG_TTL_MS ? hit.commit : undefined;
-  if (!commit) {
-    try { commit = await latestCommitOf(skill.origin); githubHeadCache.set(key, { at: Date.now(), commit }); } catch { return undefined; }
-  }
-  return commit !== skill.origin.commit;
+type InstalledSkillRow = Awaited<ReturnType<typeof listInstalledSkills>>[number];
+/** Where each installed skill from GitHub stands against its repository, by name. `fresh`: GitHub is asked again now. */
+async function githubSkillStates(skills: InstalledSkillRow[], fresh = false): Promise<Map<string, OriginState & { origin: GitHubOrigin }>> {
+  const mine = skills.flatMap((s) => { const origin = s.source === "github" ? originFrom(s.origin) : null; return origin ? [{ name: s.name, origin }] : []; });
+  const states = await originStates(mine.map((m) => m.origin), { fresh });
+  return new Map(mine.map((m, i) => [m.name, { ...states[i], origin: m.origin }]));
+}
+/**
+ * Replaces an installed skill with what its folder holds at `commit`. When the safety scan finds
+ * something serious nothing is written: the new files go back to be read, and the user's yes
+ * (`reviewed`) counts for that commit alone. An agent follows a skill as soon as it is there.
+ */
+async function replaceFromGitHub(name: string, origin: GitHubOrigin, commit: string, reviewed?: string): Promise<{ error?: string; message?: string; commit?: string; files?: SkillFile[]; findings?: ReturnType<typeof scanSkill> }> {
+  const detail = await readGitHubSkill(originUrl(origin), { commit });
+  if (!detail.preview.installable) return { error: "not_installable", message: detail.preview.reason };
+  if (detail.preview.name !== name) return { error: "renamed", message: `the folder now holds a skill named "${detail.preview.name}"` };
+  const findings = scanSkill(detail.files);
+  if (reviewed !== commit && findings.some((f) => f.severity === "high")) return { error: "needs_review", commit, files: detail.files, findings };
+  await writeSkillFolder(name, detail.files, { source: "github", version: commit.slice(0, 7), origin: detail.origin }, { replace: true });
+  return {};
 }
 
 api.get("/skills/github/preview", skillsLimiter, async (req, res) => {
@@ -7666,14 +7676,39 @@ api.post("/skills/github/update", skillsLimiter, async (req, res) => {
     const existing = (await listInstalledSkills()).find((k) => k.name === name);
     const origin = existing?.source === "github" ? originFrom(existing.origin) : null;
     if (!existing || !origin) return res.status(404).json({ error: "not_github" });
-    const latest = await latestCommitOf(origin);
-    if (latest === origin.commit) return res.json({ updated: false, commit: latest });
-    const detail = await readGitHubSkill(originUrl(origin), { commit: latest });
-    if (!detail.preview.installable) return res.status(409).json({ error: "not_installable", message: detail.preview.reason });
-    if (detail.preview.name !== name) return res.status(409).json({ error: "renamed", message: `the folder now holds a skill named "${detail.preview.name}"` });
-    await writeSkillFolder(name, detail.files, { source: "github", version: latest.slice(0, 7), origin: detail.origin }, { replace: true });
-    githubHeadCache.set(`${origin.repo}@${origin.ref}`, { at: Date.now(), commit: latest });
-    res.json({ updated: true, commit: latest, findings: scanSkill(detail.files) });
+    const now = (await githubSkillStates([existing], true)).get(name)!;
+    if (now.state === "unknown") throw now.error;
+    if (now.state === "gone") return res.status(410).json({ error: "gone" });
+    if (now.state === "current") return res.json({ updated: false, commit: now.commit });
+    const done = await replaceFromGitHub(name, origin, now.commit!, typeof req.body?.reviewed === "string" ? req.body.reviewed : undefined);
+    if (done.error) return res.status(409).json(done);
+    res.json({ updated: true, commit: now.commit });
+  } catch (err: any) { githubFailure(res, err); }
+});
+
+// Every installed skill whose folder changed, at once: GitHub is asked once per repository, not once per skill.
+// One whose new version has a serious finding waits for the user to read it, on its own.
+api.post("/skills/github/update-all", skillsLimiter, async (_req, res) => {
+  try {
+    const states = [...(await githubSkillStates(await listInstalledSkills(), true))];
+    const failure = states.find(([, s]) => s.state === "unknown")?.[1].error;
+    const todo = states.filter(([, s]) => s.state === "available");
+    if (failure && !todo.length) throw failure;
+    const results: { name: string; ok: boolean; error?: string; message?: string }[] = [];
+    const next = async (): Promise<void> => {
+      for (let one = todo.shift(); one; one = todo.shift()) {
+        const [name, s] = one;
+        try {
+          const done = await replaceFromGitHub(name, s.origin, s.commit!);
+          results.push(done.error ? { name, ok: false, error: done.error, message: done.message } : { name, ok: true });
+        } catch (err: any) {
+          if (!(err instanceof GitHubError)) console.error("[api] updating a skill from GitHub failed", err);
+          results.push({ name, ok: false, error: err instanceof GitHubError ? err.code : "github_error" });
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: 4 }, next));
+    res.json({ results: results.sort((a, b) => a.name.localeCompare(b.name)) });
   } catch (err: any) { githubFailure(res, err); }
 });
 

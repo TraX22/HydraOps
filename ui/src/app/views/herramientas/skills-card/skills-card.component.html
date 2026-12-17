@@ -160,7 +160,14 @@
     <div class="sec">
       <h3>{{ 'herramientas.skills.installedTitle' | translate }} <span class="count">{{ s.installed.length }}</span></h3>
       @if (s.pending.length) { <span class="pending-count">{{ 'herramientas.skills.pendingCount' | translate:{ n: s.pending.length } }}</span> }
+      @if (outdated().length > 1 || busy() === '*') {
+        <button class="ibtn ok update-all" type="button" [class.busy]="busy() === '*'" [disabled]="!!busy()" (click)="updateAllGitHub()">
+          <app-icon name="refresh" /> {{ (busy() === '*' ? 'herramientas.skills.github.updatingAll' : 'herramientas.skills.github.updateAll') | translate:{ n: outdated().length } }}
+        </button>
+      }
     </div>
+    @if (allNote(); as n) { <p class="notice" [class.good]="!n.bad" [class.warn]="n.bad" role="status">{{ n.text }}</p> }
+    @if (unchecked()) { <p class="notice warn unchecked"><app-icon name="alert" /> {{ unchecked() }}</p> }
     @if (unlisted().size) {
       <p class="notice warn list-cap"><app-icon name="alert" /> {{ 'herramientas.skills.listCap' | translate:{ n: unlisted().size, limit: s.list?.limit } }}</p>
     }
@@ -193,7 +200,8 @@
                   <span class="chip" [class.agent]="k.source === 'agent'" [class.ok]="k.source === 'builtin'"
                         [title]="k.source === 'builtin' ? ('herramientas.skills.builtinHint' | translate) : k.source === 'addon' ? ('addons.fromAddonHint' | translate) : k.source === 'github' ? originTitle(k) : ''">{{ sourceLabel(k) }}</span>
                   @if (newerVersion(k); as v) { <span class="chip ok">{{ 'herramientas.skills.newVersion' | translate:{ v } }}</span> }
-                  @if (k.updateAvailable) { <span class="chip ok">{{ 'herramientas.skills.github.updateAvailable' | translate }}</span> }
+                  @if (k.update?.state === 'available') { <span class="chip ok">{{ 'herramientas.skills.github.updateAvailable' | translate }}</span> }
+                  @if (k.update?.state === 'gone') { <span class="chip warn" [title]="'herramientas.skills.github.goneHint' | translate">{{ 'herramientas.skills.github.gone' | translate }}</span> }
                   @if (k.hasScripts) { <span class="chip warn">{{ 'herramientas.skills.hasScripts' | translate }}</span> }
                   @if (unlisted().has(k.name)) { <span class="chip warn" [title]="'herramientas.skills.notListedHint' | translate">{{ 'herramientas.skills.notListed' | translate }}</span> }
                   @if (k.invalid) { <span class="chip bad">{{ 'herramientas.skills.invalid' | translate }}: {{ k.invalid }}</span> }
@@ -203,13 +211,14 @@
               <td class="ver" [title]="k.source === 'github' ? originTitle(k) : ''">{{ versionText(k) }}</td>
               <td class="actions">
                 <button class="ibtn" (click)="previewInstalled(k)">{{ 'herramientas.skills.view' | translate }}</button>
-                @if (k.source === 'github') {
+                @if (k.source === 'github' && k.update?.state !== 'gone') {
                   <!-- Always there for a GitHub skill (it is how you ask the repository again); it says its state:
-                       green "Update" when the folder moved on since the install, "Up to date" otherwise. -->
-                  <button class="ibtn" [class.ok]="k.updateAvailable" [class.busy]="busy() === k.name" [disabled]="!!busy()" (click)="updateGitHub(k)"
-                          [title]="(k.updateAvailable ? 'herramientas.skills.github.updateHint' : 'herramientas.skills.github.upToDateHint') | translate">
-                    <app-icon [name]="k.updateAvailable || busy() === k.name ? 'refresh' : 'check'" />
-                    {{ (busy() === k.name ? 'herramientas.skills.checking' : k.updateAvailable ? 'herramientas.skills.update' : 'herramientas.skills.github.upToDate') | translate }}
+                       green "Update" when the folder changed since the install, "Up to date" when it did not,
+                       "Not checked" when GitHub could not be asked. -->
+                  <button class="ibtn" [class.ok]="k.update?.state === 'available'" [class.busy]="busy() === k.name" [disabled]="!!busy()" (click)="updateGitHub(k)"
+                          [title]="(k.update?.state === 'available' ? 'herramientas.skills.github.updateHint' : k.update?.state === 'current' ? 'herramientas.skills.github.upToDateHint' : 'herramientas.skills.github.notCheckedHint') | translate">
+                    <app-icon [name]="k.update?.state === 'current' && busy() !== k.name ? 'check' : 'refresh'" />
+                    {{ (busy() === k.name ? 'herramientas.skills.checking' : k.update?.state === 'available' ? 'herramientas.skills.update' : k.update?.state === 'current' ? 'herramientas.skills.github.upToDate' : 'herramientas.skills.github.notChecked') | translate }}
                   </button>
                 }
                 @if (k.source !== 'builtin' && k.source !== 'addon') {
@@ -308,6 +317,8 @@
               <app-icon name="download" /> {{ (p.github.installed === 'other' ? 'herramientas.skills.github.replace' : 'herramientas.skills.install') | translate }}
             </button>
           }
+        } @else if (act.kind === 'githubUpdate') {
+          <button class="ibtn danger" [disabled]="!!busy()" (click)="updateGitHub(act.skill, act.commit)">{{ 'herramientas.skills.github.updateAnyway' | translate }}</button>
         } @else if (!p.loading && !p.error) {
           <button class="ibtn primary" [disabled]="!!busy()" (click)="install(act.name)">
             {{ (act.kind === 'update' ? 'herramientas.skills.update' : 'herramientas.skills.install') | translate }}

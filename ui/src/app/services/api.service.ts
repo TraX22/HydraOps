@@ -838,8 +838,8 @@ export interface InstalledSkill {
   addon?: string;
   /** github: where it came from, so it can be updated. */
   origin?: { repo: string; ref: string; commit: string; path: string };
-  /** github: the folder in the repository moved on since the install (asked when the view opens). */
-  updateAvailable?: boolean;
+  /** github: where the copy stands against its folder in the repository (asked when the view opens). */
+  update?: { state: 'current' | 'available' | 'gone' | 'unknown'; /** unknown: when GitHub answers again. */ retryAt?: number };
   agentId?: string;
   installedAt?: string;
   files: string[];
@@ -1976,8 +1976,12 @@ export class ApiService {
   }
 
   /** Reads the skill's origin folder again and replaces the installed copy when the repository moved on. */
-  updateGitHubSkill(name: string): Observable<{ updated: boolean; commit: string; findings?: SkillFinding[] }> {
-    return this.http.post<{ updated: boolean; commit: string; findings?: SkillFinding[] }>(`${this.base}/skills/github/update`, { name });
+  updateAllGitHubSkills(): Observable<{ results: { name: string; ok: boolean; error?: string; message?: string }[] }> {
+    return this.http.post<{ results: { name: string; ok: boolean; error?: string; message?: string }[] }>(`${this.base}/skills/github/update-all`, {});
+  }
+  /** `reviewed`: the commit whose findings the user has read. */
+  updateGitHubSkill(name: string, reviewed?: string): Observable<{ updated: boolean; commit: string }> {
+    return this.http.post<{ updated: boolean; commit: string }>(`${this.base}/skills/github/update`, { name, ...(reviewed ? { reviewed } : {}) });
   }
 
   // ── User ──

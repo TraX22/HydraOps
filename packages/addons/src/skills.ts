@@ -73,7 +73,7 @@ export interface InstalledSkill extends SkillMeta {
   /** addon: the folder of my_addons it came from. */
   addon?: string;
   /** github: where it came from, so it can be checked and updated. */
-  origin?: { repo: string; ref: string; commit: string; path: string };
+  origin?: { repo: string; ref: string; commit: string; path: string; content?: string };
   agentId?: string;
   installedAt?: string;
   files: string[];
@@ -227,7 +227,7 @@ async function readInstalled(name: string, root: string, builtin = false): Promi
   const source: InstalledSkill['source'] = builtin ? 'builtin' : fromAddon ? 'addon' : sidecar.source === 'catalog' || sidecar.source === 'agent' || sidecar.source === 'github' ? sidecar.source : 'manual';
   const o = sidecar.origin;
   const origin = source === 'github' && o && typeof o === 'object' && typeof o.repo === 'string' && typeof o.ref === 'string' && typeof o.commit === 'string' && typeof o.path === 'string'
-    ? { repo: String(o.repo), ref: String(o.ref), commit: String(o.commit), path: String(o.path) }
+    ? { repo: String(o.repo), ref: String(o.ref), commit: String(o.commit), path: String(o.path), ...(typeof o.content === 'string' ? { content: o.content } : {}) }
     : undefined;
   const base = {
     source,
@@ -328,7 +328,9 @@ export function scanSkill(files: SkillFile[]): SkillFinding[] {
   for (const f of files) {
     const text = f.content;
     const add = (severity: SkillFinding['severity'], code: SkillFinding['code'], detail: string) => {
-      if (out.length < 50 && !out.some((o) => o.code === code && o.file === f.path)) out.push({ severity, code, file: f.path, detail: detail.slice(0, 160) });
+      // The limit is for the minor ones: a serious finding left out would pass for a clean skill.
+      if (severity === 'info' && out.filter((o) => o.severity === 'info').length >= 50) return;
+      if (!out.some((o) => o.code === code && o.file === f.path)) out.push({ severity, code, file: f.path, detail: detail.slice(0, 160) });
     };
     for (const re of OVERRIDE_PATTERNS) { const m = re.exec(text); if (m) { add('high', 'override', m[0]); break; } }
     if (redactSecrets(text) !== text) add('high', 'secret', 'looks like an API key or token');

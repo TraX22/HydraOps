@@ -28,6 +28,7 @@
 .sec h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--text-primary); display: flex; align-items: center; gap: 8px; }
 .count, .pending-count { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: var(--radius-full); background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
 .pending-count { background: color-mix(in srgb, #f59e0b 16%, transparent); color: #d97706; }
+.sec .update-all { margin-left: auto; }
 .search {
   flex: 1 1 160px; max-width: 240px; padding: 5px 10px; font-size: 12.5px;
   background: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: var(--radius-sm);
