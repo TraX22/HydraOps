@@ -328,7 +328,9 @@ export function scanSkill(files: SkillFile[]): SkillFinding[] {
   for (const f of files) {
     const text = f.content;
     const add = (severity: SkillFinding['severity'], code: SkillFinding['code'], detail: string) => {
-      if (out.length < 50 && !out.some((o) => o.code === code && o.file === f.path)) out.push({ severity, code, file: f.path, detail: detail.slice(0, 160) });
+      // The limit is for the minor ones: a serious finding left out would pass for a clean skill.
+      if (severity === 'info' && out.filter((o) => o.severity === 'info').length >= 50) return;
+      if (!out.some((o) => o.code === code && o.file === f.path)) out.push({ severity, code, file: f.path, detail: detail.slice(0, 160) });
     };
     for (const re of OVERRIDE_PATTERNS) { const m = re.exec(text); if (m) { add('high', 'override', m[0]); break; } }
     if (redactSecrets(text) !== text) add('high', 'secret', 'looks like an API key or token');
