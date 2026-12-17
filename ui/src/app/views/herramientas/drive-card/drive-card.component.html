@@ -156,6 +156,37 @@
       }
     </div>
 
+    <!-- Google's own program for the files that do not fit in a request to its server -->
+    @if (d.gwscli; as g) {
+      <div class="tool-field large-files">
+        <label class="tool-label">
+          {{ 'herramientas.drive.large.title' | translate }}
+          <span class="addon-badge" [class.key-ok]="!!g.installed">{{ g.installed ? 'gwscli ' + g.installed.version : ('herramientas.drive.large.missing' | translate) }}</span>
+        </label>
+        <p class="tool-hint">{{ 'herramientas.drive.large.hint' | translate }}</p>
+        @if (g.supported) {
+          <p class="tool-hint">{{ (g.signed ? 'herramientas.drive.large.signed' : 'herramientas.drive.large.unsigned') | translate }}</p>
+          <p class="tool-hint facts"><code>{{ g.source }}</code></p>
+          @if (g.installed; as i) { <p class="tool-hint facts">{{ megabytes(i.size) }} MB · SHA-256 <code>{{ i.sha256 }}</code></p> }
+          <div class="large-btns">
+            @if (!g.installed) {
+              <button class="btn-primary" type="button" [disabled]="busy()" (click)="gwscli('install')">{{ (working() === 'install' ? 'herramientas.drive.large.installing' : 'herramientas.drive.large.install') | translate }}</button>
+            } @else {
+              @if (newer()) {
+                <button class="btn-primary" type="button" [disabled]="busy()" (click)="gwscli('install')">{{ (working() === 'install' ? 'herramientas.drive.large.installing' : 'herramientas.drive.large.update') | translate }}</button>
+              } @else {
+                <button class="btn-secondary" type="button" [disabled]="busy()" (click)="gwscli('check')">{{ 'herramientas.drive.large.check' | translate }}</button>
+              }
+              <button class="btn-secondary danger" type="button" [disabled]="busy()" (click)="gwscli('remove')">{{ 'herramientas.drive.large.remove' | translate }}</button>
+              @if (newer() === false) { <span class="tool-hint">{{ 'herramientas.drive.large.latest' | translate }}</span> }
+            }
+          </div>
+        } @else {
+          <p class="notice warn">{{ 'herramientas.drive.large.unsupported' | translate }}</p>
+        }
+      </div>
+    }
+
     <p class="tool-hint">{{ 'herramientas.drive.approvalHint' | translate }}</p>
     @if (error()) { <p class="notice bad">{{ error() }}</p> }
   </div>

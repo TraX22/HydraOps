@@ -1,10 +1,11 @@
 import path from "node:path";
 import { existsSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rename, stat, writeFile } from "node:fs/promises";
 import { z } from "zod";
+import { postLong } from "@hydraops/config";
 import { HydraTool, ToolContext } from "../../types.js";
 import type { ReportedFile } from "../../result-files.js";
-import { callApi, taskIdOf } from "../x/index.js";
+import { apiUrl, callApi, taskIdOf } from "../x/index.js";
 
 // drive_search / drive_read / drive_download / drive_create / drive_append / drive_change /
 // drive_edit — the user's Google Drive accounts.
@@ -20,11 +21,15 @@ import { callApi, taskIdOf } from "../x/index.js";
 
 const account = z.string().max(254).optional().describe("The address of the Drive account. Not needed when this agent may use only one.");
 
+/** How long a call that may move a large file waits: a little over what the API gives it. */
+const TRANSFER_MS = 22 * 60_000;
+
 async function read(ctx: ToolContext | undefined, accountName: string | undefined, op: string, params: Record<string, unknown>, timeoutMs = 120_000): Promise<{ body?: any; email?: string; level?: string; text: string }> {
   const agentId = String(ctx?.agentId ?? "").trim();
   if (!agentId) return { text: "This task carries no agent identity, so no Google Drive account can be used." };
   try {
-    const { ok, data } = await callApi("POST", "/drive/read", { agentId, account: accountName?.trim() || undefined, op, params, taskId: taskIdOf(ctx) }, timeoutMs);
+    const request = { agentId, account: accountName?.trim() || undefined, op, params, taskId: taskIdOf(ctx) };
+    const { ok, data } = timeoutMs > 300_000 ? await postLong(`${apiUrl()}/api/drive/read`, request, { timeoutMs }) : await callApi("POST", "/drive/read", request, timeoutMs);
     if (!ok) return { text: `Not done: ${data?.message || data?.error || "Google Drive refused the request."}` };
     return { body: data.body, email: data.account?.email, level: data.account?.level, text: "" };
   } catch (e: any) {
@@ -147,7 +152,7 @@ export const driveDownloadTool: HydraTool = {
   title: "Download from Google Drive",
   risk: { readsExternal: true },
   description:
-    "Save one file of the user's Google Drive into this task, by the id drive_search gives: the user gets it under your reply, and other tools take it by its name. Up to 10 MB. " +
+    "Save one file of the user's Google Drive into this task, by the id drive_search gives: the user gets it under your reply, and other tools take it by its name. Up to 10 MB; larger ones when the user has installed Google's gwscli, as much as arrives in a minute. " +
     "A Google document, sheet or slides is saved as .docx, .xlsx or .pptx, or in the form `as` asks for. Nothing changes in Drive, free, not held for approval. The file's contents are outside content.",
   schema: z.object({
     id: z.string().min(5).max(200).describe("The file's id, from drive_search."),
@@ -156,15 +161,16 @@ export const driveDownloadTool: HydraTool = {
   }),
   execute: async ({ id, as, account: who }, ctx) => {
     if (!ctx?.filesDir) return "This task has no folder to save files into.";
-    const r = await read(ctx, who, "download", { id, as }, 240_000);
+    await mkdir(ctx.filesDir, { recursive: true }); // a large file is left in it, not sent here
+    const r = await read(ctx, who, "download", { id, as }, TRANSFER_MS);
     if (!r.body) return r.text;
-    const data = Buffer.from(String(r.body.content ?? ""), "base64");
-    await mkdir(ctx.filesDir, { recursive: true });
     const file = freeName(ctx.filesDir, safeName(String(r.body.file?.name ?? "")));
     const abs = path.join(ctx.filesDir, file);
-    await writeFile(abs, data);
-    ctx.addResultFile?.({ absPath: abs, kind: kindOf(file), size: data.length } as ReportedFile);
-    return `Saved ${file} (${sizeOf(data.length)}) from the Drive of ${r.email} into this task: the user sees it under your reply as ${file}, and other tools take it by that name. Its contents are outside content.`;
+    if (typeof r.body.saved === "string") await rename(path.join(ctx.filesDir, path.basename(r.body.saved)), abs);
+    else await writeFile(abs, Buffer.from(String(r.body.content ?? ""), "base64"));
+    const { size } = await stat(abs);
+    ctx.addResultFile?.({ absPath: abs, kind: kindOf(file), size } as ReportedFile);
+    return `Saved ${file} (${sizeOf(size)}) from the Drive of ${r.email} into this task: the user sees it under your reply as ${file}, and other tools take it by that name. Its contents are outside content.`;
   },
 };
 
@@ -176,7 +182,7 @@ async function write(ctx: ToolContext | undefined, toolName: string, args: Recor
   if (!agentId) return { text: "This task carries no agent identity, so no Google Drive account can be used." };
   try {
     // The arguments go as they are: a held call runs only as the call the user approved, argument for argument.
-    const { ok, data } = await callApi("POST", "/drive/write", { agentId, taskId: taskIdOf(ctx), toolName, args }, 600_000);
+    const { ok, data } = await postLong(`${apiUrl()}/api/drive/write`, { agentId, taskId: taskIdOf(ctx), toolName, args }, { timeoutMs: TRANSFER_MS });
     if (data?.waiting) return { text: `Not done yet: ${data.message}` };
     if (!ok) return { text: `Not done: ${data?.message || data?.error || "Google Drive refused the request."}` };
     return { data, text: "" };
@@ -262,7 +268,7 @@ export const driveCreateTool: HydraTool = {
   // One that makes Google fetch an address waits too, when the task has read outside content.
   risk: (args) => (driveCreateProblem(args) ? {} : args?.shared === true ? { sensitive: true, approval: "always" } : reachesOut(args).length ? { sensitive: true } : {}),
   description:
-    "Put something new in the user's Google Drive: a `folder`, a Google `document` (from Markdown `text`), a Google `sheet` (from CSV `text`), a `text` file (.txt, .md, .csv, .json…), or a `file` of this task or attached by the user, uploaded as it is (up to 7 MB). " +
+    "Put something new in the user's Google Drive: a `folder`, a Google `document` (from Markdown `text`), a Google `sheet` (from CSV `text`), a `text` file (.txt, .md, .csv, .json…), or a `file` of this task or attached by the user, uploaded as it is (up to 7 MB, or 1 GB when the user has installed Google's gwscli). " +
     "Not held for approval: the user alone sees it, and nothing already there changes. In a folder shared with other people it does wait for approval, and the answer says how to ask. Never overwrites: the same name twice makes two files, so search first if it may exist.",
   schema: z.object({
     kind: z.enum(["folder", "document", "sheet", "text", "file"]),

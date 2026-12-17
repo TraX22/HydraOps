@@ -1321,6 +1321,21 @@
       "refused": "Le serveur Drive de Google a refusé ce compte. Dans le projet Google Cloud de votre client, activez la Google Drive API et la Google Drive MCP API et vérifiez que le client a la case « Use this client for an AI-powered agent » cochée.",
       "checkAgain": "Vérifier à nouveau",
       "disconnectConfirm": "Déconnecter {{email}} de Drive ? Ses jetons Drive sont supprimés ici et aucun agent ne pourra l'utiliser tant que vous ne le reconnectez pas. Gmail n'est pas touché.",
+      "large": {
+        "title": "Fichiers volumineux",
+        "missing": "non installé",
+        "hint": "Le serveur de Google accepte des agents des fichiers jusqu'à 7 Mo et leur en donne jusqu'à 10 Mo. Avec gwscli, le programme de Google, ils envoient jusqu'à 1 Go et téléchargent ce qui arrive en une minute environ, le temps que gwscli accorde à un téléchargement. C'est facultatif.",
+        "signed": "Il est téléchargé depuis Google (environ 12 Mo) et installé seulement s'il porte la signature de Google. Ses rapports d'utilisation à Google restent désactivés.",
+        "unsigned": "Il est téléchargé depuis Google (environ 12 Mo). Pour Linux, Google ne publie ni signature ni somme de contrôle à laquelle le comparer : sa garantie est la connexion sécurisée à l'adresse de Google. Ses rapports d'utilisation à Google restent désactivés.",
+        "unsupported": "Google ne publie aucune version que HydraOps puisse utiliser sur ce système.",
+        "install": "Installer gwscli",
+        "installing": "Installation…",
+        "update": "Mettre à jour gwscli",
+        "check": "Chercher une version plus récente",
+        "latest": "Vous avez la dernière.",
+        "remove": "Supprimer",
+        "removeConfirm": "Supprimer gwscli ? Les agents reviennent à des fichiers jusqu'à 7 Mo en envoi et 10 Mo en téléchargement."
+      },
       "approvalHint": "Chercher, lire, télécharger et créer de nouveaux fichiers ne demandent pas d'approbation. Renommer, déplacer, remplacer, mettre à la corbeille et déposer quelque chose dans un dossier vu par d'autres attendent toujours la vôtre. Un fichier a pu être écrit par quelqu'un d'autre : ce qui est lu arrive aux agents comme contenu externe.",
       "errors": {
         "scope_missing": "Google n'a pas accordé l'accès à Drive. Reconnectez et cochez l'autorisation.",

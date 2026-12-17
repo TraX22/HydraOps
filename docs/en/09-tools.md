@@ -373,9 +373,9 @@ Give the agent the tools in the Agents view (one line `drive` gives it all of th
 
 - `drive_search`: files and folders by words in the name or the content, by kind, by folder, by date, shared with you or starred; or what is in a folder.
 - `drive_read`: the text of a document, a sheet, slides, a PDF or a text file. Of a Google sheet it can also read one tab or some cells, with their formulas.
-- `drive_download`: saves the file into the task; you get it under the reply. Up to **10 MB**, which is Google's limit on this server. A Google document, sheet or slides is saved as `.docx`, `.xlsx` or `.pptx`, or as PDF, text or CSV if you ask.
+- `drive_download`: saves the file into the task; you get it under the reply. Up to **10 MB**, which is Google's limit on this server; for larger ones see [Large files](#4-large-files). A Google document, sheet or slides is saved as `.docx`, `.xlsx` or `.pptx`, or as PDF, text or CSV if you ask.
 
-- `drive_create`: something new. A folder, a Google document, a Google sheet, a text file, or a file of the chat (one you attached or one the agent made), uploaded as it is. Up to **7 MB**, which is what Google's server takes.
+- `drive_create`: something new. A folder, a Google document, a Google sheet, a text file, or a file of the chat (one you attached or one the agent made), uploaded as it is. Up to **7 MB**, which is what Google's server takes; for larger ones see [Large files](#4-large-files).
 - `drive_append`: rows under the last one of a Google sheet, or text at the end of a Google document. It never writes over anything.
 - `drive_edit`: cells of a Google sheet, or a text of a Google document, changed everywhere it is.
 - `drive_change`: rename a file, move some to a folder, replace one by a new version, or move some to the bin. Only files that were uploaded can be replaced, not Google documents, sheets or slides.
@@ -395,6 +395,18 @@ A file may have been written by someone else, so what is read is marked as **out
 What an agent writes in a cell is written as text or as a number; it is a formula only when the agent asks for one, and then the card says so. Only Google's own sheets and documents are edited in place: an Excel or Word file is downloaded, changed and put back as a new version.
 
 In a sheet created from a text, HydraOps writes the numbers with decimals itself, through the Google Sheets API. Without that API enabled, and if your Google account uses a decimal comma, Google misreads them (14.99 stays as text, 1.5 becomes a date); the agent warns you when that may have happened. With **Only HydraOps' files**, Google does not let a file be moved to the top of My Drive, only to a folder HydraOps created.
+
+### 4. Large files
+
+A video, a 3D model or a long recording does not fit in what Google's server takes from the agents. For those there is **gwscli**, Google's own program, which goes through the same server in pieces. It is optional. In **Tools → Google Drive → Large files** press **Install gwscli**: HydraOps downloads it from Google (about 12 MB) and the agents use it by themselves when a file needs it. Nothing else changes: the same tools, the same permissions and the same approvals.
+
+- **Uploading**: up to **1 GB** per file, within 20 minutes.
+- **Downloading**: what arrives in about **one minute**, which is the time gwscli gives a download and cannot be changed. At 100 Mbps that is some 600 MB; at 20 Mbps, some 120 MB. If it does not arrive in time nothing is saved, and the agent gives you the link to download it in the browser.
+- The disk needs free room for a copy of the file, which is deleted when the transfer ends. Stopping the task stops the transfer.
+
+HydraOps keeps its own copy of gwscli, apart from any you may have, and runs it with its usage reports to Google switched off. **On Windows** it is installed only if it carries Google's signature. **On Linux** there is nothing to check it against, because Google publishes neither a signature nor a checksum: what vouches for it is the secure connection to Google's address. The card shows the file's SHA-256, so you can compare two computers. If the file changes after it is installed, HydraOps stops using it.
+
+gwscli does not update itself. **Look for a newer one** asks Google and, if there is one, offers to install it.
 
 If the row says that Google's server refused the account, see [Troubleshooting](./14-troubleshooting.md).
 

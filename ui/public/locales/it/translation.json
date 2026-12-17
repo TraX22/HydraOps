@@ -1321,6 +1321,21 @@
       "refused": "Il server Drive di Google ha rifiutato questo account. Nel progetto Google Cloud del tuo client, abilita la Google Drive API e la Google Drive MCP API e controlla che il client abbia spuntata la casella \"Use this client for an AI-powered agent\".",
       "checkAgain": "Controlla di nuovo",
       "disconnectConfirm": "Scollegare {{email}} da Drive? I suoi token di Drive vengono eliminati da qui e nessun agente potrà usarlo finché non lo colleghi di nuovo. Gmail non viene toccato.",
+      "large": {
+        "title": "File grandi",
+        "missing": "non installato",
+        "hint": "Il server di Google accetta dagli agenti file fino a 7 MB e ne consegna fino a 10 MB. Con gwscli, il programma di Google, caricano fino a 1 GB e scaricano ciò che arriva in circa un minuto, il tempo che gwscli concede a un download. È facoltativo.",
+        "signed": "Viene scaricato da Google (circa 12 MB) e installato solo se porta la firma di Google. I suoi rapporti di utilizzo a Google restano disattivati.",
+        "unsigned": "Viene scaricato da Google (circa 12 MB). Per Linux, Google non pubblica una firma né un checksum con cui confrontarlo: lo garantisce la connessione sicura all'indirizzo di Google. I suoi rapporti di utilizzo a Google restano disattivati.",
+        "unsupported": "Google non pubblica una versione che HydraOps possa usare su questo sistema.",
+        "install": "Installa gwscli",
+        "installing": "Installazione…",
+        "update": "Aggiorna gwscli",
+        "check": "Cerca una versione più recente",
+        "latest": "Hai l'ultima.",
+        "remove": "Rimuovi",
+        "removeConfirm": "Rimuovere gwscli? Gli agenti tornano a file fino a 7 MB in caricamento e 10 MB in download."
+      },
       "approvalHint": "Cercare, leggere, scaricare e creare nuovi file non richiedono approvazione. Rinominare, spostare, sostituire, mettere nel cestino e mettere qualcosa in una cartella vista da altri aspettano sempre la tua. Un file può essere stato scritto da qualcun altro: ciò che viene letto arriva agli agenti come contenuto esterno.",
       "errors": {
         "scope_missing": "Google non ha concesso l'accesso a Drive. Collega di nuovo e spunta l'autorizzazione.",

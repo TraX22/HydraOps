@@ -17,6 +17,7 @@ import { KeystoreError, keyStoreDir, keyStoreFile, readStore, securePrivateDir }
 import { handleControl as chatgptControl, isConnected as chatgptConnected, proxy as chatgptProxy } from "./chatgpt.js";
 import { handleControl as xControl, hasAccounts as xHasAccounts } from "./x.js";
 import { handleControl as gmailControl, hasAccounts as gmailHasAccounts } from "./gmail.js";
+import { clearLeftovers as clearGwscliLeftovers } from "./gwscli.js";
 import { handleControl as driveControl, hasAccounts as driveHasAccounts } from "./drive.js";
 import { proxyGit } from "./github-git.js";
 import { handLocalSecrets, proxyConnection, startProxyToken } from "./connections.js";
@@ -235,5 +236,6 @@ securePrivateDir(keyStoreDir).then((failed) => {
 startProxyToken().catch(() => {});
 
 server.listen(PORT, "127.0.0.1", () => {
+  clearGwscliLeftovers();
   console.log(`[key-proxy] listening on http://127.0.0.1:${PORT} — keys file: ${KEYS_PATH}`);
 });

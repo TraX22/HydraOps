@@ -43,6 +43,9 @@ export class DriveCardComponent implements OnInit, OnDestroy {
   link = signal<{ url: string; level: DriveLevel } | null>(null);
   pasteUrl = signal('');
   copied = signal(false);
+  /** What is being done with gwscli, and whether Google has a newer one (null: not asked yet). */
+  working = signal<'install' | 'check' | 'remove' | null>(null);
+  newer = signal<boolean | null>(null);
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private clientSaved?: Subscription;
 
@@ -137,6 +140,20 @@ export class DriveCardComponent implements OnInit, OnDestroy {
   private stopPolling(): void {
     if (this.pollTimer) { clearInterval(this.pollTimer); this.pollTimer = null; }
   }
+
+  // ── gwscli ──
+
+  gwscli(action: 'install' | 'check' | 'remove'): void {
+    if (this.busy() || (action === 'remove' && !confirm(this.translate.instant('herramientas.drive.large.removeConfirm')))) return;
+    this.working.set(action);
+    this.busy.set(true);
+    this.error.set('');
+    this.api.driveGwscli(action).subscribe({
+      next: d => { this.busy.set(false); this.working.set(null); this.newer.set(action === 'check' ? !!d.gwscliUpdate : null); this.apply(d); },
+      error: e => { this.busy.set(false); this.working.set(null); this.error.set(this.errorText(e)); },
+    });
+  }
+  megabytes(bytes: number): string { return (bytes / 1024 / 1024).toFixed(1); }
 
   // ── Accounts ──
 

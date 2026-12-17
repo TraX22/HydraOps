@@ -14,7 +14,7 @@ import { HydraTool, ToolContext } from "../../types.js";
 // cost and where the task's budget stands; and what they return was written by other
 // people, so it comes back marked as outside content.
 
-const apiUrl = () =>
+export const apiUrl = () =>
   (process.env.HYDRA_API_URL || `http://127.0.0.1:${process.env.PORT || 3000}`).replace(/\/$/, "");
 
 /** X's length rule: 280 weighted characters, every URL counting as 23. */

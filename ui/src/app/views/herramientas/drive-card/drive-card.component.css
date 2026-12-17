@@ -1,3 +1,7 @@
 /* What Google Drive adds to the X card vocabulary. */
 .drive-icon { color: #1e8e3e; }
 .grant-chip:not(button) { cursor: default; }
+
+/* Large files: the address and the fingerprint are long, and may break anywhere. */
+.large-files .facts code { overflow-wrap: anywhere; }
+.large-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
