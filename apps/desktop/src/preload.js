@@ -53,6 +53,7 @@ contextBridge.exposeInMainWorld("hydraDesktop", {
     },
     background: (color) => ipcRenderer.send("browser:background", color),
     newTab: (url) => ipcRenderer.invoke("browser:tab:new", url ?? ""),
+    openLink: (url) => ipcRenderer.invoke("browser:link", url),
     closeTab: (id) => ipcRenderer.invoke("browser:tab:close", id),
     activate: (id) => ipcRenderer.invoke("browser:tab:activate", id),
     navigate: (id, input) => ipcRenderer.invoke("browser:tab:navigate", id, input),

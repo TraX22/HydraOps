@@ -578,6 +578,7 @@ function registerIpc() {
   ipcMain.on("browser:panel", (_event, open) => browserPanel?.setPanelOpen(open));
   ipcMain.on("browser:background", (_event, color) => browserPanel?.setBackground(color));
   ipcMain.handle("browser:tab:new", (_event, url) => browserPanel?.newTab(String(url || "") || undefined) ?? null);
+  ipcMain.handle("browser:link", (_event, url) => browserPanel?.openLink(String(url || "")) ?? false);
   ipcMain.handle("browser:tab:close", (_event, id) => browserPanel?.closeTab(String(id)));
   ipcMain.handle("browser:tab:activate", (_event, id) => browserPanel?.activate(String(id)));
   ipcMain.handle("browser:tab:navigate", (_event, id, input) => browserPanel?.navigate(id ? String(id) : null, String(input ?? "")) ?? false);

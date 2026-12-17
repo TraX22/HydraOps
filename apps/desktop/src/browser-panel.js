@@ -181,6 +181,16 @@ class BrowserPanel {
     return id;
   }
 
+  /** A link of the interface the user chose to open here: a tab of its own, or the one on screen when no more fit. */
+  openLink(url) {
+    if (!isAllowed(url) || url === NEW_TAB) return false;
+    // The panel may never have been open: the saved tabs come back first, so this one is added to them.
+    this.setPanelOpen(true);
+    if (this.order.length >= MAX_TABS) return this.navigate(this.activeId, url);
+    this.newTab(url);
+    return true;
+  }
+
   closeTab(id) {
     if (!this.tabs.has(id)) return;
     const idx = this.order.indexOf(id);

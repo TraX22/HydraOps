@@ -92,9 +92,9 @@ When an agent searches the web or opens pages to answer you, **Sources · N** sh
 
 ## Links
 
-Links in a reply always open **outside HydraOps**: in your browser when you use the desktop app, or in a new tab when you use it from a browser. The app window never navigates to another site.
+Links in a reply open in your system's browser when you use the desktop app, or in a new tab when you use HydraOps from a browser. The desktop app can also open them in [its own browser](#the-browser-panel), beside the chat. The app window itself never navigates to another site.
 
-Before a link leaves the app, a small balloon next to it asks: it shows the full address, with the site in bold, and **Cancel** / **Accept**. Escape, a click elsewhere or scrolling cancel it; Enter accepts. This goes for every link to another site (replies, their sources, the manual), not for the app's own pages and files.
+Before a link leaves the app, a small balloon next to it asks: it shows the full address, with the site in bold, and **Cancel**, **Open in HydraOps** (desktop app only) and **Accept**. **Accept** opens it in your system's browser. **Open in HydraOps** opens it in a new tab of the browser panel; from another view, such as the manual or a project, the app goes to the chat, which is where the panel is. As with any page you are looking at there, agents may read that tab unless you switch its eye off. Escape, a click elsewhere or scrolling cancel it; Enter accepts. This goes for every link to another site (replies, their sources, the manual), not for the app's own pages and files.
 
 A link with a dotted underline and a yellow warning triangle is one the agent **did not open or see** in this conversation: it may exist, but it came from the model's memory. Check it before trusting it.
 

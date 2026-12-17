@@ -4,12 +4,13 @@ import { IconComponent } from '../icon/icon.component';
 import { ExternalLinkService } from '../../services/external-link.service';
 
 const WIDTH = 340;
+const WIDTH_THREE = 400; // with the button that opens it in HydraOps
 const HEIGHT = 150; // roughly; only used to decide whether it fits below the link
 const MARGIN = 12;
 
 /**
  * The balloon that asks before a link leaves the app: the address, with its host in bold,
- * and Cancel / Accept. It sits next to the link that was clicked. Escape, a click outside,
+ * and Cancel / Accept; the desktop app also offers its own browser. It sits next to the link that was clicked. Escape, a click outside,
  * scrolling or resizing cancel; Enter accepts (the Accept button has the focus).
  *
  * It listens to every click in the document (capture phase), so it covers links in agent
@@ -23,12 +24,15 @@ const MARGIN = 12;
     @if (links.pending(); as p) {
       <div class="veil" (click)="links.cancel()"></div>
       <div class="balloon" role="dialog" aria-modal="true" [attr.aria-label]="'links.leaving' | translate"
-           [class.above]="place().above" [style.left.px]="place().left" [style.top.px]="place().top">
+           [class.above]="place().above" [style.left.px]="place().left" [style.top.px]="place().top" [style.width.px]="width">
         <span class="arrow" [style.left.px]="place().arrow"></span>
         <h4><app-icon name="external-link" /> {{ 'links.leaving' | translate }}</h4>
         <div class="url">{{ p.before }}<b>{{ p.host }}</b>{{ p.after }}</div>
         <div class="actions">
           <button type="button" class="btn" (click)="links.cancel()">{{ 'common.cancel' | translate }}</button>
+          @if (links.canOpenInside) {
+            <button type="button" class="btn" (click)="links.openInside()">{{ 'links.openInside' | translate }}</button>
+          }
           <button #accept type="button" class="btn primary" (click)="links.accept()">{{ 'links.accept' | translate }}</button>
         </div>
       </div>
@@ -37,7 +41,7 @@ const MARGIN = 12;
   styles: [`
     .veil { position: fixed; inset: 0; z-index: 900; }
     .balloon {
-      position: fixed; z-index: 901; width: ${WIDTH}px; max-width: calc(100vw - ${MARGIN * 2}px);
+      position: fixed; z-index: 901; max-width: calc(100vw - ${MARGIN * 2}px);
       background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-md);
       box-shadow: var(--shadow-lg); padding: 14px 16px; color: var(--text-primary);
     }
@@ -54,7 +58,7 @@ const MARGIN = 12;
       max-height: 96px; overflow: auto;
     }
     .url b { font-weight: 700; }
-    .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 12px; }
     .btn {
       font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; border-radius: var(--radius-sm);
       padding: 6px 16px; border: 1px solid var(--border-color); background: transparent; color: var(--text-primary);
@@ -66,6 +70,7 @@ const MARGIN = 12;
 })
 export class LinkConfirmComponent {
   protected readonly links = inject(ExternalLinkService);
+  protected readonly width = this.links.canOpenInside ? WIDTH_THREE : WIDTH;
   private readonly acceptBtn = viewChild<ElementRef<HTMLButtonElement>>('accept');
 
   // Under the link when it fits, above it otherwise; kept inside the window, with the
@@ -73,7 +78,7 @@ export class LinkConfirmComponent {
   protected readonly place = computed(() => {
     const p = this.links.pending();
     if (!p) return { left: 0, top: 0, arrow: 0, above: false };
-    const width = Math.min(WIDTH, window.innerWidth - MARGIN * 2);
+    const width = Math.min(this.width, window.innerWidth - MARGIN * 2);
     const center = p.rect.left + Math.min(p.rect.width, 120) / 2;
     const left = Math.max(MARGIN, Math.min(center - 50, window.innerWidth - width - MARGIN));
     const above = p.rect.bottom + 10 + HEIGHT > window.innerHeight && p.rect.top - 10 - HEIGHT > 0;

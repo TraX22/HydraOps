@@ -92,9 +92,9 @@ Cuando un agente busca en la web o abre páginas para responderte, debajo de su 
 
 ## Enlaces
 
-Los enlaces que aparecen en una respuesta se abren siempre **fuera de HydraOps**: en tu navegador si usás la app de escritorio, o en una pestaña nueva si entrás por el navegador. La ventana de la app nunca navega a otro sitio.
+Los enlaces que aparecen en una respuesta se abren en el navegador del sistema si usás la app de escritorio, o en una pestaña nueva si entrás a HydraOps por el navegador. La app de escritorio también puede abrirlos en [su propio navegador](#el-panel-del-navegador), al lado del chat. La ventana de la app en sí nunca navega a otro sitio.
 
-Antes de que un enlace salga de la app, un globo al lado pregunta: muestra la dirección completa, con el sitio en negrita, y **Cancelar** / **Aceptar**. Escape, un clic en otro lado o desplazar la página lo cancelan; Enter acepta. Vale para todo enlace a otro sitio (respuestas, sus fuentes, el manual), no para las páginas y archivos de la propia app.
+Antes de que un enlace salga de la app, un globo al lado pregunta: muestra la dirección completa, con el sitio en negrita, y **Cancelar**, **Abrir en HydraOps** (solo en la app de escritorio) y **Aceptar**. **Aceptar** lo abre en el navegador del sistema. **Abrir en HydraOps** lo abre en una pestaña nueva del panel del navegador; desde otra vista, como el manual o un proyecto, la app va al chat, que es donde está el panel. Como con cualquier página que estés mirando ahí, los agentes pueden leer esa pestaña salvo que le apagues el ojo. Escape, un clic en otro lado o desplazar la página lo cancelan; Enter acepta. Vale para todo enlace a otro sitio (respuestas, sus fuentes, el manual), no para las páginas y archivos de la propia app.
 
 Un enlace con subrayado punteado y un triángulo amarillo de advertencia es uno que el agente **no abrió ni vio** en esta conversación: puede existir, pero salió de la memoria del modelo. Comprobalo antes de fiarte.
 

@@ -32,6 +32,7 @@ interface BrowserBridge {
   onOpenPanel(cb: () => void): () => void;
   background(color: string): void;
   newTab(url?: string): Promise<string>;
+  openLink(url: string): Promise<boolean>;
   closeTab(id: string): Promise<void>;
   activate(id: string): Promise<void>;
   navigate(id: string | null, input: string): Promise<boolean>;
@@ -47,7 +48,7 @@ const OPEN_KEY = 'hydra_browser_open';
 const WIDTH_KEY = 'hydra_browser_width';
 export const BROWSER_MIN_WIDTH = 360;
 /** Anything drawn over the chat (a modal, a lightbox, the plugins window): the panel's pages must hide under it. */
-const OVERLAY_SELECTOR = '.cmp-overlay, .lightbox-backdrop, .modal-overlay, .model-backdrop, .lc-backdrop, .drop-overlay';
+const OVERLAY_SELECTOR = '.cmp-overlay, .lightbox-backdrop, .modal-overlay, .model-backdrop, .lc-backdrop, .drop-overlay, app-link-confirm .balloon';
 
 /**
  * The browser panel beside the chat. Only the desktop app has it: the pages are real
@@ -99,6 +100,8 @@ export class BrowserPanelService {
   reportBounds(rect: DOMRect): void { this.bridge?.bounds({ x: rect.left, y: rect.top, width: rect.width, height: rect.height }); }
 
   newTab(url = ''): Promise<string> { return this.bridge?.newTab(url) ?? Promise.resolve(''); }
+  /** Opens the panel with a link of the interface in a tab of its own. */
+  openLink(url: string): void { this.open.set(true); void this.bridge?.openLink(url); }
   closeTab(id: string): void { void this.bridge?.closeTab(id); }
   activate(id: string): void { void this.bridge?.activate(id); }
   navigate(input: string, id: string | null = null): Promise<boolean> { return this.bridge?.navigate(id, input) ?? Promise.resolve(false); }
