@@ -73,7 +73,7 @@ export interface InstalledSkill extends SkillMeta {
   /** addon: the folder of my_addons it came from. */
   addon?: string;
   /** github: where it came from, so it can be checked and updated. */
-  origin?: { repo: string; ref: string; commit: string; path: string };
+  origin?: { repo: string; ref: string; commit: string; path: string; content?: string };
   agentId?: string;
   installedAt?: string;
   files: string[];
@@ -227,7 +227,7 @@ async function readInstalled(name: string, root: string, builtin = false): Promi
   const source: InstalledSkill['source'] = builtin ? 'builtin' : fromAddon ? 'addon' : sidecar.source === 'catalog' || sidecar.source === 'agent' || sidecar.source === 'github' ? sidecar.source : 'manual';
   const o = sidecar.origin;
   const origin = source === 'github' && o && typeof o === 'object' && typeof o.repo === 'string' && typeof o.ref === 'string' && typeof o.commit === 'string' && typeof o.path === 'string'
-    ? { repo: String(o.repo), ref: String(o.ref), commit: String(o.commit), path: String(o.path) }
+    ? { repo: String(o.repo), ref: String(o.ref), commit: String(o.commit), path: String(o.path), ...(typeof o.content === 'string' ? { content: o.content } : {}) }
     : undefined;
   const base = {
     source,

@@ -23,8 +23,8 @@ interface PreviewState {
   file: string;
   /** A skill read from GitHub: what the repository says about it, beyond its files. */
   github?: GitHubSkillDetail;
-  /** What the footer offers: install / update from the catalog, install from GitHub, or decide a pending one. */
-  action?: { kind: 'install' | 'update'; name: string } | { kind: 'github'; path: string } | { kind: 'pending'; held: HeldAction };
+  /** What the footer offers: install / update from the catalog, install from GitHub, take a new version with findings, or decide a pending one. */
+  action?: { kind: 'install' | 'update'; name: string } | { kind: 'github'; path: string } | { kind: 'githubUpdate'; skill: InstalledSkill; commit: string } | { kind: 'pending'; held: HeldAction };
 }
 
 /** The not-installable reasons the server gives, by the start of their text, to the key that says them in the user's language. */
@@ -61,6 +61,8 @@ export class SkillsCardComponent implements OnInit {
   notice = signal('');
   /** The outcome of the last Update or Delete, shown in that skill's own row, next to the button that was pressed. */
   rowNote = signal<{ name: string; text: string; bad?: boolean } | null>(null);
+  /** The outcome of updating them all, above the table. */
+  allNote = signal<{ text: string; bad: boolean } | null>(null);
   preview = signal<PreviewState | null>(null);
 
   // ── GitHub: the address typed, the repository read from it, the folders chosen ──
@@ -99,6 +101,16 @@ export class SkillsCardComponent implements OnInit {
 
   /** The installed skills the agents' list leaves out (it holds a fixed number, in name order). */
   unlisted = computed(() => new Set(this.state()?.list?.unlisted ?? []));
+
+  /** The skills from GitHub whose folder changed in its repository. */
+  outdated = computed(() => (this.state()?.installed ?? []).filter(s => s.update?.state === 'available'));
+  /** GitHub could not be asked about some: said, never shown as up to date. */
+  unchecked = computed(() => {
+    const left = (this.state()?.installed ?? []).filter(s => s.update?.state === 'unknown');
+    if (!left.length) return '';
+    const retryAt = Math.max(...left.map(s => s.update?.retryAt ?? 0));
+    return this.translate.instant('herramientas.skills.github.' + (retryAt ? 'uncheckedUntil' : 'unchecked'), { n: left.length, time: this.clock(retryAt) });
+  });
 
   ngOnInit(): void {
     this.reload();
@@ -300,34 +312,66 @@ export class SkillsCardComponent implements OnInit {
     });
   }
 
-  /** Reads the skill's origin again; when the repository moved on, the copy is replaced. */
-  updateGitHub(s: InstalledSkill): void {
+  /** Reads the skill's origin again; when its folder changed, the copy is replaced. A new version with
+   *  serious findings opens to be read first, and is taken from there (`reviewed`, its commit). */
+  updateGitHub(s: InstalledSkill, reviewed?: string): void {
     if (this.busy()) return;
     this.busy.set(s.name);
     this.rowNote.set(null);
     // The answer lands in the row itself: the general notices sit by the address box, far
     // from a table of many installed skills, where a click looked like nothing happened.
-    this.api.updateGitHubSkill(s.name).subscribe({
+    this.api.updateGitHubSkill(s.name, reviewed).subscribe({
       next: res => {
         this.busy.set(null);
-        const high = (res.findings ?? []).filter(f => f.severity === 'high');
-        const text = this.translate.instant(res.updated ? 'herramientas.skills.github.rowUpdated' : 'herramientas.skills.github.rowUpToDate', { commit: res.commit.slice(0, 7) })
-          + (high.length ? ' · ' + this.translate.instant('herramientas.skills.github.updateFindings', { name: s.name, n: high.length }) : '');
-        this.rowNote.set({ name: s.name, text, bad: high.length > 0 });
+        if (reviewed) this.preview.set(null);
+        this.rowNote.set({ name: s.name, text: this.translate.instant(res.updated ? 'herramientas.skills.github.rowUpdated' : 'herramientas.skills.github.rowUpToDate', { commit: res.commit.slice(0, 7) }) });
         this.reload();
       },
       error: err => {
         this.busy.set(null);
         const code = err?.error?.error;
-        const key = code === 'renamed' ? 'renamed' : code === 'not_installable' ? 'notInstallable' : null;
+        if (code === 'needs_review') {
+          const { commit, files, findings } = err.error as { commit: string } & SkillPreview;
+          this.preview.set({ title: s.name, version: commit.slice(0, 7), author: s.author, loading: false, file: 'SKILL.md', data: { files, findings }, action: { kind: 'githubUpdate', skill: s, commit } });
+          this.rowNote.set({ name: s.name, bad: true, text: this.translate.instant('herramientas.skills.github.updateFindings', { name: s.name, n: findings.filter(f => f.severity === 'high').length }) });
+          return;
+        }
+        if (reviewed) this.preview.set(null);
+        const key = code === 'gone' ? 'goneNote' : code === 'renamed' ? 'renamed' : code === 'not_installable' ? 'notInstallable' : null;
         this.rowNote.set({ name: s.name, bad: true, text: key ? this.translate.instant('herramientas.skills.github.' + key, { name: s.name, detail: String(err?.error?.message ?? '') }) : this.githubErrorText(err, s.name) });
       },
     });
   }
 
+  /** Replaces every skill whose folder changed, and says above the table how it went. */
+  updateAllGitHub(): void {
+    if (this.busy()) return;
+    this.busy.set('*');
+    this.rowNote.set(null);
+    this.allNote.set(null);
+    const say = (key: string, params: object) => this.translate.instant('herramientas.skills.github.' + key, params);
+    this.api.updateAllGitHubSkills().subscribe({
+      next: ({ results }) => {
+        this.busy.set(null);
+        const done = results.filter(r => r.ok), risky = results.filter(r => r.error === 'needs_review'), failed = results.filter(r => !r.ok && r.error !== 'needs_review');
+        const text = [
+          ...(done.length || !results.length ? [say(done.length === 1 ? 'allUpdatedOne' : 'allUpdated', { n: done.length })] : []),
+          ...(failed.length ? [say('allFailed', { names: failed.map(r => r.name).join(', ') })] : []),
+          ...(risky.length ? [say('allFindings', { names: risky.map(r => r.name).join(', ') })] : []),
+        ].join(' ');
+        this.allNote.set({ text, bad: failed.length > 0 || risky.length > 0 });
+        this.reload();
+      },
+      error: err => { this.busy.set(null); this.allNote.set({ text: this.githubErrorText(err), bad: true }); this.reload(); },
+    });
+  }
+
+  private clock(at: number): string { return new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
+
   /** The server's typed GitHub errors, said in the user's language. */
   private githubErrorText(err: any, name?: string): string {
     const code = String(err?.error?.error ?? '');
+    if (code === 'rate_limited' && err.error.retryAt) return this.translate.instant('herramientas.skills.github.err.rate_limited_until', { time: this.clock(err.error.retryAt) });
     const known = ['bad_url', 'not_found', 'no_skills', 'rate_limited', 'too_large', 'github_error'];
     return this.translate.instant('herramientas.skills.github.err.' + (known.includes(code) ? code : 'github_error'), { name: name ?? '' });
   }
