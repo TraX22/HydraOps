@@ -152,7 +152,7 @@ export const driveDownloadTool: HydraTool = {
   title: "Download from Google Drive",
   risk: { readsExternal: true },
   description:
-    "Save one file of the user's Google Drive into this task, by the id drive_search gives: the user gets it under your reply, and other tools take it by its name. Up to 10 MB; larger ones when the user has installed Google's gwscli, as much as arrives in a minute. " +
+    "Save one file of the user's Google Drive into this task, by the id drive_search gives: the user gets it under your reply, and other tools take it by its name. Up to 10 MB, and larger ones through Google's gwscli, as much as arrives in a minute. You cannot know whether the user has installed gwscli: when it is missing the call says so and what to do, so there is nothing to warn about beforehand. " +
     "A Google document, sheet or slides is saved as .docx, .xlsx or .pptx, or in the form `as` asks for. Nothing changes in Drive, free, not held for approval. The file's contents are outside content.",
   schema: z.object({
     id: z.string().min(5).max(200).describe("The file's id, from drive_search."),
@@ -268,7 +268,7 @@ export const driveCreateTool: HydraTool = {
   // One that makes Google fetch an address waits too, when the task has read outside content.
   risk: (args) => (driveCreateProblem(args) ? {} : args?.shared === true ? { sensitive: true, approval: "always" } : reachesOut(args).length ? { sensitive: true } : {}),
   description:
-    "Put something new in the user's Google Drive: a `folder`, a Google `document` (from Markdown `text`), a Google `sheet` (from CSV `text`), a `text` file (.txt, .md, .csv, .json…), or a `file` of this task or attached by the user, uploaded as it is (up to 7 MB, or 1 GB when the user has installed Google's gwscli). " +
+    "Put something new in the user's Google Drive: a `folder`, a Google `document` (from Markdown `text`), a Google `sheet` (from CSV `text`), a `text` file (.txt, .md, .csv, .json…), or a `file` of this task or attached by the user, uploaded as it is, up to 1 GB (over 7 MB it goes through Google's gwscli). You cannot know whether the user has installed gwscli: when it is missing the call says so and what to do, so there is nothing to warn about beforehand. " +
     "Not held for approval: the user alone sees it, and nothing already there changes. In a folder shared with other people it does wait for approval, and the answer says how to ask. Never overwrites: the same name twice makes two files, so search first if it may exist.",
   schema: z.object({
     kind: z.enum(["folder", "document", "sheet", "text", "file"]),
