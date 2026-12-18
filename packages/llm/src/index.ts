@@ -1834,6 +1834,29 @@ export function isGrokVideoEngine(config: LLMConfig): boolean {
   return config.provider === 'xai' || /grok-imagine-video/i.test(config.model);
 }
 
+// Google's video models of the Gemini family ("Gemini Omni Flash"). They are asked through
+// the Interactions API, in one call that answers with the film; Veo was a job to poll.
+export function isGeminiOmniVideoModel(model: string): boolean {
+  return /^gemini-omni/i.test(model.replace(/^models\//, ''));
+}
+// Billed by the second and by the size: five seconds at 720p keep a clip around a third of a dollar.
+export const OMNI_VIDEO_DURATION = '5s';
+export const OMNI_VIDEO_RESOLUTION = '720p';
+
+/** The film in an Interactions answer: inline (base64) or as a file to download. */
+export function videoFromInteraction(data: any): { base64?: string; uri?: string; said?: string } {
+  const steps: any[] = Array.isArray(data?.steps) ? data.steps : [];
+  const said: string[] = [];
+  for (const step of steps) {
+    for (const c of Array.isArray(step?.content) ? step.content : []) {
+      if (c?.type === 'video' && typeof c.data === 'string' && c.data) return { base64: c.data };
+      if (c?.type === 'video' && typeof c.uri === 'string' && c.uri) return { uri: c.uri };
+      if (c?.type === 'text' && typeof c.text === 'string') said.push(c.text);
+    }
+  }
+  return { said: said.join(' ').trim() };
+}
+
 /**
  * Master function to generate videos through multiple providers
  */
@@ -1878,6 +1901,31 @@ export async function generateVideo(config: LLMConfig, prompt: string, width: nu
            return { success: true, base64: null, url };
         }
         throw new Error("Grok video generation timed out");
+     }
+
+     if (config.provider === 'google' && isGeminiOmniVideoModel(config.model)) {
+        // One call that answers when the film is ready, so it waits like a model call does.
+        // Only 16:9 and 9:16 exist; anything else falls back to the orientation of the size.
+        const aspectRatio = aspect === '9:16' || aspect === '16:9' ? aspect : (height > width ? '9:16' : '16:9');
+        console.log(`[Google Video] Asking ${config.model} (${aspectRatio}, ${OMNI_VIDEO_RESOLUTION}, ${OMNI_VIDEO_DURATION})...`);
+        const res = await patientFetch()(proxied('https://generativelanguage.googleapis.com/v1beta/interactions'), {
+          signal: abortSignal,
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': config.apiKey },
+          body: JSON.stringify({
+             model: config.model.replace(/^models\//, ''),
+             input: prompt,
+             response_format: { type: 'video', aspect_ratio: aspectRatio, resolution: OMNI_VIDEO_RESOLUTION, duration: OMNI_VIDEO_DURATION },
+          })
+        });
+        if (!res.ok) throw new Error(`Google video API Error: ${(await res.text()).slice(0, 600)}`);
+        const data: any = await res.json();
+        const film = videoFromInteraction(data);
+        if (film.base64) return { success: true, base64: film.base64, url: null };
+        // A file to download needs the API key, so the caller fetches it through the key-proxy.
+        if (film.uri) return { success: true, base64: null, url: proxied(film.uri) };
+        const why = film.said || data?.error?.message || (data?.status && data.status !== 'completed' ? `status ${data.status}` : '') || 'no video in the response';
+        throw new Error(`Google returned no video: ${String(why).slice(0, 300)}`);
      }
 
      if (config.provider === 'google') {

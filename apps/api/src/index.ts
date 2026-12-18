@@ -1624,13 +1624,13 @@ api.get("/config/models", async (req, res) => {
       const emoji = MODEL_KIND_EMOJI[type];
 
       // A model may look like a video engine by name, but generateVideo
-      // (@hydraops/llm) can only drive Google Veo, xAI Grok Imagine video and
+      // (@hydraops/llm) can only drive Google's Gemini Omni Flash and Veo, xAI Grok Imagine video and
       // Leonardo Motion today. isVideo is what the Agents view offers to video
       // workers, so it stays false for the rest instead of promising an
       // engine that will fail.
       const drivableVideo = type === 'video' && (
         provider === 'leonardo'
-        || (provider === 'google' && /veo/.test(lower))
+        || (provider === 'google' && /veo|^gemini-omni/.test(lower))
         || (provider === 'xai' && /grok-imagine-video/.test(lower))
       );
 

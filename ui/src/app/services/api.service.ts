@@ -1080,7 +1080,7 @@ export interface ModelOption {
   id: string;
   name: string;
   provider: string;
-  type?: 'chat' | 'coder' | 'image' | 'video' | 'audio' | 'embedding';
+  type?: 'chat' | 'coder' | 'image' | 'video' | 'audio' | 'embedding' | 'other';
   isImage?: boolean;
   isVideo?: boolean;
   isCoder?: boolean;

@@ -197,7 +197,7 @@ function videoSize(resolution?: string | null): [number, number] {
 }
 
 // The video engine this agent renders with. generateVideo (@hydraops/llm)
-// speaks Google (Veo), xAI (Grok Imagine) and Leonardo, so anything else
+// speaks Google (Gemini Omni Flash, Veo), xAI (Grok Imagine) and Leonardo, so anything else
 // picked in the Agents view falls back to Leonardo Motion — loudly, so it
 // shows in the logs instead of silently ignoring the user's choice.
 function resolveVideoEngine(
@@ -232,12 +232,18 @@ async function renderToStorage(
   }
   console.log(`[${consumerName}] 🎬 Video task ${taskId} with ${videoConfig.provider}:${videoConfig.model} (${aspect ?? "auto"}, ${vidWidth}x${vidHeight})...`);
   const video = await generateVideo(videoConfig, prompt, vidWidth, vidHeight, aspect, { abortSignal });
-  if (!video.success || !video.url) {
+  if (!video.success || (!video.url && !video.base64)) {
     return { relPath: null, sourceUrl: null, engine: videoConfig.model, error: video.error || "unknown error" };
   }
   const dir = path.join(storageDir, "results", taskId);
   await mkdir(dir, { recursive: true });
   let relPath: string | null = null;
+  // An engine that answers with the film itself: there is nothing to download.
+  if (video.base64) {
+    await writeFile(path.join(dir, "video.mp4"), Buffer.from(video.base64, "base64"));
+    relPath = `results/${taskId}/video.mp4`;
+    return { videoUrl: relPath, relPath, sourceUrl: null, engine: videoConfig.model };
+  }
   try {
     const res = await fetch(video.url);
     if (res.ok) {
