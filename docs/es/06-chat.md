@@ -12,10 +12,13 @@ En el **chat de un agente**, la tarea es para ese agente. En el **chat principal
 
 ## Adjuntos
 
-El clip **📎** adjunta archivos al mensaje. También podés **arrastrar archivos al chat** (un marco muestra dónde soltarlos) o **pegar una imagen copiada** con Ctrl+V en el cuadro del mensaje, por ejemplo una captura de pantalla. Cada archivo puede pesar hasta 20 MB:
+El clip **📎** adjunta archivos al mensaje. También podés **arrastrar archivos al chat** (un marco muestra dónde soltarlos) o **pegar una imagen copiada** con Ctrl+V en el cuadro del mensaje, por ejemplo una captura de pantalla. Cada archivo puede pesar hasta 1 GB; mientras sube ves su avance y lo podés cancelar con la ×:
 
 - **Imágenes** (PNG, JPG, WebP…) — si el modelo del agente tiene visión, las ve de verdad; útil para "¿qué pone en esta captura?" o "describime esta foto".
-- **Documentos** (texto, Markdown, código, JSON…) — su contenido se le pasa al agente junto al mensaje.
+- **Documentos** (texto, Markdown, código, JSON…) — su contenido se le pasa al agente junto al mensaje. De uno largo recibe solo el comienzo.
+- **Cualquier otro archivo** (un video, un ZIP, un instalador…) — el agente no lo puede abrir: recibe su nombre y su tamaño, y lo puede pasar a una conexión que lo acepte, por ejemplo subirlo a Google Drive. Una imagen de más de 20 MB se trata igual.
+
+Cada conexión tiene su propio límite, que suele ser menor: Gmail acepta 25 MB por mensaje, y Google Drive necesita gwscli para pasar de 7 MB (mirá [Herramientas](09-tools.md#4-archivos-grandes)). Los adjuntos quedan guardados en tu computadora y entran en una copia de seguridad cuando le pedís que incluya los archivos.
 
 ## Texto para copiar
 

@@ -5,7 +5,7 @@ import { withRepetitionCut, repetitionCutOn, type RepeatFound } from './repetiti
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createMistral } from '@ai-sdk/mistral';
-import { readFile as fsReadFile } from 'node:fs/promises';
+import { readFile as fsReadFile, open as fsOpen, stat as fsStat } from 'node:fs/promises';
 import nodePath from 'node:path';
 import { z } from 'zod';
 import * as cheerio from 'cheerio';
@@ -834,6 +834,21 @@ function isTextLike(mime: string, filename: string): boolean {
 }
 
 const MAX_INLINE_DOC_CHARS = 12_000;
+// An attachment may weigh up to 1 GB: only the start of a text file is read, and a picture
+// over this is named, not shown (no model takes one that large).
+const MAX_INLINE_IMAGE_BYTES = 20 * 1024 * 1024;
+const sizeText = (n: number): string => n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(2)} GB` : n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+/** The first characters of a text file, read without loading the rest. */
+async function readStart(abs: string, size: number): Promise<string> {
+  const want = Math.min(size, MAX_INLINE_DOC_CHARS * 4 + 4);
+  const fh = await fsOpen(abs, 'r');
+  try {
+    const buf = Buffer.alloc(want);
+    const { bytesRead } = await fh.read(buf, 0, want, 0);
+    const text = new TextDecoder('utf-8').decode(buf.subarray(0, bytesRead), { stream: bytesRead < size });
+    return text.length > MAX_INLINE_DOC_CHARS || bytesRead < size ? text.slice(0, MAX_INLINE_DOC_CHARS) + `\n…(file cut here: it weighs ${sizeText(size)}, only its start is shown)` : text;
+  } finally { await fh.close(); }
+}
 
 export async function buildUserMessage(prompt: string, rootDir: string): Promise<CoreMessage> {
   const at = prompt.indexOf(ATTACHMENTS_MARKER);
@@ -851,7 +866,8 @@ export async function buildUserMessage(prompt: string, rootDir: string): Promise
     const name = nodePath.basename(e.rel);
     try {
       const abs = nodePath.join(rootDir, e.rel);
-      if (e.mime.startsWith('image/')) {
+      const size = (await fsStat(abs)).size;
+      if (e.mime.startsWith('image/') && size <= MAX_INLINE_IMAGE_BYTES) {
         // AI SDK v5+: 'image' parts are deprecated (and webp was getting dropped
         // on the openai-compatible route); 'file' parts with image/* work.
         imageParts.push({ type: 'file', mediaType: e.mime, data: await fsReadFile(abs) });
@@ -859,11 +875,9 @@ export async function buildUserMessage(prompt: string, rootDir: string): Promise
         // it to another program) can only be given a name the model was told.
         docSections.push(`[Attached image, stored as ${e.rel}]`);
       } else if (isTextLike(e.mime, name)) {
-        const raw = await fsReadFile(abs, 'utf-8');
-        const clipped = raw.length > MAX_INLINE_DOC_CHARS ? raw.slice(0, MAX_INLINE_DOC_CHARS) + '\n…(archivo truncado)' : raw;
-        docSections.push(`--- ATTACHED FILE: ${name} ---\n${clipped}\n--- END OF ${name} ---`);
+        docSections.push(`--- ATTACHED FILE: ${name} ---\n${await readStart(abs, size)}\n--- END OF ${name} ---`);
       } else {
-        docSections.push(`--- ATTACHED FILE: ${name} (${e.mime}) ---\n[Binary file stored at ${e.rel}. You CANNOT see or read its content. If the user asks about it, say clearly that you cannot open this file type — NEVER guess or invent what it contains.]`);
+        docSections.push(`--- ATTACHED FILE: ${name} (${e.mime}, ${sizeText(size)}) ---\n[Binary file stored at ${e.rel}. You CANNOT see or read its content. If the user asks about it, say clearly that you cannot open this file type — NEVER guess or invent what it contains.]`);
       }
     } catch (err: any) {
       docSections.push(`--- ATTACHED FILE: ${name} ---\n[Could not read the file: ${err?.message}]`);

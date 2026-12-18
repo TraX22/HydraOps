@@ -1,6 +1,6 @@
 <div class="chat-view" [class.embedded]="embedded()" (dragenter)="onDragEnter($event)" (dragover)="onDragOver($event)" (dragleave)="onDragLeave($event)" (drop)="onDrop($event)">
   @if (dropActive()) {
-    <app-drop-overlay [title]="'chat.dropHere' | translate" [hint]="'chat.dropHint' | translate" />
+    <app-drop-overlay [title]="'chat.dropHere' | translate" [hint]="'chat.dropHint' | translate:{ size: maxAttachmentText() }" />
   }
   <div class="chat-column">
   <!-- Header + Tabs -->
@@ -346,8 +346,14 @@
             <button class="pending-att-remove" (click)="removeAttachment(att)" title="Quitar">×</button>
           </div>
         }
-        @if (uploadingCount() > 0) {
-          <div class="pending-att uploading"><app-icon name="hourglass" /> {{ 'chat.uploading' | translate }}</div>
+        @for (up of uploads(); track up.id) {
+          <div class="pending-att uploading" role="status">
+            <app-icon name="hourglass" />
+            <span class="pending-att-name">{{ up.name }}</span>
+            <span class="pending-att-sent">{{ (up.sent * 100).toFixed(0) }}%</span>
+            <span class="pending-att-bar" aria-hidden="true"><span [style.width.%]="up.sent * 100"></span></span>
+            <button class="pending-att-remove" type="button" (click)="up.stop()" [title]="'chat.attachCancel' | translate" [attr.aria-label]="'chat.attachCancel' | translate">×</button>
+          </div>
         }
         @if (attachError()) {
           <span class="attach-error"><app-icon name="alert" /> {{ attachError() }}</span>

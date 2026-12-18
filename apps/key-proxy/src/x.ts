@@ -420,9 +420,10 @@ async function attachmentPath(filePath: string): Promise<string> {
 async function uploadImage(token: string, filePath: string): Promise<string> {
   const ext = path.extname(filePath).toLowerCase();
   const type = MEDIA_TYPES[ext];
-  const bytes = await readFile(filePath);
   const max = ext === ".gif" ? MEDIA_MAX_BYTES.gif : MEDIA_MAX_BYTES.image;
-  if (bytes.length > max) throw new XError("media_too_large", `"${path.basename(filePath)}" is larger than ${max / 1024 / 1024} MB.`);
+  // Weighed before it is read: an attachment of HydraOps may be far larger than X takes.
+  if ((await stat(filePath)).size > max) throw new XError("media_too_large", `"${path.basename(filePath)}" is larger than ${max / 1024 / 1024} MB.`);
+  const bytes = await readFile(filePath);
   const form = new FormData();
   form.append("media", new Blob([bytes], { type }), path.basename(filePath));
   form.append("media_category", ext === ".gif" ? "tweet_gif" : "tweet_image");

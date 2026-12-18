@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
-import { HttpClient, HttpParams } from '@angular/common/http';
-import { Observable, Subject, shareReplay, tap } from 'rxjs';
+import { HttpClient, HttpEventType, HttpParams } from '@angular/common/http';
+import { Observable, Subject, filter, map, shareReplay, tap } from 'rxjs';
 import { environment } from '../../environments/environment';
 
 export interface Agent {
@@ -97,6 +97,7 @@ export interface PromptGraph {
 export interface ChatAttachment {
   name: string;
   mime: string;
+  size?: number;
   path: string;  // repo-relative, goes into the [ATTACHMENTS] block
   url: string;   // absolute URL for thumbnails / opening in browser
 }
@@ -1997,6 +1998,21 @@ export class ApiService {
     const form = new FormData();
     form.append('avatar', file);
     return this.http.post<{ success: boolean; avatarUrl: string }>(`${this.base}/user/avatar`, form);
+  }
+
+  /** The same upload, saying how much has gone as it goes: `sent` (0 to 1), then `done`. Unsubscribing stops it. */
+  uploadChatFileWithProgress(file: File): Observable<{ sent: number; done?: ChatAttachment }> {
+    const form = new FormData();
+    form.append('file', file);
+    return this.http.post<ChatAttachment>(`${this.base}/upload`, form, { reportProgress: true, observe: 'events' }).pipe(
+      filter(e => e.type === HttpEventType.UploadProgress || e.type === HttpEventType.Response),
+      map(e => e.type === HttpEventType.Response ? { sent: 1, done: e.body as ChatAttachment } : { sent: e.type === HttpEventType.UploadProgress && e.total ? e.loaded / e.total : 0 }),
+    );
+  }
+
+  /** The largest file the clip takes, as the server has it. */
+  getUploadLimits(): Observable<{ maxBytes: number }> {
+    return this.http.get<{ maxBytes: number }>(`${this.base}/upload/limits`);
   }
 
   uploadChatFile(file: File): Observable<ChatAttachment> {

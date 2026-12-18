@@ -395,7 +395,10 @@
   border-radius: var(--radius-full); padding: 4px 6px 4px 8px; font-size: 12.5px;
   color: var(--text-primary);
 }
-.pending-att.uploading { color: var(--text-muted); padding-right: 12px; }
+.pending-att.uploading { color: var(--text-muted); }
+.pending-att-sent { font-variant-numeric: tabular-nums; min-width: 34px; text-align: right; }
+.pending-att-bar { width: 56px; height: 4px; border-radius: 2px; background: var(--border-color); overflow: hidden; }
+.pending-att-bar > span { display: block; height: 100%; background: var(--accent); transition: width .2s linear; }
 .pending-att-img {
   width: 26px; height: 26px; border-radius: 6px; object-fit: cover;
 }
