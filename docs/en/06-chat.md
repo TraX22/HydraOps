@@ -12,10 +12,13 @@ In an **agent's chat**, the task is for that agent. In the **main chat**, unless
 
 ## Attachments
 
-The **📎** clip attaches files to the message. You can also **drag files onto the chat** (a frame shows where to drop them) or **paste a copied image** with Ctrl+V in the message box, a screenshot for instance. Each file can be up to 20 MB:
+The **📎** clip attaches files to the message. You can also **drag files onto the chat** (a frame shows where to drop them) or **paste a copied image** with Ctrl+V in the message box, a screenshot for instance. Each file can be up to 1 GB; while it uploads you see how far it has gone, and the × cancels it:
 
 - **Images** (PNG, JPG, WebP…) — if the agent's model has vision, it truly sees them; handy for "what does this screenshot say?" or "describe this photo".
-- **Documents** (text, Markdown, code, JSON…) — their content is handed to the agent along with the message.
+- **Documents** (text, Markdown, code, JSON…) — their content is handed to the agent along with the message. Of a long one it gets only the start.
+- **Any other file** (a video, a ZIP, an installer…) — the agent cannot open it: it gets its name and size, and can pass it to a connection that takes it, for instance uploading it to Google Drive. An image over 20 MB is treated the same.
+
+Each connection has its own limit, usually a smaller one: Gmail takes 25 MB per message, and Google Drive needs gwscli to go past 7 MB (see [Tools](09-tools.md#4-large-files)). Attachments stay on your computer, and go into a backup when you ask it to include the files.
 
 ## Text to copy
 

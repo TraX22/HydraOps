@@ -3,7 +3,7 @@ import express from "express";
 import cors from "cors";
 import rateLimit from "express-rate-limit";
 import path from "node:path";
-import { readdir, readFile, writeFile, mkdir, rm, access, rename, stat, lstat, copyFile, realpath } from "node:fs/promises";
+import { readdir, readFile, writeFile, mkdir, rm, access, rename, stat, statfs, lstat, copyFile, realpath } from "node:fs/promises";
 import { randomUUID, randomBytes, createHash, timingSafeEqual } from "node:crypto";
 import { writeFileSync, chmodSync } from "node:fs";
 import { spawn, execFile } from "node:child_process";
@@ -751,6 +751,16 @@ const upload = multer({
 });
 
 // Chat attachments → storage/uploads/<timestamp>-<name> (served via /storage)
+// Up to 1 GB, what a connection such as Google Drive can send on. Written to disk as it arrives,
+// never held in memory; what reads one later checks its size before reading it. The one place
+// the limit lives: the chat asks for it (GET /upload/limits), so a connection that takes larger
+// files needs only this number raised. HYDRA_UPLOAD_MAX_MB overrides it (tests use a small one).
+const CHAT_UPLOAD_MAX_BYTES = (Number(process.env.HYDRA_UPLOAD_MAX_MB) > 0 ? Number(process.env.HYDRA_UPLOAD_MAX_MB) : 1024) * 1024 * 1024;
+// Disk left free after an attachment is written: the database and the tasks need room too.
+const CHAT_UPLOAD_DISK_MARGIN = 500 * 1024 * 1024;
+const uploadTooLarge = { error: "too_large", message: `The file is larger than ${CHAT_UPLOAD_MAX_BYTES >= 1024 ** 3 ? `${+(CHAT_UPLOAD_MAX_BYTES / 1024 ** 3).toFixed(1)} GB` : `${Math.round(CHAT_UPLOAD_MAX_BYTES / 1024 / 1024)} MB`}.`, maxBytes: CHAT_UPLOAD_MAX_BYTES };
+
+api.get("/upload/limits", (_req, res) => { res.json({ maxBytes: CHAT_UPLOAD_MAX_BYTES }); });
 const chatUpload = multer({
   storage: multer.diskStorage({
     destination: async (_req, _file, cb) => {
@@ -768,11 +778,20 @@ const chatUpload = multer({
       cb(null, `${Date.now()}-${safe}`);
     },
   }),
-  limits: { fileSize: 20 * 1024 * 1024 }, // 20MB
+  limits: { fileSize: CHAT_UPLOAD_MAX_BYTES },
 });
 
-api.post("/upload", (req, res) => {
+api.post("/upload", async (req, res) => {
+  // Refused by its declared size, before any of it is received or written.
+  const declared = Number(req.headers["content-length"]) || 0;
+  if (declared > CHAT_UPLOAD_MAX_BYTES + 1024 * 1024) return res.status(413).json(uploadTooLarge);
+  try {
+    await mkdir(uploadsDir, { recursive: true });
+    const disk = await statfs(uploadsDir);
+    if (declared + CHAT_UPLOAD_DISK_MARGIN > disk.bavail * disk.bsize) return res.status(507).json({ error: "no_space", message: "There is not enough free disk space to keep this file." });
+  } catch { /* a disk that cannot be measured: the write itself says if it does not fit */ }
   chatUpload.single("file")(req, res, async (err) => {
+    if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") return res.status(413).json(uploadTooLarge);
     if (err instanceof multer.MulterError) return res.status(400).json({ error: `Upload error: ${err.message}` });
     if (err) return res.status(400).json({ error: err.message });
     if (!req.file) return res.status(400).json({ error: "No file uploaded" });
@@ -805,6 +824,7 @@ api.post("/upload", (req, res) => {
       success: true,
       name,
       mime,
+      size: req.file.size,
       // Repo-relative path — the workers resolve it against the project root
       path: `storage/uploads/${filename}`,
       // URL for the chat UI (thumbnails / open in browser)
@@ -8910,7 +8930,9 @@ if (wantsNetwork && !authToken) {
   );
   host = "127.0.0.1";
 }
-app.listen(port, host, () => {
+// A large attachment over a slow link takes longer than Node's five minutes for a whole request.
+// The time allowed for the headers alone stays as it is.
+const server = app.listen(port, host, () => {
   // The address as bound, so the log never says "127.0.0.1" for a port open to the network.
   console.log(`[api] listening on http://${host}:${port}`);
   if (host !== "127.0.0.1" && host !== "localhost") {
@@ -8922,6 +8944,7 @@ app.listen(port, host, () => {
     if (r.left.length) console.warn(`[api] ${r.left.length} working cop${r.left.length === 1 ? "y" : "ies"} of deleted projects still cannot be removed (files in use)`);
   }).catch(() => {});
 });
+server.requestTimeout = 60 * 60_000;
 
 // --- Prompt-injection log ---
 // What the workers recorded while tasks ran (see @hydraops/addons provenance.ts):

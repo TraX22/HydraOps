@@ -621,8 +621,12 @@ export async function compose(accountId: string, kind: "draft" | "draft_update" 
   const files: Part[] = [];
   const refs: unknown[] = Array.isArray(msg.attachments) ? msg.attachments : [];
   if (refs.length > ATTACHMENTS_MAX) throw new GmailError("bad_attachment", `Up to ${ATTACHMENTS_MAX} attachments.`);
-  for (const ref of refs) {
-    const full = await attachmentPath(ref);
+  // Weighed before any is read: an attachment of HydraOps may be far larger than a message takes.
+  const paths = await Promise.all(refs.map(attachmentPath));
+  const sizes = await Promise.all(paths.map(async (p) => (await stat(p)).size));
+  const heavy = sizes.reduce((n, b) => n + b, 0);
+  if (heavy > ATTACHMENTS_TOTAL_MAX) throw new GmailError("bad_attachment", `The attachments weigh ${Math.round(heavy / 1024 / 1024)} MB together; Gmail takes up to ${ATTACHMENTS_TOTAL_MAX / 1024 / 1024} MB.`);
+  for (const full of paths) {
     files.push({ name: path.basename(full), type: CONTENT_TYPES[path.extname(full).toLowerCase()] ?? "application/octet-stream", bytes: await readFile(full) });
   }
   let inReplyTo: string | undefined, references: string | undefined, threadId: string | undefined;

@@ -24,6 +24,9 @@ import { PlanCardComponent, type PlanVersionRef } from '../../components/plan-ca
 import { modelLabel } from '../../shared/model-groups';
 import { CommandService, PaletteItem } from '../../services/command.service';
 
+/** The largest file the clip takes until the server says its own limit (GET /upload/limits). */
+const DEFAULT_MAX_ATTACHMENT_BYTES = 1024 * 1024 * 1024;
+
 @Component({
   selector: 'app-chat',
   standalone: true,
@@ -134,6 +137,7 @@ export class ChatComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     if (!this.embedded()) this.browser.attach();
+    this.api.getUploadLimits().subscribe({ next: l => { if (l?.maxBytes > 0) this.maxAttachmentBytes.set(l.maxBytes); }, error: () => { /* the default stands */ } });
     this.revealActiveTab();
     this.clock = setInterval(() => this.now.set(Date.now()), 1000);
     if (this.chat.activeTab() !== WHATS_NEW_TAB) {
@@ -253,7 +257,16 @@ export class ChatComponent implements OnInit, OnDestroy {
 
   // ── Attachments ──
   attachments = signal<ChatAttachment[]>([]);
-  uploadingCount = signal(0);
+  /** Attachments on their way up: how much of each has gone, and how to stop it. */
+  uploads = signal<{ id: number; name: string; sent: number; stop: () => void }[]>([]);
+  uploadingCount = computed(() => this.uploads().length);
+  private uploadSeq = 0;
+  /** The largest attachment, in bytes and as the texts say it ("1 GB"). */
+  maxAttachmentBytes = signal(DEFAULT_MAX_ATTACHMENT_BYTES);
+  maxAttachmentText = computed(() => {
+    const n = this.maxAttachmentBytes();
+    return n >= 1024 ** 3 ? `${+(n / 1024 ** 3).toFixed(1)} GB` : `${Math.round(n / 1024 / 1024)} MB`;
+  });
   attachError = signal('');
   attachInput = viewChild<ElementRef<HTMLInputElement>>('attachInput');
 
@@ -321,21 +334,25 @@ export class ChatComponent implements OnInit, OnDestroy {
 
   private addFiles(files: File[]): void {
     for (const file of files) {
-      if (file.size > 20 * 1024 * 1024) {
-        this.attachError.set(`${file.name}: ${this.translate.instant('chat.attachTooBig')}`);
+      if (file.size > this.maxAttachmentBytes()) {
+        this.attachError.set(`${file.name}: ${this.translate.instant('chat.attachTooBig', { size: this.maxAttachmentText() })}`);
         continue;
       }
-      this.uploadingCount.update(n => n + 1);
-      this.api.uploadChatFile(file).subscribe({
-        next: att => {
-          this.uploadingCount.update(n => n - 1);
-          this.setAttachments([...this.attachments(), att]);
+      const id = ++this.uploadSeq;
+      const gone = () => this.uploads.update(list => list.filter(u => u.id !== id));
+      const sub = this.api.uploadChatFileWithProgress(file).subscribe({
+        next: step => {
+          if (step.done) { gone(); this.setAttachments([...this.attachments(), step.done]); }
+          else this.uploads.update(list => list.map(u => u.id === id ? { ...u, sent: step.sent } : u));
         },
         error: err => {
-          this.uploadingCount.update(n => n - 1);
-          this.attachError.set(err?.error?.error ?? `${file.name}: upload failed`);
+          gone();
+          const code = err?.error?.error;
+          const key = err?.status === 413 || code === 'too_large' ? 'attachTooBig' : code === 'no_space' ? 'attachNoSpace' : 'attachFailed';
+          this.attachError.set(`${file.name}: ${this.translate.instant('chat.' + key, { size: this.maxAttachmentText() })}`);
         },
       });
+      this.uploads.update(list => [...list, { id, name: file.name, sent: 0, stop: () => { sub.unsubscribe(); gone(); } }]);
     }
   }
 
