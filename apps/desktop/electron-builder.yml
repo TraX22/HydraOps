@@ -15,6 +15,9 @@
 # ni configuraciones) y el usuario los crea. data-dir.js crea los directorios vacíos.
 appId: com.hydraops.desktop
 productName: HydraOps
+# The company and the copyright Windows shows for the program (its firewall question, the file's
+# properties, the list of installed programs) come from `author` in package.json. Without one
+# the program kept Electron's own: "GitHub, Inc.".
 directories:
   output: release
   buildResources: build
