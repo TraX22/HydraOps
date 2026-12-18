@@ -1,5 +1,5 @@
 <div class="bp">
-  <div class="bp-handle" (pointerdown)="startDrag($event)" [title]="'browser.resize' | translate"></div>
+  <div class="bp-handle" [class.dragging]="browser.dragging()" (pointerdown)="startDrag($event)" [title]="'browser.resize' | translate"></div>
 
   <div class="bp-tabs">
     @for (tab of browser.state().tabs; track tab.id) {
