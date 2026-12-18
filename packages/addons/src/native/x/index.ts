@@ -191,7 +191,9 @@ export function formatPost(p: any, users: Map<string, any>, me?: string): string
   const m = p?.public_metrics ?? {};
   const stats = [`♥ ${num(m.like_count)}`, `🔁 ${num(m.retweet_count)}`, `💬 ${num(m.reply_count)}`, m.quote_count ? `❝ ${num(m.quote_count)}` : "", typeof m.impression_count === "number" ? `👁 ${num(m.impression_count)}` : "", m.bookmark_count ? `🔖 ${num(m.bookmark_count)}` : ""].filter(Boolean).join(" · ");
   const refs = (Array.isArray(p?.referenced_tweets) ? p.referenced_tweets : []).map((r: any) => `${r.type === "replied_to" ? "reply to" : r.type === "quoted" ? "quotes" : r.type === "retweeted" ? "repost of" : r.type} ${r.id}`).join(", ");
-  const text = String(p?.note_tweet?.text ?? p?.text ?? "").trim();
+  // Every kind of line break becomes "\n", which the indent below follows: a post's text can then
+  // never start a line of its own, where it could pass for the heading of another post.
+  const text = String(p?.note_tweet?.text ?? p?.text ?? "").replace(/\r\n?|[\u0085\u2028\u2029\v\f]/g, "\n").trim();
   const extra: string[] = [];
   if (p?.non_public_metrics || p?.organic_metrics) {
     const o = p.organic_metrics ?? p.non_public_metrics ?? {};

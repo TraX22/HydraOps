@@ -38,7 +38,9 @@ export const MAX_SEEN = 300;
 // Tools whose plain-text output is worth scanning for URLs.
 const SCANNABLE = /search|perplexity|browse|crawl|scrape/i;
 // A post as the X tools write it: "[id] @handle · …", its address on the next line, then its text.
-const X_POST = /^\[\d{1,25}\] (@\w{1,30})([^\n]{0,300})\n {2}(https:\/\/x\.com\/\w{1,30}\/status\/\d{1,25})\n {2}([^\n]{0,200})/gm;
+// Only "\n" starts a line here (no /m: it would also take \r, U+2028 and U+2029, which a post's
+// text may carry), and the address must be the heading's own author's.
+const X_POST = /(?<![^\n])\[\d{1,25}\] @(\w{1,30})([^\n]{0,300})\n {2}(https:\/\/x\.com\/(\w{1,30})\/status\/\d{1,25})\n {2}([^\n]{0,200})/g;
 // Its day and its likes, from the heading: what tells two posts of one author apart afterwards.
 const X_POST_WHEN = /· (\d{4}-\d\d-\d\d)[^·\n]{0,10}· (♥ [\d,]{1,12})/;
 
@@ -103,8 +105,9 @@ export function extractSources(toolName: string, args: any, result: unknown): To
   // (which X bills). The shortened links inside the posts' text follow, as before.
   if (/^x_/.test(toolName)) {
     for (const m of text.slice(0, 40_000).matchAll(X_POST)) {
+      if (m[1].toLowerCase() !== m[4].toLowerCase()) continue;
       const at = X_POST_WHEN.exec(m[2]);
-      add(m[3], 'found', `${m[1]}${at ? ` · ${at[1]} · ${at[2]}` : ''}: ${m[4]}`.slice(0, 140));
+      add(m[3], 'found', `@${m[1]}${at ? ` · ${at[1]} · ${at[2]}` : ''}: ${m[5]}`.slice(0, 140));
     }
   }
   if (SCANNABLE.test(toolName)) {
