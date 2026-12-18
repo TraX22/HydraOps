@@ -25,7 +25,7 @@ the app, from Telegram or with `/commands`.
 It works with API models (OpenAI, Anthropic, Gemini, Groq, xAI, Mistral, DeepSeek, Qwen,
 Kimi, GLM, MiniMax, OpenRouter, Perplexity, Leonardo) and with local models through any
 OpenAI-compatible server: Ollama, llama.cpp, LM Studio, vLLM. Images and video come from
-Leonardo, Google Imagen and Veo, xAI Grok Imagine, or from your own ComfyUI.
+Leonardo, Google's Gemini image and video models, xAI Grok Imagine, or from your own ComfyUI.
 
 > **Status:** in daily use on Windows (desktop installer) and in **server mode** on Linux,
 > reachable from another computer on your network with a token, or running 24/7 under
@@ -92,7 +92,7 @@ Leonardo, Google Imagen and Veo, xAI Grok Imagine, or from your own ComfyUI.
 ### Images, video and 3D
 
 - **Image and video engines** per agent: Leonardo (Flux, Phoenix), Google's Gemini image
-  models and Veo, xAI Grok Imagine, Leonardo Motion.
+  models (Nano Banana) and Gemini Omni Flash video, xAI Grok Imagine, Leonardo Motion.
 - **ComfyUI from the chat.** The workflows you saved in your ComfyUI run from a message
   (`comfy_workflows`): the agent prepares a copy with your attachments, sets the values,
   runs it, collects the result and looks at it before reporting. It can also build a new
