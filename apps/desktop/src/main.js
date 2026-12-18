@@ -10,6 +10,8 @@ const os = require("node:os");
 const path = require("node:path");
 const { revealTarget } = require("./reveal");
 
+require("./no-inbound").apply(app);
+
 /**
  * Un fallo en el proceso principal cierra la aplicación sin dejar rastro: la
  * ventana nunca llega a abrirse y en Windows no hay consola donde ver el error.

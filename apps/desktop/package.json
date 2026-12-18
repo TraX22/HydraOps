@@ -3,6 +3,7 @@
   "version": "0.1.139",
   "private": true,
   "description": "HydraOps desktop shell (Electron)",
+  "author": "HydraOps",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
