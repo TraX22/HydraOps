@@ -2,6 +2,8 @@ import { generateText as vercelGenerateText, stepCountIs, CoreMessage, tool, NoS
 import { Agent } from "undici";
 import { createOpenAI } from '@ai-sdk/openai';
 import { withRepetitionCut, repetitionCutOn, type RepeatFound } from './repetition.js';
+import { rememberKinds } from './model-kinds.js';
+export { modelKind, kindFromName, kindReported, rememberKinds, MODEL_KIND_EMOJI, type ModelKind } from './model-kinds.js';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createMistral } from '@ai-sdk/mistral';
@@ -205,7 +207,7 @@ export function resolveLLMConfig(model: string, getGlobalConfig: (key: string, d
   }
 
   // 4. Google
-  if (m.includes('gemini') || m.includes('imagen')) {
+  if (m.includes('gemini') || m.includes('imagen') || m.includes('nano-banana')) {
     return { 
       provider: 'google', 
       model, 
@@ -611,13 +613,17 @@ function getModel(config: LLMConfig, call: { stableTools?: string[]; onRepeat?: 
  */
 export async function listAvailableGeminiModels(apiKey: string): Promise<string[]> {
   try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000&key=${apiKey}`;
     const response = await fetch(url);
     if (!response.ok) return [];
     
     const data = await response.json();
-    return data.models
-      .filter((m: any) => m.supportedGenerationMethods.includes('generateContent') || m.supportedGenerationMethods.includes('predict') || m.supportedGenerationMethods.includes('generateVideos') || m.supportedGenerationMethods.includes('predictLongRunning'))
+    rememberKinds('google', data.models, (m: any) => String(m?.name ?? '').replace('models/', ''));
+    // Every page is asked for at once: the default page holds 50 and Google lists more. A model
+    // with no generation method (a live or streaming one) is not one the app can call.
+    const callable = ['generateContent', 'predict', 'generateVideos', 'predictLongRunning'];
+    return (Array.isArray(data.models) ? data.models : [])
+      .filter((m: any) => Array.isArray(m?.supportedGenerationMethods) && m.supportedGenerationMethods.some((x: string) => callable.includes(x)))
       .map((m: any) => m.name.replace('models/', ''));
   } catch (error) {
     console.error('[LLM Discovery Error]:', error);
@@ -634,6 +640,7 @@ export async function listAvailableMistralModels(apiKey: string): Promise<string
     const response = await fetch(url, { headers: { Authorization: `Bearer ${apiKey}` } });
     if (!response.ok) return [];
     const data = await response.json();
+    rememberKinds('mistral', data.data);
     return data.data.map((m: any) => m.id);
   } catch (error) {
     console.error('[Mistral Discovery Error]:', error);
@@ -666,6 +673,7 @@ export async function listAvailableGroqModels(apiKey: string): Promise<string[]>
     const response = await fetch(url, { headers: { Authorization: `Bearer ${apiKey}` } });
     if (!response.ok) return [];
     const data = await response.json();
+    rememberKinds('groq', data.data);
     return data.data.map((m: any) => m.id);
   } catch (error) {
     console.error('[Groq Discovery Error]:', error);
@@ -682,6 +690,13 @@ export async function listAvailableXAIModels(apiKey: string): Promise<string[]> 
     const response = await fetch(url, { headers: { Authorization: `Bearer ${apiKey}` } });
     if (!response.ok) return [];
     const data = await response.json();
+    // The plain list does not say what each model puts out; xAI's lists by kind do.
+    await Promise.all(['language-models', 'image-generation-models', 'video-generation-models'].map(async (kind) => {
+      try {
+        const r = await fetch(`https://api.x.ai/v1/${kind}`, { headers: { Authorization: `Bearer ${apiKey}` } });
+        if (r.ok) rememberKinds('xai', ((await r.json()) as any)?.models);
+      } catch { /* the names decide */ }
+    }));
     return data.data.map((m: any) => m.id);
   } catch (error) {
     console.error('[xAI Discovery Error]:', error);
@@ -703,6 +718,7 @@ export async function listAvailableAnthropicModels(apiKey: string): Promise<stri
     });
     if (!response.ok) return [];
     const data = await response.json();
+    rememberKinds('anthropic', data.data);
     return data.data.map((m: any) => m.id);
   } catch (error) {
     console.error('[Anthropic Discovery Error]:', error);
@@ -725,6 +741,7 @@ export async function listAvailableOpenRouterModels(apiKey: string): Promise<str
     });
     if (!response.ok) return [];
     const data = await response.json();
+    rememberKinds('openrouter', data.data);
     return data.data.map((m: any) => m.id);
   } catch (error) {
     console.error('[OpenRouter Discovery Error]:', error);
@@ -743,6 +760,7 @@ async function fetchOpenAICompatModels(baseURL: string, apiKey: string, label: s
     const response = await fetch(url, { headers: { Authorization: `Bearer ${apiKey}` } });
     if (!response.ok) return [];
     const data = await response.json();
+    rememberKinds(label.toLowerCase(), data?.data);
     return Array.isArray(data?.data) ? data.data.map((m: any) => m.id) : [];
   } catch (error) {
     console.error(`[${label} Discovery Error]:`, error);
@@ -951,7 +969,7 @@ export function modelSeesImages(config: LLMConfig): boolean {
   if (mode === 'all') return true;
   const m = config.model.toLowerCase();
   // Engines that draw, film, speak or embed are not chat models with eyes.
-  if (/imagen|-image\b|veo|sora|embed|whisper|tts/.test(m)) return false;
+  if (/imagen|-image\b|nano-banana|veo|sora|embed|whisper|tts/.test(m)) return false;
   // LM Studio says whether the picked model sees; any other local server is taken at the user's word.
   if (config.lmStudio) return config.lmStudio.vision;
   if (config.provider === 'local') return process.env.LOCAL_LLM_VISION === '1';
@@ -1648,7 +1666,7 @@ function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
 
 /** Gemini models that draw (gemini-2.5-flash-image, gemini-3.1-flash-image…), as opposed to Imagen. */
 export function isGeminiImageModel(model: string): boolean {
-  return /^gemini-[\w.-]*image/i.test(model.replace(/^models\//, ''));
+  return /^(gemini-[\w.-]*image|(gemini-)?nano-banana)/i.test(model.replace(/^models\//, ''));
 }
 
 export async function generateImage(config: LLMConfig, prompt: string, width: number = 1024, height: number = 1024, opts: { abortSignal?: AbortSignal } = {}) {
