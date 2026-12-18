@@ -153,7 +153,7 @@ export class ThreeDComponent implements OnInit, OnDestroy {
       next: all => {
         // The catalog can list an id twice (same model under two providers); keep the first.
         const seen = new Set<string>();
-        const usable = all.filter(m => !m.isImage && !m.isVideo && m.type !== 'audio' && m.type !== 'embedding' && !seen.has(m.id) && !!seen.add(m.id));
+        const usable = all.filter(m => !m.isImage && !m.isVideo && m.type !== 'audio' && m.type !== 'embedding' && m.type !== 'other' && !seen.has(m.id) && !!seen.add(m.id));
         this.models.set(usable);
         let saved = '';
         try { saved = localStorage.getItem(MODEL_KEY) ?? ''; } catch { /* storage unavailable */ }

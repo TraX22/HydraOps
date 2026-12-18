@@ -1584,6 +1584,8 @@ import {
   resolveLLMConfig,
   buildUserMessage,
   STEP_LIMIT_OPTIONS,
+  modelKind,
+  MODEL_KIND_EMOJI,
 } from "@hydraops/llm";
 
 // ── The ChatGPT plan (Sign in with ChatGPT) ──
@@ -1614,31 +1616,12 @@ api.get("/config/models", async (req, res) => {
   try {
     const allModels: { id: string; name: string; provider: string; type?: string; description?: string; inputTokenLimit?: string; outputTokenLimit?: string; isImage?: boolean; isVideo?: boolean; isCoder?: boolean; emoji?: string }[] = [];
     
-    // Classify each model into a capability type. Some providers expose real
-    // metadata (Gemini supportedGenerationMethods, OpenRouter modality); for the
-    // rest the model name is the only signal, so this is heuristic by design.
+    // Each model's capability type, from @hydraops/llm (model-kinds.ts).
     const identify = (modelId: string, provider = '') => {
       const lower = modelId.toLowerCase();
-      let type: 'chat' | 'coder' | 'image' | 'video' | 'audio' | 'embedding' = 'chat';
-      let emoji = '🧠';
-
-      // wan2.x names both image (wan2.7-image) and video (wan2.6-t2v) models
-      if (/veo|sora|video|film|movie|(^|[\/\-_.:])kling|wan2(?![\w.-]*image)|motion|svd/.test(lower)) {
-        type = 'video';
-        emoji = '🎬';
-      } else if (/imagen|image|dall-e|flux|imagine|stable-diffusion|sdxl|pixart|photon/.test(lower)) {
-        type = 'image';
-        emoji = '🎨';
-      } else if (/whisper|tts|audio|speech|transcribe|voice|sonic/.test(lower)) {
-        type = 'audio';
-        emoji = '🎧';
-      } else if (/embed|embedding|rerank/.test(lower)) {
-        type = 'embedding';
-        emoji = '📐';
-      } else if (/coder|coding|codestral|codellama|codex|devstral|deepseek/.test(lower)) {
-        type = 'coder';
-        emoji = '👩‍💻';
-      }
+      // What the provider's own list said about the model; its name when the list says nothing.
+      const type = modelKind(modelId, provider).kind;
+      const emoji = MODEL_KIND_EMOJI[type];
 
       // A model may look like a video engine by name, but generateVideo
       // (@hydraops/llm) can only drive Google Veo, xAI Grok Imagine video and
@@ -1687,7 +1670,7 @@ api.get("/config/models", async (req, res) => {
 
     const groqKey = getKey("GROQ_API_KEY");
     if (groqKey) providerJobs.push(listAvailableGroqModels(groqKey).then(models => {
-      allModels.push(...models.map(m => ({ id: m, name: viaKey(`Groq: ${m}`), provider: 'groq', ...identify(m) })));
+      allModels.push(...models.map(m => ({ id: m, name: viaKey(`Groq: ${m}`), provider: 'groq', ...identify(m, 'groq') })));
     }).catch(() => {}));
 
     const geminiKey = getKey("GEMINI_API_KEY");
@@ -1699,7 +1682,7 @@ api.get("/config/models", async (req, res) => {
     if (openaiKey) providerJobs.push(listAvailableOpenAIModels(openaiKey).then(models => {
       allModels.push(...models
         .filter(m => m.includes('gpt') || m.includes('o1') || m.includes('o3') || m.includes('dall-e'))
-        .map(m => ({ id: m, name: viaKey(`OpenAI: ${m}`), provider: 'openai', ...identify(m) })));
+        .map(m => ({ id: m, name: viaKey(`OpenAI: ${m}`), provider: 'openai', ...identify(m, 'openai') })));
     }).catch(() => {}));
 
     const xaiKey = getKey("XAI_API_KEY");
@@ -1715,33 +1698,33 @@ api.get("/config/models", async (req, res) => {
           allModels.push({ id, name: viaKey(`Anthropic: ${label}`), provider: 'anthropic', type: 'chat', emoji: '🧠' });
         }
       } else {
-        allModels.push(...models.map(m => ({ id: m, name: viaKey(`Anthropic: ${m}`), provider: 'anthropic', ...identify(m) })));
+        allModels.push(...models.map(m => ({ id: m, name: viaKey(`Anthropic: ${m}`), provider: 'anthropic', ...identify(m, 'anthropic') })));
       }
     }).catch(() => {}));
 
     const mistralKey = getKey("MISTRAL_API_KEY");
     if (mistralKey) providerJobs.push(listAvailableMistralModels(mistralKey).then(models => {
-      allModels.push(...models.map(m => ({ id: m, name: viaKey(`Mistral: ${m}`), provider: 'mistral', ...identify(m) })));
+      allModels.push(...models.map(m => ({ id: m, name: viaKey(`Mistral: ${m}`), provider: 'mistral', ...identify(m, 'mistral') })));
     }).catch(() => {}));
 
     const openrouterKey = getKey("OPENROUTER_API_KEY");
     if (openrouterKey) providerJobs.push(listAvailableOpenRouterModels(openrouterKey).then(models => {
-      allModels.push(...models.map(m => ({ id: m, name: viaKey(`OpenRouter: ${m}`), provider: 'openrouter', ...identify(m) })));
+      allModels.push(...models.map(m => ({ id: m, name: viaKey(`OpenRouter: ${m}`), provider: 'openrouter', ...identify(m, 'openrouter') })));
     }).catch(() => {}));
 
     const deepseekKey = getKey("DEEPSEEK_API_KEY");
     if (deepseekKey) providerJobs.push(listAvailableDeepSeekModels(deepseekKey).then(models => {
-      allModels.push(...models.map(m => ({ id: m, name: viaKey(`DeepSeek: ${m}`), provider: 'deepseek', ...identify(m) })));
+      allModels.push(...models.map(m => ({ id: m, name: viaKey(`DeepSeek: ${m}`), provider: 'deepseek', ...identify(m, 'deepseek') })));
     }).catch(() => {}));
 
     const qwenKey = getKey("QWEN_API_KEY");
     if (qwenKey) providerJobs.push(listAvailableQwenModels(qwenKey).then(models => {
-      allModels.push(...models.map(m => ({ id: m, name: viaKey(`Qwen: ${m}`), provider: 'qwen', ...identify(m) })));
+      allModels.push(...models.map(m => ({ id: m, name: viaKey(`Qwen: ${m}`), provider: 'qwen', ...identify(m, 'qwen') })));
     }).catch(() => {}));
 
     const kimiKey = getKey("KIMI_API_KEY");
     if (kimiKey) providerJobs.push(listAvailableKimiModels(kimiKey).then(models => {
-      allModels.push(...models.map(m => ({ id: m, name: viaKey(`Kimi: ${m}`), provider: 'kimi', ...identify(m) })));
+      allModels.push(...models.map(m => ({ id: m, name: viaKey(`Kimi: ${m}`), provider: 'kimi', ...identify(m, 'kimi') })));
     }).catch(() => {}));
 
     const glmKey = getKey("GLM_API_KEY");
@@ -1751,7 +1734,7 @@ api.get("/config/models", async (req, res) => {
       // with a static fallback of the current GLM coding models.
       const fallback = ['glm-4.6', 'glm-4.7', 'glm-5.1'];
       const ids = Array.from(new Set([...(models ?? []), ...fallback]));
-      allModels.push(...ids.map(m => ({ id: m, name: viaKey(`GLM: ${m}`), provider: 'glm', ...identify(m) })));
+      allModels.push(...ids.map(m => ({ id: m, name: viaKey(`GLM: ${m}`), provider: 'glm', ...identify(m, 'glm') })));
     }).catch(() => {}));
 
     const minimaxKey = getKey("MINIMAX_API_KEY");
@@ -1759,7 +1742,7 @@ api.get("/config/models", async (req, res) => {
       // Static fallback in case /models isn't exposed on the account.
       const fallback = ['MiniMax-M2', 'MiniMax-M1', 'MiniMax-Text-01'];
       const ids = Array.from(new Set([...(models ?? []), ...fallback]));
-      allModels.push(...ids.map(m => ({ id: m, name: viaKey(`MiniMax: ${m}`), provider: 'minimax', ...identify(m) })));
+      allModels.push(...ids.map(m => ({ id: m, name: viaKey(`MiniMax: ${m}`), provider: 'minimax', ...identify(m, 'minimax') })));
     }).catch(() => {}));
 
     const leonardoKey = getKey("LEONARDO_API_KEY");
