@@ -243,9 +243,10 @@ async function finish(sharp: Sharp, out: string, what: string, ctx?: ToolContext
   ctx?.addResultFile?.({ absPath: out, kind: "image", size } as ReportedFile);
   let marker = "";
   try {
-    const webp = await sharp(out).resize({ width: PREVIEW_SIDE, height: PREVIEW_SIDE, fit: "inside", withoutEnlargement: true }).webp({ quality: 80 }).toBuffer();
-    const id = keepToolImage("image/webp", webp.toString("base64"));
-    if (id) marker = `\n${toolImageMarker(id, "image/webp", Math.max(1, Math.round(webp.length / 1024)))}`;
+    // JPEG, which every model server takes (LM Studio refuses WebP); transparency is shown on white.
+    const jpeg = await sharp(out).resize({ width: PREVIEW_SIDE, height: PREVIEW_SIDE, fit: "inside", withoutEnlargement: true }).flatten({ background: "#ffffff" }).jpeg({ quality: 82 }).toBuffer();
+    const id = keepToolImage("image/jpeg", jpeg.toString("base64"));
+    if (id) marker = `\n${toolImageMarker(id, "image/jpeg", Math.max(1, Math.round(jpeg.length / 1024)))}`;
   } catch { /* the file is saved either way */ }
   return `${what}\nSaved "${path.basename(out)}" (${meta.width} × ${meta.height} px, ${Math.max(1, Math.round(size / 1024))} KB) in this task's folder; use that name in the next step (a ComfyUI prepare, another edit).${marker}\nLook at it before you report: is it what was asked (the right region, the right side mirrored, nothing cut)?`;
 }

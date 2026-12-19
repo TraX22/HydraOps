@@ -1145,7 +1145,7 @@ async function generateTextInner(
   opts: {
     abortSignal?: AbortSignal;
     prepareStep?: (step: any) => any;
-    stepImages?: (messages: unknown[], o: { visible: boolean }) => unknown[] | undefined;
+    stepImages?: (messages: unknown[], o: { visible: boolean; refused?: boolean }) => unknown[] | undefined;
     /** Tool rounds this call may use (see resolveMaxSteps); the default when absent. */
     maxSteps?: number;
     /**
@@ -1208,11 +1208,18 @@ async function generateTextInner(
     config.localVision = (await localServerVision(config.baseURL)) ?? undefined;
   }
   let imagesVisible = modelSeesImages(config);
+  // Set when the server refused a request that carried a tool's picture (see the catch below).
+  let imagesRefused = false;
+  // Whether the request being prepared carries a picture a tool returned.
+  let toolImagesSent = false;
+  // What the task has produced so far (assistant and tool messages), to go on from there.
+  let doneMessages: any[] = [];
   const prepareStepBase = !opts.prepareStep && !opts.stepImages ? undefined : (step: any) => {
     const base = opts.prepareStep?.(step);
     if (!opts.stepImages) return base;
     try {
-      const withImages = opts.stepImages(base?.messages ?? step.messages, { visible: imagesVisible });
+      const withImages = opts.stepImages(base?.messages ?? step.messages, { visible: imagesVisible, refused: imagesRefused });
+      toolImagesSent = imagesVisible && !!withImages?.some((m: any) => m?.role === 'user' && Array.isArray(m.content) && m.content.some((p: any) => p?.type === 'file' && /#img:/.test(String(m.content[0]?.text ?? ''))));
       return withImages ? { ...(base ?? {}), messages: withImages } : base;
     } catch (err) {
       console.warn('[LLM] could not attach tool images:', err);
@@ -1276,6 +1283,7 @@ async function generateTextInner(
   let spent: any = null;
   let finished = 0;
   const onStepFinish = (step: any) => {
+    if (Array.isArray(step?.response?.messages)) doneMessages = step.response.messages;
     spent = sumUsage(spent, step?.usage);
     const b = breakdown[finished++];
     if (b) {
@@ -1431,9 +1439,29 @@ async function generateTextInner(
         }
       }
 
+      // A server that refuses a picture a tool returned (LM Studio answers 400 to a WebP):
+      // the task goes on from where it was, without the pictures, and the model is told it
+      // was not shown them. Starting over would run the tools again.
+      const refusedStatus = toolError?.statusCode ?? toolError?.lastError?.statusCode;
+      if (toolImagesSent && doneMessages.length && (refusedStatus === 400 || refusedStatus === 415 || refusedStatus === 422)) {
+        console.warn(`[LLM] ${config.model} refused a request that carried a tool's picture. Going on without pictures...`);
+        imagesVisible = false; imagesRefused = true; toolImagesSent = false;
+        response = await vercelGenerateText({
+          abortSignal,
+          model,
+          system: finalSystemPrompt,
+          messages: [...messages, ...doneMessages] as any,
+          tools: callTools,
+          stopWhen: hasTools ? stopAtMaxSteps : undefined,
+          prepareStep,
+          onStepFinish,
+          experimental_repairToolCall: repairToolCall,
+          maxRetries: 1,
+          providerOptions,
+        });
       // Engine without vision (e.g. llama-server without --mmproj): retry with
       // the image parts stripped and let the model explain it to the user.
-      if (errorMsg.includes('image input is not supported') || errorMsg.includes('mmproj') || errorMsg.includes('does not support image')) {
+      } else if (errorMsg.includes('image input is not supported') || errorMsg.includes('mmproj') || errorMsg.includes('does not support image')) {
         console.warn(`[LLM] ${config.model} cannot process images. Retrying without image parts...`);
         imagesVisible = false;
         const stripped = messages.map((m: any) => {
