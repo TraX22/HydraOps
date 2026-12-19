@@ -50,3 +50,7 @@
 .req-row .mark { width: auto; }
 /* The keys a connection takes, in its preview. */
 .key-link { margin-left: 6px; font-size: 12px; }
+/* In a narrow card the state wraps and takes only what its longest word needs. */
+@container (max-width: 520px) {
+  .state-cell { white-space: normal; width: 1%; }
+}

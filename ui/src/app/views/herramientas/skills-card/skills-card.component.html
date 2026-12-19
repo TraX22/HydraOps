@@ -69,7 +69,7 @@
             <thead><tr><th class="pick"></th><th>{{ 'herramientas.skills.colSkill' | translate }}</th><th>{{ 'herramientas.skills.github.colFolder' | translate }}</th><th>{{ 'herramientas.skills.github.colFiles' | translate }}</th><th></th></tr></thead>
             <tbody>
               @for (k of repoRows(); track k.path) {
-                <tr [class.chosen]="isChosen(k.path)" [class.muted]="!canChoose(k)" [class.has-strip]="k.tools.length > stripFrom">
+                <tr [class.chosen]="isChosen(k.path)" [class.muted]="!canChoose(k)" [class.has-strip]="k.tools.length > 0">
                   <td class="pick">
                     <input type="checkbox" [checked]="isChosen(k.path)" [disabled]="!canChoose(k) || !!busy()" (change)="toggleChosen(k)" [attr.aria-label]="k.name" />
                   </td>
@@ -84,14 +84,13 @@
                       @if (hasScripts(k)) { <span class="chip warn">{{ 'herramientas.skills.hasScripts' | translate }}</span> }
                       @if (hasCode(k)) { <span class="chip" [title]="'herramientas.skills.github.codeHint' | translate">{{ 'herramientas.skills.github.code' | translate }}</span> }
                       @if (k.license) { <span class="chip">{{ k.license }}</span> }
-                      @if (k.tools.length && k.tools.length <= stripFrom) { <span class="chip req">{{ 'herramientas.skills.uses' | translate }}: {{ k.tools.join(', ') }}</span> }
                     </div>
                   </td>
                   <td class="author folder" [title]="k.path || '/'">{{ k.path || '/' }}</td>
                   <td class="ver">{{ fileSummary(k) }}</td>
                   <td class="actions"><button class="ibtn" type="button" (click)="previewGitHub(k)">{{ 'herramientas.skills.view' | translate }}</button></td>
                 </tr>
-                @if (k.tools.length > stripFrom) {
+                @if (k.tools.length) {
                   <tr class="strip" [class.muted]="!canChoose(k)"><td colspan="5"><div class="strip-line req" tabindex="0"><b>{{ 'herramientas.skills.uses' | translate }}:</b> {{ k.tools.join(', ') }}</div></td></tr>
                 }
               } @empty {
@@ -130,13 +129,10 @@
           <thead><tr><th>{{ 'herramientas.skills.colSkill' | translate }}</th><th>{{ 'herramientas.skills.colAuthor' | translate }}</th><th>{{ 'herramientas.skills.colVersion' | translate }}</th><th></th></tr></thead>
           <tbody>
             @for (r of available(); track r.skill.name) {
-              <tr [class.has-strip]="r.skill.tools.length > stripFrom">
+              <tr [class.has-strip]="r.skill.tools.length > 0">
                 <td>
                   <div class="name">{{ r.skill.name }}</div>
                   <div class="desc" [title]="r.skill.description">{{ r.skill.description }}</div>
-                  @if (r.skill.tools.length && r.skill.tools.length <= stripFrom) {
-                    <div class="chips"><span class="chip req">{{ 'herramientas.skills.uses' | translate }}: {{ r.skill.tools.join(', ') }}</span></div>
-                  }
                 </td>
                 <td class="author" [title]="r.skill.author">{{ r.skill.author }}</td>
                 <td class="ver">{{ r.skill.version }}</td>
@@ -151,8 +147,8 @@
                   }
                 </td>
               </tr>
-              <!-- A long list of tools goes under the row, from edge to edge: two lines, then it scrolls. -->
-              @if (r.skill.tools.length > stripFrom) {
+              <!-- The tools it uses go under the row, from edge to edge: two lines, then it scrolls. -->
+              @if (r.skill.tools.length) {
                 <tr class="strip"><td colspan="4"><div class="strip-line req" tabindex="0"><b>{{ 'herramientas.skills.uses' | translate }}:</b> {{ r.skill.tools.join(', ') }}</div></td></tr>
               }
             } @empty {

@@ -70,7 +70,7 @@
       <thead><tr><th>{{ 'herramientas.connections.colConnection' | translate }}</th><th>{{ 'herramientas.connections.colState' | translate }}</th><th></th></tr></thead>
       <tbody>
         @for (s of servers(); track s.name) {
-          <tr [class.has-strip]="s.agents.length > stripFrom">
+          <tr [class.has-strip]="s.agents.length > 0">
             <td>
               <div class="name">{{ s.name }}</div>
               <div class="chips">
@@ -90,9 +90,6 @@
                 @if (s.classified && s.unclassified > 0) {
                   <span class="chip bad" [title]="'herramientas.connections.unclassifiedHint' | translate">{{ 'herramientas.connections.unclassified' | translate:{ n: s.unclassified } }}</span>
                 }
-                @if (s.agents.length && s.agents.length <= stripFrom) {
-                  <span class="chip agent">{{ 'herramientas.connections.usedBy' | translate:{ agents: s.agents.join(', ') } }}</span>
-                }
               </div>
             </td>
             <td class="state-cell" [title]="s.error || ''"><span class="dot" [class]="'dot ' + stateKind(s)"></span>{{ stateText(s) }}</td>
@@ -111,8 +108,8 @@
               }
             </td>
           </tr>
-          <!-- Many agents: their names go under the row, from edge to edge: two lines, then it scrolls. -->
-          @if (s.agents.length > stripFrom) {
+          <!-- The agents that use it go under the row, from edge to edge: two lines, then it scrolls. -->
+          @if (s.agents.length) {
             <tr class="strip"><td colspan="3"><div class="strip-line agent" tabindex="0"><b>{{ ('herramientas.connections.usedBy' | translate:{ agents: '' }).trim() }}</b> {{ s.agents.join(', ') }}</div></td></tr>
           }
         } @empty {
