@@ -45,6 +45,8 @@ export class ConnectionsCardComponent implements OnInit, OnDestroy {
   catalogLoading = signal(false);
   filter = signal('');
   busy = signal<string | null>(null);
+  /** A list longer than this (tools a skill uses, agents on a connection) leaves the row's chips for a strip under the row. */
+  readonly stripFrom = 3;
   error = signal('');
   notice = signal<{ kind: 'ok' | 'warn'; text: string } | null>(null);
   preview = signal<PreviewState | null>(null);

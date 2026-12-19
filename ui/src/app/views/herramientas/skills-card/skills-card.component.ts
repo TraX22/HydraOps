@@ -57,6 +57,8 @@ export class SkillsCardComponent implements OnInit {
   catalogLoading = signal(false);
   filter = signal('');
   busy = signal<string | null>(null);
+  /** A list longer than this (tools a skill uses, agents on a connection) leaves the row's chips for a strip under the row. */
+  readonly stripFrom = 3;
   error = signal('');
   notice = signal('');
   /** The outcome of the last Update or Delete, shown in that skill's own row, next to the button that was pressed. */
