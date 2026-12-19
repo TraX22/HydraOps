@@ -104,12 +104,29 @@ async function searxngUrl(): Promise<string | null> {
 export type SearxngAnswer =
   | { kind: "results"; results: { title: string; link: string; snippet: string }[] }
   | { kind: "none" }
+  /** No results, and these engines did not answer: whether any other did is for `settleUnanswered` to say. */
+  | { kind: "unanswered"; engines: string[] }
   | { kind: "failed"; why: string };
+
+/** The engines an instance says did not answer, as short plain names with their reason: "duckduckgo (CAPTCHA)". */
+function unansweredEngines(list: unknown): string[] {
+  if (!Array.isArray(list)) return [];
+  const clean = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/[^\w .:-]/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "");
+  const out: string[] = [];
+  for (const e of list) {
+    const name = clean(Array.isArray(e) ? e[0] : e, 30);
+    const why = clean(Array.isArray(e) ? e[1] : "", 40);
+    if (name && !out.some((o) => o === name || o.startsWith(`${name} (`))) out.push(why ? `${name} (${why})` : name);
+    if (out.length >= 6) break;
+  }
+  return out;
+}
 
 /**
  * Reads what a SearXNG instance answered to /search?format=json. An instance that has not
- * switched JSON on answers 403; one whose engines were all refused answers no results and
- * names them in `unresponsive_engines`, which is a search that did not happen, not "nothing found".
+ * switched JSON on answers 403. One with no results that names engines in `unresponsive_engines`
+ * may have searched or not: if every engine it asked is on that list the search did not happen,
+ * and if another engine answered there is simply nothing for those words.
  */
 export function readSearxngAnswer(status: number, body: string): SearxngAnswer {
   if (status === 403) return { kind: "failed", why: "it answered HTTP 403: its JSON format is not switched on (search.formats in its settings.yml)" };
@@ -126,8 +143,39 @@ export function readSearxngAnswer(status: number, body: string): SearxngAnswer {
     if (title && /^https?:\/\//.test(link)) results.push({ title, link, snippet: typeof r?.content === "string" ? r.content.trim().slice(0, 500) : "" });
   }
   if (results.length) return { kind: "results", results };
-  if (Array.isArray(data.unresponsive_engines) && data.unresponsive_engines.length) return { kind: "failed", why: "none of its search engines answered" };
-  return { kind: "none" };
+  const engines = unansweredEngines(data.unresponsive_engines);
+  return engines.length ? { kind: "unanswered", engines } : { kind: "none" };
+}
+
+/**
+ * How many web search engines an instance asks for an ordinary search, read from its /config:
+ * those switched on that are both "general" and "web". The helpers that also sit in "general"
+ * (currency, dictionaries, translators) answer nothing for ordinary words and are not counted.
+ * Null when the instance does not say.
+ */
+export function generalEngineCount(configBody: string): number | null {
+  try {
+    const engines = JSON.parse(configBody)?.engines;
+    if (!Array.isArray(engines)) return null;
+    const n = engines.filter((e: any) => e?.enabled === true && Array.isArray(e?.categories) && e.categories.includes("general") && e.categories.includes("web")).length;
+    return n > 0 ? n : null;
+  } catch { return null; }
+}
+
+/**
+ * No results and some engines silent: the search happened if the instance asked more engines
+ * than the silent ones. When it asked only those, or does not say how many it asks, it did not.
+ */
+export function settleUnanswered(engines: string[], asked: number | null): SearxngAnswer | { kind: "none"; silent: string[] } {
+  if (asked !== null && asked > engines.length) return { kind: "none", silent: engines };
+  return { kind: "failed", why: asked === null ? `it found nothing and these of its search engines did not answer: ${engines.join(", ")}` : "none of its search engines answered" };
+}
+
+async function askedEngines(base: string): Promise<number | null> {
+  try {
+    const r = await fetch(`${base}/config`, { headers: { "Accept": "application/json", "User-Agent": "HydraOps (+https://hydraops.org)" }, signal: AbortSignal.timeout(8_000) });
+    return r.ok ? generalEngineCount(await r.text()) : null;
+  } catch { return null; }
 }
 
 async function searchSearxng(base: string, query: string): Promise<SearxngAnswer> {
@@ -149,10 +197,18 @@ async function searchWeb(query: string) {
   let note = "";
   const base = await searxngUrl();
   if (base) {
-    const answer = await searchSearxng(base, query);
+    const first = await searchSearxng(base, query);
+    // Nothing found and an engine silent: another engine may well have answered "nothing".
+    const answer = first.kind === "unanswered" ? settleUnanswered(first.engines, await askedEngines(base)) : first;
     if (answer.kind !== "failed") console.log(`[Tool: WebSearch] SearXNG answered (${answer.kind === "results" ? answer.results.length : 0} results)`);
     if (answer.kind === "results") return JSON.stringify(answer.results, null, 2);
-    if (answer.kind === "none") return `No results found for "${query}". Try other words.`;
+    if (answer.kind === "none") {
+      const silent = "silent" in answer ? answer.silent : [];
+      if (!silent.length) return `No results found for "${query}". Try other words.`;
+      console.log(`[Tool: WebSearch] no results; silent engines: ${silent.join(", ")}`);
+      return `No results found for "${query}". The search did run; of the user's SearXNG engines, ${silent.join(", ")} did not answer and the others found nothing. Try other words, or the same search without operators such as site:.`;
+    }
+    if (answer.kind !== "failed") return `No results found for "${query}". Try other words.`;
     console.warn(`[Tool: WebSearch] SearXNG at ${base} failed (${answer.why}); using ${ENGINE}`);
     note = `Note: the user's SearXNG (${base}) was not used: ${answer.why}. This search went to ${ENGINE} instead; tell the user if they ask about the search engine.
 
