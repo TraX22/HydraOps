@@ -1249,7 +1249,8 @@ const SHOWN_IMAGE_RE = /\.(png|jpe?g|webp)$/i;
 
 /**
  * A result image as the model will look at it: ComfyUI's own compressed preview of the
- * output (WebP, same size in pixels, a fraction of the bytes), kept in the tool-image
+ * output (JPEG, same size in pixels, a fraction of the bytes; not WebP, which LM Studio
+ * refuses), kept in the tool-image
  * store; the result line carries its marker and the worker attaches the picture to the
  * next model call when the model sees images (see tool-images.ts). The file the user gets
  * is the original. Null when ComfyUI cannot make the preview and the original is too
@@ -1257,11 +1258,11 @@ const SHOWN_IMAGE_RE = /\.(png|jpe?g|webp)$/i;
  */
 async function imageForModel(base: string, f: { filename: string; subfolder: string }, original: Buffer, ext: string): Promise<string | null> {
   try {
-    const res = await request(`${base}/view?filename=${encodeURIComponent(f.filename)}&subfolder=${encodeURIComponent(f.subfolder)}&type=output&preview=webp;85`, {}, 60000);
-    if (res.ok && /image\/webp/i.test(res.headers.get("content-type") ?? "")) {
-      const webp = Buffer.from(await res.arrayBuffer());
-      const id = keepToolImage("image/webp", webp.toString("base64"));
-      if (id) return toolImageMarker(id, "image/webp", Math.max(1, Math.round(webp.length / 1024)));
+    const res = await request(`${base}/view?filename=${encodeURIComponent(f.filename)}&subfolder=${encodeURIComponent(f.subfolder)}&type=output&preview=jpeg;85`, {}, 60000);
+    if (res.ok && /image\/jpeg/i.test(res.headers.get("content-type") ?? "")) {
+      const jpeg = Buffer.from(await res.arrayBuffer());
+      const id = keepToolImage("image/jpeg", jpeg.toString("base64"));
+      if (id) return toolImageMarker(id, "image/jpeg", Math.max(1, Math.round(jpeg.length / 1024)));
     }
   } catch { /* fall back to the original */ }
   const mime = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";

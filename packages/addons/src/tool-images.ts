@@ -37,6 +37,7 @@ export function firstAttachedImage(count: number, block = TOOL_IMAGES_BLOCK): nu
   return size * Math.max(0, Math.floor(count / size) - 1);
 }
 
+// WebP is kept too, for the tools of connections; the app's own tools pass JPEG, which every server takes.
 const ACCEPTED = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 
 interface StoredImage { mime: string; data: string; at: number }
@@ -92,6 +93,8 @@ function withPartText(part: any, text: string): any {
 export interface StepImagesOptions {
   /** False when the model cannot see images: the markers are rewritten to say so and nothing is attached. */
   visible: boolean;
+  /** True when the model's server refused a picture: nothing is attached and the markers say that, not that the model is blind. */
+  refused?: boolean;
   /** Block size (see TOOL_IMAGES_BLOCK). */
   block?: number;
 }
@@ -132,6 +135,8 @@ export function stepToolImages(messages: unknown[], opts: StepImagesOptions): un
         if (attach.has(id)) return whole;
         return opts.visible
           ? `[image ${mime} ~${kb} KB: an earlier image, no longer attached. Take a new one if you need to look again.]`
+          : opts.refused
+          ? `[image ${mime} ~${kb} KB: NOT shown to you: the model's server refused the picture. The result itself is fine. Do not describe it or say you checked it; tell the user what was produced and that you could not look at it.]`
           : `[image ${mime} ~${kb} KB: NOT visible to you, this model cannot see images. Do not describe it or say you checked it; verify with data instead (names, dimensions, counts).]`;
       });
       return rewritten === text ? part : withPartText(part, rewritten);
