@@ -53,6 +53,10 @@ tr.pending td { background: color-mix(in srgb, #f59e0b 7%, transparent); }
   display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden;
 }
 .author, .ver { white-space: nowrap; color: var(--text-secondary); font-size: 12px; }
+/* Whole when there is room, cut with an ellipsis when there is not; its title says it all.
+   Measured against the table's own width, since the cards sit side by side on a wide window. */
+.tscroll { container-type: inline-size; }
+.author { max-width: clamp(96px, 36cqw, 280px); overflow: hidden; text-overflow: ellipsis; }
 .actions { white-space: nowrap; text-align: right; width: 1%; }
 /* What Update or Delete answered, under that row's buttons. */
 .row-note { font-size: 11.5px; color: var(--status-online); margin-top: 5px; white-space: normal; max-width: 260px; margin-left: auto; }
@@ -63,6 +67,23 @@ tr.pending td { background: color-mix(in srgb, #f59e0b 7%, transparent); }
 @media (prefers-reduced-motion: reduce) { .ibtn.busy app-icon { animation: none; } }
 .empty-cell { text-align: center; color: var(--text-muted); padding: 18px; }
 .state { white-space: nowrap; font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: var(--radius-full); background: color-mix(in srgb, #f59e0b 16%, transparent); color: #d97706; margin-left: 4px; }
+
+/* A long list (tools a skill uses, agents on a connection) under its row, from edge to edge:
+   a line, two lines of text, and past that it scrolls up and down. */
+tr.has-strip td { border-bottom: 0; padding-bottom: 6px; }
+tr.strip td { padding: 0 10px 7px; }
+.strip-line {
+  border-top: 1px solid color-mix(in srgb, var(--accent) 16%, var(--border-color)); padding-top: 5px;
+  font-size: 11.5px; line-height: 17px; max-height: 39px; overflow-x: hidden; overflow-y: auto;
+  overflow-wrap: anywhere; scrollbar-width: thin; color: var(--text-secondary);
+  /* As wide as what is seen of the table, also when a narrow window makes the table scroll sideways. */
+  position: sticky; left: 10px; width: calc(100cqw - 20px); box-sizing: border-box;
+}
+.strip-line:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+.strip-line b { font-weight: 600; color: #d97706; }
+.strip-line.agent b { color: var(--accent); }
+/* The row and its strip light up together. */
+tbody tr.has-strip:has(+ tr.strip:hover) td, tbody tr.has-strip:hover + tr.strip td { background: color-mix(in srgb, var(--accent) 4%, transparent); }
 
 .chips { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 5px; }
 .chip { font-size: 11px; padding: 1px 7px; border-radius: var(--radius-full); border: 1px solid var(--border-color); color: var(--text-secondary); }
