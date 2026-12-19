@@ -502,12 +502,28 @@ Docker tiene que poder entregar la placa: Docker Desktop en Windows con una plac
 
 ## Búsqueda web: tu propio buscador
 
-`web_search` busca en DuckDuckGo, que no pide clave y rechaza búsquedas durante uno o dos minutos después de algunas decenas seguidas. Con un [SearXNG](https://docs.searxng.org/) propio ese límite desaparece: es un buscador que corre en tu computadora y consulta varios buscadores a la vez.
+`web_search` busca en DuckDuckGo, que no pide clave pero responde a las búsquedas automáticas con un CAPTCHA después de muy pocas seguidas: un agente que busca dos o tres veces suele quedar bloqueado. Con un [SearXNG](https://docs.searxng.org/) propio ese límite desaparece: es un buscador que corre en tu computadora y consulta varios buscadores a la vez.
 
 - **Instalado por HydraOps**: cuando el catálogo tenga SearXNG, instalalo desde **Herramientas → Docker**. HydraOps toma su dirección solo, y `web_search` busca ahí desde la búsqueda siguiente. Si quitás el servicio, HydraOps olvida la dirección.
 - **Uno que ya tenés andando**: escribí su dirección en **Herramientas → Búsqueda web** (por ejemplo `http://127.0.0.1:8888`). Tiene que tener habilitado el formato JSON: `json` dentro de `search.formats` en su `settings.yml`. Una dirección escrita ahí se usa en lugar de la del servicio instalado.
 
 Cuando SearXNG no responde (está parado, o ninguno de sus buscadores contestó), la búsqueda va a DuckDuckGo y al agente se le avisa. La tarjeta muestra cuál está en uso. Para los agentes no cambia nada: la herramienta es el mismo `web_search`.
+
+### Cuando la búsqueda web está bloqueada
+
+Cuando no responden ni SearXNG ni DuckDuckGo, `web_search` le dice al agente que la búsqueda fue **bloqueada**, no que no se encontró nada. Lo que el agente hace después depende de sus herramientas:
+
+- **Tiene otro buscador** (`brave_search`, `perplexity_search`, o las herramientas de una conexión de búsqueda como Exa o Tavily): sigue con ese, sin preguntarte. Vos le diste esa herramienta, y ese es el permiso.
+- **No tiene ninguno**: te avisa que la búsqueda web está bloqueada y cómo se arregla. Puede leer esta sección y guiarte paso a paso.
+
+`web_search` nunca cambia de servicio por su cuenta: solo lo hace el agente, y solo con herramientas que vos le diste. Estas son las formas de arreglarlo, la primera sin clave y sin precio:
+
+1. **Instalar SearXNG.** En **Herramientas → Docker**, instalá SearXNG de la lista (necesita [Docker](#docker-servicios-en-contenedores)). Desde la búsqueda siguiente, `web_search` busca ahí. Si está instalado y las búsquedas siguen bloqueadas, fijate en esa tarjeta que esté en marcha, y en **Herramientas → Búsqueda web** que no haya una dirección vieja escrita a mano. La receta del catálogo cambia cada tanto (a qué buscadores les pregunta): para tomar una más nueva, quitá el servicio e instalalo de nuevo.
+2. **Brave Search o Perplexity.** Los dos vienen con HydraOps como herramientas, `brave_search` (una lista de resultados) y `perplexity_search` (una respuesta con sus fuentes), y cada una necesita una clave de su servicio. Pegá la clave en la tarjeta de la herramienta en [Add-ons](./08-addons.md) y dale la herramienta al agente en **Agentes → Herramientas**.
+3. **Exa o Tavily.** En **Herramientas → Conexiones**, instalá la conexión, escribí su clave en su tarjeta y agregá su nombre (`exa`, `tavily`) a las herramientas del agente. Mirá [Conexiones](#conexiones-servidores-mcp-listos-para-usar).
+4. **Otro servicio de búsqueda que tenga servidor MCP**: agregalo a mano en [Add-ons → Servidores MCP](./08-addons.md) y dáselo al agente.
+
+Brave, Exa, Tavily y Perplexity son servicios aparte, cada uno con su cupo gratuito y sus precios: un agente que tiene alguno lo usa cada vez que `web_search` queda bloqueada.
 
 ## Git: commits, ramas y envíos a GitHub
 

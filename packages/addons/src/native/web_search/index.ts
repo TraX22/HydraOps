@@ -16,8 +16,22 @@ export type SearchPage =
 // had looked.
 const NOT_SEARCHED =
   'This is NOT "no results": nothing was searched. Do not conclude that the information does not exist, and do not answer as if you had searched.';
-const WHAT_NOW =
-  "Use another search tool if you have one, open a page you already know with fetch_url, or tell the user that web search is not working right now.";
+/**
+ * What the agent does when nothing was searched. With another search tool of its own it goes
+ * on with that one, unasked: the user gave it that tool. Only an agent with none stops to tell
+ * the user, and tells them how it is fixed. `searxng` says whether the user's own SearXNG was
+ * tried: one that failed is not recommended again.
+ */
+export function whatNow(searxng: "none" | "failed" = "none"): string {
+  const fix = searxng === "failed"
+    ? "they can look at their SearXNG in Tools \u2192 Docker (it was tried first and did not answer either), or give you another search tool"
+    : "they can install SearXNG from Tools \u2192 Docker (a search engine of their own, with no key and no limit), or give you another search tool";
+  return "WHAT TO DO NOW: if you have another search tool (brave_search, perplexity_search, or the tools of a search connection such as Exa or Tavily; "
+    + "look in your list of tools, also among the ones you can still load), go on with this search there now, without asking the user: they gave it to you for this. "
+    + `If you have none, your answer must tell the user, in a line or two, that web search is blocked and how it is fixed, even when you found the answer another way: ${fix} (brave_search or perplexity_search, each with its key, or the Exa or Tavily connection from Tools \u2192 Connections). `
+    + 'The steps are in the manual: hydraops_docs, page "tools", section "When web search is blocked"; read it if the user wants to be guided. '
+    + "A page whose address you already know can still be opened with fetch_url.";
+}
 
 /**
  * Reads what DuckDuckGo's HTML endpoint answered. When it suspects automated traffic it
@@ -46,14 +60,15 @@ export async function readSearchPage(status: number, html: string): Promise<Sear
 }
 
 /** What the model is told for each outcome. */
-export function searchPageMessage(page: SearchPage, query: string): string {
+export function searchPageMessage(page: SearchPage, query: string, searxng: "none" | "failed" = "none"): string {
+  const WHAT_NOW = whatNow(searxng);
   switch (page.kind) {
     case "results":
       return JSON.stringify(page.results, null, 2);
     case "none":
       return `No results found for "${query}". Try other words.`;
     case "blocked":
-      return `SEARCH BLOCKED: ${ENGINE} refused this request (HTTP ${page.status}): it is rate-limiting this connection, which happens after many searches in a few minutes and usually lasts a minute or two. ${NOT_SEARCHED} ${WHAT_NOW}`;
+      return `SEARCH BLOCKED: ${ENGINE} refused this request (HTTP ${page.status}) and answered with its CAPTCHA for automated requests, which it does after very few searches in a row. ${NOT_SEARCHED} ${WHAT_NOW}`;
     case "http_error":
       return `SEARCH FAILED: ${ENGINE} answered HTTP ${page.status}. ${NOT_SEARCHED} ${WHAT_NOW}`;
     case "unreadable":
@@ -222,11 +237,11 @@ async function searchWeb(query: string) {
     html = await response.text();
   } catch (e: any) {
     console.warn(`[Tool: WebSearch] could not reach ${ENGINE}: ${e?.message ?? e}`);
-    return `${note}SEARCH FAILED: could not reach ${ENGINE} (${e?.message ?? "network error"}). ${NOT_SEARCHED} ${WHAT_NOW}`;
+    return `${note}SEARCH FAILED: could not reach ${ENGINE} (${e?.message ?? "network error"}). ${NOT_SEARCHED} ${whatNow(base ? "failed" : "none")}`;
   }
   const page = await readSearchPage(status, html);
   if (page.kind !== "results" && page.kind !== "none") console.warn(`[Tool: WebSearch] ${page.kind} (HTTP ${status}) for: ${query}`);
-  return note + searchPageMessage(page, query);
+  return note + searchPageMessage(page, query, base ? "failed" : "none");
 }
 
 export const webSearchTool: HydraTool = {
@@ -234,7 +249,7 @@ export const webSearchTool: HydraTool = {
   risk: { readsExternal: true },
   title: "Web Search",
   description:
-    "Search for updated information on the internet when you do not have the answer or need recent data. If it answers SEARCH BLOCKED or SEARCH FAILED, nothing was searched: say so, do not treat it as no results.",
+    "Search for updated information on the internet when you do not have the answer or need recent data. If it answers SEARCH BLOCKED or SEARCH FAILED, nothing was searched: go on with another search tool if you have one, or else say so; do not treat it as no results.",
   schema: z.object({
     query: z.string().describe("The search term or phrase"),
   }),

@@ -502,12 +502,28 @@ Docker must be able to hand the card over: Docker Desktop on Windows with an NVI
 
 ## Web search: your own search engine
 
-`web_search` looks in DuckDuckGo, which needs no key and refuses searches for a minute or two after some dozens in a row. With a [SearXNG](https://docs.searxng.org/) of your own that limit is gone: it is a search engine that runs on your computer and asks several search engines at once.
+`web_search` looks in DuckDuckGo, which needs no key but answers automated searches with a CAPTCHA after very few in a row: an agent that searches two or three times is often blocked. With a [SearXNG](https://docs.searxng.org/) of your own that limit is gone: it is a search engine that runs on your computer and asks several search engines at once.
 
 - **Installed by HydraOps**: when the catalog lists SearXNG, install it from **Tools → Docker**. HydraOps takes its address by itself, and `web_search` looks there from the next search on. Remove the service and HydraOps forgets the address.
 - **One you already run**: write its address in **Tools → Web search** (for example `http://127.0.0.1:8888`). It needs the JSON format switched on: `json` under `search.formats` in its `settings.yml`. An address written there is used instead of the installed service's.
 
 When SearXNG does not answer (it is stopped, or none of its engines replied), the search goes to DuckDuckGo instead and the agent is told so. The card shows which one is in use. Nothing changes for the agents: the tool is the same `web_search`.
+
+### When web search is blocked
+
+When neither SearXNG nor DuckDuckGo answers, `web_search` tells the agent that the search was **blocked**, not that nothing was found. What the agent does next depends on its tools:
+
+- **It has another search tool** (`brave_search`, `perplexity_search`, or the tools of a search connection such as Exa or Tavily): it goes on with that one, without asking you. You gave it that tool, and that is the permission.
+- **It has none**: it tells you that web search is blocked and how to fix it. It can read this section and guide you through the steps.
+
+`web_search` never changes to another service by itself: only the agent does, and only with tools you gave it. These are the ways to fix it, the first one with no key and no price:
+
+1. **Install SearXNG.** In **Tools → Docker**, install SearXNG from the list (it needs [Docker](#docker-services-in-containers)). From the next search on, `web_search` looks there. If it is installed and searches are still blocked, check on that card that it is running, and in **Tools → Web search** that no old address is written by hand. The catalog's recipe changes now and then (which search engines it asks): to take a newer one, remove the service and install it again.
+2. **Brave Search or Perplexity.** Both come with HydraOps as tools, `brave_search` (a list of results) and `perplexity_search` (an answer with its sources), and each needs a key from its service. Paste the key on the tool's card in [Add-ons](./08-addons.md) and give the tool to the agent in **Agents → Tools**.
+3. **Exa or Tavily.** In **Tools → Connections**, install the connection, type its key on its card, and add its name (`exa`, `tavily`) to the agent's tools. See [Connections](#connections-ready-made-mcp-servers).
+4. **Another search service that has an MCP server**: add it by hand in [Add-ons → MCP servers](./08-addons.md) and give it to the agent.
+
+Brave, Exa, Tavily and Perplexity are services of their own, each with its free allowance and its prices: an agent that has one of them uses it whenever `web_search` is blocked.
 
 ## Git: commits, branches and pushes to GitHub
 
