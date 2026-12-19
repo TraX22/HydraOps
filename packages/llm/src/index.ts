@@ -22,6 +22,8 @@ export interface LLMConfig {
   baseURL?: string;
   /** Set when the local server is LM Studio with a model picked from its list. */
   lmStudio?: { vision: boolean };
+  /** What a local server said about pictures when it was asked (see localServerVision). Unset when it was not asked or did not say. */
+  localVision?: boolean;
 }
 
 /** The id agents and settings store for "the model active in LM Studio", whichever it is. */
@@ -956,12 +958,36 @@ function isToolMarkupLeak(text: string): boolean {
   return visible < 60;
 }
 
+// What each local server last said about pictures, by address. Kept for half a minute: the
+// server can be started again with or without its projector between two tasks.
+const localVisionSeen = new Map<string, { at: number; sees: boolean | null }>();
+const LOCAL_VISION_TTL_MS = 30_000;
+/**
+ * Whether a local server takes pictures, asked of the server itself: llama.cpp's server
+ * answers GET /props with `modalities.vision`, true when it was started with its multimodal
+ * projector. Null when the server does not say (another program, or it did not answer).
+ */
+export async function localServerVision(baseURL: string, fetchFn: typeof fetch = fetch, now: () => number = Date.now): Promise<boolean | null> {
+  let root = '';
+  try { const u = new URL(baseURL); root = u.origin + u.pathname.replace(/\/+$/, '').replace(/\/v\d+$/, ''); } catch { return null; }
+  const seen = localVisionSeen.get(root);
+  if (seen && now() - seen.at < LOCAL_VISION_TTL_MS) return seen.sees;
+  let sees: boolean | null = null;
+  try {
+    const r = await fetchFn(`${root}/props`, { signal: AbortSignal.timeout(2500) });
+    if (r.ok) { const v = ((await r.json()) as any)?.modalities?.vision; if (typeof v === 'boolean') sees = v; }
+  } catch { /* not a server that says */ }
+  localVisionSeen.set(root, { at: now(), sees });
+  return sees;
+}
+
 /**
  * Can this model look at an image? Used for the pictures tools return (a viewport
  * capture, a page screenshot): a model that sees gets them attached, one that does not
  * is told it was not shown. Deliberately conservative: an image sent to a text-only
- * endpoint fails the whole call. HYDRA_TOOL_IMAGES=all | off overrides it;
- * LOCAL_LLM_VISION=1 says the local server has its multimodal projector loaded.
+ * endpoint fails the whole call. HYDRA_TOOL_IMAGES=all | off overrides it. A local server
+ * is asked (localServerVision); LOCAL_LLM_VISION=1 | 0 says it for one that does not answer,
+ * or against what it answers.
  */
 export function modelSeesImages(config: LLMConfig): boolean {
   const mode = (process.env.HYDRA_TOOL_IMAGES || '').trim().toLowerCase();
@@ -972,7 +998,10 @@ export function modelSeesImages(config: LLMConfig): boolean {
   if (/imagen|-image\b|nano-banana|veo|sora|embed|whisper|tts/.test(m)) return false;
   // LM Studio says whether the picked model sees; any other local server is taken at the user's word.
   if (config.lmStudio) return config.lmStudio.vision;
-  if (config.provider === 'local') return process.env.LOCAL_LLM_VISION === '1';
+  if (config.provider === 'local') {
+    const said = (process.env.LOCAL_LLM_VISION || '').trim();
+    return said === '1' ? true : said === '0' ? false : config.localVision === true;
+  }
   if (config.provider === 'anthropic') return true;
   if (config.provider === 'google') return m.includes('gemini');
   if (config.provider === 'chatgpt') return /^(gpt-|chatgpt|o\d)/.test(chatgptSlug(m)) && !/audio|realtime/.test(m);
@@ -1174,6 +1203,10 @@ async function generateTextInner(
   const maxSteps = Math.max(1, Math.floor(Number(opts.maxSteps)) || MAX_TOOL_STEPS);
   // Whether this model is shown the images; turned off for the rest of the task if the
   // provider rejects one.
+  if (config.provider === 'local' && !config.lmStudio && config.baseURL && !(process.env.LOCAL_LLM_VISION || '').trim()) {
+    // Asked on every task: the same server may be running with or without its projector.
+    config.localVision = (await localServerVision(config.baseURL)) ?? undefined;
+  }
   let imagesVisible = modelSeesImages(config);
   const prepareStepBase = !opts.prepareStep && !opts.stepImages ? undefined : (step: any) => {
     const base = opts.prepareStep?.(step);
