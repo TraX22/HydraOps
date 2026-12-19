@@ -1113,6 +1113,27 @@
       "remove": "Quitar",
       "removeConfirm": "¿Quitar {{name}}? Se borran sus contenedores.",
       "removeData": "Borrar también sus datos (sus volúmenes)",
+      "update": {
+        "new": "versión nueva {{v}}",
+        "changed": "tu receta cambió",
+        "button": "Actualizar",
+        "working": "Actualizando…",
+        "confirm": "¿Actualizar {{name}} de {{from}} a {{to}}?",
+        "confirmSame": "¿Aplicar tu receta a {{name}}?",
+        "keeps": "Su dirección, sus datos y sus claves quedan como están. Se detiene un momento mientras arranca el nuevo; si el nuevo no arranca, vuelve el instalado.",
+        "image": "Se descarga una imagen nueva.",
+        "asksMore": "La receta nueva pide más que la instalada:",
+        "more": {
+          "web": "sale a la web",
+          "gpu": "usa la placa de video",
+          "root": "corre como root",
+          "writableRoot": "puede escribir en su propio sistema de archivos",
+          "caps": "capacidades: {{list}}",
+          "volumes": "volúmenes nuevos: {{list}}",
+          "memory": "más memoria: {{mb}} MB",
+          "connection": "ofrece una conexión para los agentes"
+        }
+      },
       "catalog": "Catálogo",
       "refresh": "Actualizar",
       "catalogError": "No se pudo leer el catálogo",

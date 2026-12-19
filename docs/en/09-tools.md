@@ -427,6 +427,8 @@ The **Tools → Docker** card says whether it found the engine and which version
 
 The card lists the catalog's services with their size, their license and whether they go out to the internet. **Install** asks you to confirm, then downloads the image, writes its settings, starts it and waits until it answers. When it is up, the card shows its address on this computer (`http://127.0.0.1:<port>`), its state, and buttons to stop it, start it, read its logs and remove it. Removing it asks whether to delete its data too.
 
+**Updating a service.** When the catalog has a newer recipe for a service you installed, its row says **new version** and shows **Update**. Nothing is updated by itself. Before you confirm, the card says which version it goes to and, if the new recipe asks for more than the installed one (going out to the web, the graphics card, a capability, a new volume, more memory), it lists that. The service keeps its address on this computer, its data and the keys HydraOps generated for it, so `web_search` or a connection that uses it goes on working; its container and the recipe's settings files are made again, and it stops for a moment in between. If the new one does not start, the installed one is put back as it was and the card says why.
+
 An agent can propose a service as well, if its tools include `services` (**Agents → Tools**): `services_list` reads the catalog and what is installed, and `services_install` proposes one by its id. **Every proposal waits for your approval**, on a card with the image, its size, its port and whether it goes out to the web. An agent never reaches Docker itself: it proposes a catalog service, or a recipe it wrote in the same format ([My services](#4-my-services-a-recipe-of-your-own)), and you decide.
 
 ### 3. What a service can and cannot reach
@@ -444,7 +446,7 @@ Services start again with Docker (after a restart of the computer, once Docker D
 
 ### 4. My services: a recipe of your own
 
-The catalog is short on purpose. For an image it does not have, write a recipe yourself: **Tools → Docker → My services → New recipe**, paste it and press **Check and save**. HydraOps checks it and keeps it on this computer; **Install** then shows what it asks for (its image, whether it goes out to the web, its port, the graphics card) and installs it like a catalog service. Nobody at HydraOps has reviewed a recipe of yours or its image, and the card says so.
+The catalog is short on purpose. For an image it does not have, write a recipe yourself: **Tools → Docker → My services → New recipe**, paste it and press **Check and save**. HydraOps checks it and keeps it on this computer; **Install** then shows what it asks for (its image, whether it goes out to the web, its port, the graphics card) and installs it like a catalog service. Nobody at HydraOps has reviewed a recipe of yours or its image, and the card says so. When you **edit** the recipe of a service that is installed, the service goes on running as it was; its row says **your recipe changed**, and **Update** applies it the same way a catalog update is applied.
 
 A recipe is a JSON object. The smallest one:
 
@@ -518,7 +520,7 @@ When neither SearXNG nor DuckDuckGo answers, `web_search` tells the agent that t
 
 `web_search` never changes to another service by itself: only the agent does, and only with tools you gave it. These are the ways to fix it, the first one with no key and no price:
 
-1. **Install SearXNG.** In **Tools → Docker**, install SearXNG from the list (it needs [Docker](#docker-services-in-containers)). From the next search on, `web_search` looks there. If it is installed and searches are still blocked, check on that card that it is running, and in **Tools → Web search** that no old address is written by hand. The catalog's recipe changes now and then (which search engines it asks): to take a newer one, remove the service and install it again.
+1. **Install SearXNG.** In **Tools → Docker**, install SearXNG from the list (it needs [Docker](#docker-services-in-containers)). From the next search on, `web_search` looks there. If it is installed and searches are still blocked, check on that card that it is running, and in **Tools → Web search** that no old address is written by hand. The catalog's recipe changes now and then (which search engines it asks): when there is a newer one, the service's row shows **Update**.
 2. **Brave Search or Perplexity.** Both come with HydraOps as tools, `brave_search` (a list of results) and `perplexity_search` (an answer with its sources), and each needs a key from its service. Paste the key on the tool's card in [Add-ons](./08-addons.md) and give the tool to the agent in **Agents → Tools**.
 3. **Exa or Tavily.** In **Tools → Connections**, install the connection, type its key on its card, and add its name (`exa`, `tavily`) to the agent's tools. See [Connections](#connections-ready-made-mcp-servers).
 4. **Another search service that has an MCP server**: add it by hand in [Add-ons → MCP servers](./08-addons.md) and give it to the agent.

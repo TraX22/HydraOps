@@ -28,7 +28,7 @@
  */
 import { spawn } from "node:child_process";
 import { promises as dnsPromises } from "node:dns";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import net from "node:net";
 import path from "node:path";
 import { keyStoreDir, readStore, writeStore, isConnectionHeaderName, isConnectionHeaderValue, secretRefsIn } from "@hydraops/config";
@@ -466,6 +466,10 @@ export interface InstalledService {
   connection?: ServiceConnection;
   /** The connection comes from a recipe an agent wrote, which nobody reviewed. */
   connectionUnreviewed?: boolean;
+  /** When it was last updated to a newer recipe. */
+  updatedAt?: string;
+  /** The recipe it runs, as a hash: tells a recipe of the user's that changed since. None on older records. */
+  recipeSha?: string;
 }
 interface ServicesState {
   services: Record<string, InstalledService & { secrets: Record<string, string> }>;
@@ -496,6 +500,11 @@ export const installsInProgress = (): { id: string; name: string; since: string 
 const containerOf = (id: string) => `hydraops-svc-${id}`;
 const relayOf = (id: string) => `hydraops-svc-${id}-relay`;
 const volumeOf = (id: string, vol: string) => `hydraops-svc-${id}-${vol}`;
+// Where an update keeps the running containers until the new ones answer. No service id can
+// hold a dot, so the name can never be another service's.
+const previousOf = (name: string) => `${name}.previous`;
+/** A recipe as one value: what tells one of the user's that was edited from the one installed. */
+export const recipeShaOf = (m: ServiceManifest): string => createHash("sha256").update(JSON.stringify(m)).digest("hex");
 
 /** A free port on 127.0.0.1, asked of the system. */
 function freePort(): Promise<number> {
@@ -562,7 +571,7 @@ async function waitHealthy(m: ServiceManifest, hostPort: number | undefined, tim
 }
 
 async function removeContainers(id: string): Promise<void> {
-  for (const name of [relayOf(id), containerOf(id)]) {
+  for (const name of [relayOf(id), containerOf(id), previousOf(relayOf(id)), previousOf(containerOf(id))]) {
     const c = await inspect(name, "container");
     if (c && isOurs(c)) await engine(["rm", "-f", name], { timeoutMs: 60_000 });
   }
@@ -589,6 +598,34 @@ async function pinnedImage(image: string): Promise<string> {
   const d = digests.find((x) => x.startsWith(`${repo}@sha256:`)) ?? digests.find((x) => /@sha256:[0-9a-f]{64}$/.test(x));
   if (!d) throw new ServiceError("no_digest", `${image} has no digest of a registry: HydraOps installs only images it can name exactly.`);
   return d;
+}
+
+/** Creates a service's container and, with a port, its relay: neither is started. */
+async function createContainers(m: ServiceManifest, image: string, values: Record<string, string>, hostPort: number | undefined, dns: string | null): Promise<void> {
+  const proxy = m.internet === "web" ? [`http://${EGRESS}:${PROXY_PORT}`] : [];
+  const env = [
+    ...Object.entries(m.env).map(([k, v]) => `${k}=${fill(v, values)}`),
+    ...proxy.flatMap((p) => [`HTTP_PROXY=${p}`, `HTTPS_PROXY=${p}`, `http_proxy=${p}`, `https_proxy=${p}`, "NO_PROXY=localhost,127.0.0.1", "no_proxy=localhost,127.0.0.1"]),
+  ];
+  await must(["create", "--name", containerOf(m.id), "--network", NETWORK, "--restart", "unless-stopped", ...HARDENED,
+    "--label", "org.hydraops.role=service", "--label", `org.hydraops.service=${m.id}`,
+    ...m.capAdd.flatMap((c) => ["--cap-add", c]),
+    ...(m.writableRoot ? [] : ["--read-only"]), ...(m.user ? ["--user", m.user] : []),
+    "--memory", `${m.limits.memoryMB}m`, "--cpus", String(m.limits.cpus), "--pids-limit", "512",
+    ...(m.gpu ? ["--gpus", "all"] : []),
+    ...(dns ? ["--dns", dns] : []),
+    ...m.tmpfs.flatMap((p) => ["--tmpfs", `${p}:rw,nosuid,nodev,size=256m`]),
+    ...Object.entries(m.volumes).flatMap(([v, p]) => ["-v", `${volumeOf(m.id, v)}:${p}`]),
+    ...env.flatMap((e) => ["-e", e]),
+    image, ...m.args.map((a) => fill(a, values))], { timeoutMs: 60_000 });
+  if (dns) await must(["network", "connect", DNS_NETWORK, containerOf(m.id)]);
+  if (hostPort !== undefined) {
+    await must(["create", "--name", relayOf(m.id), "--restart", "unless-stopped", ...HARDENED, "--label", "org.hydraops.role=relay", "--label", `org.hydraops.service=${m.id}`,
+      "--read-only", "--user", "1000:1000", "--memory", "64m", "--pids-limit", "64", "-p", `127.0.0.1:${hostPort}:${RELAY_PORT}`,
+      "-e", `RELAY_TARGET=${containerOf(m.id)}`, "-e", `RELAY_TARGET_PORT=${m.port}`,
+      HELPER_IMAGE, "node", "-e", RELAY_SRC], { timeoutMs: 60_000 });
+    await must(["network", "connect", NETWORK, relayOf(m.id)]);
+  }
 }
 
 /**
@@ -623,30 +660,7 @@ function installInTurn(m: ServiceManifest, contents: Map<string, Buffer>, by: st
     try {
       for (const v of volumes) await must(["volume", "create", "--label", LABEL, "--label", `org.hydraops.service=${m.id}`, v]);
       if (Object.keys(m.files).length) await writeFiles(m, contents, values);
-      const proxy = m.internet === "web" ? [`http://${EGRESS}:${PROXY_PORT}`] : [];
-      const env = [
-        ...Object.entries(m.env).map(([k, v]) => `${k}=${fill(v, values)}`),
-        ...proxy.flatMap((p) => [`HTTP_PROXY=${p}`, `HTTPS_PROXY=${p}`, `http_proxy=${p}`, `https_proxy=${p}`, "NO_PROXY=localhost,127.0.0.1", "no_proxy=localhost,127.0.0.1"]),
-      ];
-      await must(["create", "--name", containerOf(m.id), "--network", NETWORK, "--restart", "unless-stopped", ...HARDENED,
-        "--label", "org.hydraops.role=service", "--label", `org.hydraops.service=${m.id}`,
-        ...m.capAdd.flatMap((c) => ["--cap-add", c]),
-        ...(m.writableRoot ? [] : ["--read-only"]), ...(m.user ? ["--user", m.user] : []),
-        "--memory", `${m.limits.memoryMB}m`, "--cpus", String(m.limits.cpus), "--pids-limit", "512",
-        ...(m.gpu ? ["--gpus", "all"] : []),
-        ...(dns ? ["--dns", dns] : []),
-        ...m.tmpfs.flatMap((p) => ["--tmpfs", `${p}:rw,nosuid,nodev,size=256m`]),
-        ...Object.entries(m.volumes).flatMap(([v, p]) => ["-v", `${volumeOf(m.id, v)}:${p}`]),
-        ...env.flatMap((e) => ["-e", e]),
-        image, ...m.args.map((a) => fill(a, values))], { timeoutMs: 60_000 });
-      if (dns) await must(["network", "connect", DNS_NETWORK, containerOf(m.id)]);
-      if (hostPort !== undefined) {
-        await must(["create", "--name", relayOf(m.id), "--restart", "unless-stopped", ...HARDENED, "--label", "org.hydraops.role=relay", "--label", `org.hydraops.service=${m.id}`,
-          "--read-only", "--user", "1000:1000", "--memory", "64m", "--pids-limit", "64", "-p", `127.0.0.1:${hostPort}:${RELAY_PORT}`,
-          "-e", `RELAY_TARGET=${containerOf(m.id)}`, "-e", `RELAY_TARGET_PORT=${m.port}`,
-          HELPER_IMAGE, "node", "-e", RELAY_SRC], { timeoutMs: 60_000 });
-        await must(["network", "connect", NETWORK, relayOf(m.id)]);
-      }
+      await createContainers(m, image, values, hostPort, dns);
       await startContainers({ id: m.id, internet: m.internet, hostPort });
       await waitHealthy(m, hostPort);
     } catch (e) {
@@ -655,11 +669,171 @@ function installInTurn(m: ServiceManifest, contents: Map<string, Buffer>, by: st
       throw e;
     }
     const provides = Object.fromEntries(Object.entries(m.provides).map(([k, v]) => [k, fill(v, values)]));
-    const rec: InstalledService = { id: m.id, version: m.version, image, name: m.name, hostPort, internet: m.internet, volumes, provides, installedAt: new Date().toISOString(), by, origin, ...(m.connection ? { connection: m.connection, ...(unreviewed ? { connectionUnreviewed: true } : {}) } : {}), ...(m.gpu ? { gpu: true } : {}) };
+    const rec: InstalledService = { id: m.id, version: m.version, image, name: m.name, hostPort, internet: m.internet, volumes, provides, installedAt: new Date().toISOString(), by, origin, ...(m.connection ? { connection: m.connection, ...(unreviewed ? { connectionUnreviewed: true } : {}) } : {}), ...(m.gpu ? { gpu: true } : {}), recipeSha: recipeShaOf(m) };
     state.services[m.id] = { ...rec, secrets };
     await saveState(state);
     return rec;
   });
+}
+
+// ── Updating an installed service to a newer recipe ──
+// The service keeps what the rest of the installation knows it by: its port on this computer,
+// the secrets HydraOps generated for it, and its volumes. Its container, its relay and the
+// recipe's files are made again. The containers that were running are set aside, not removed,
+// until the new ones answer: when they do not, they are put back with the files they had.
+
+/** What a newer recipe asks for beyond what the installed service has. Shown before the update is confirmed. */
+export interface UpdateAsksMore { web?: true; gpu?: true; caps?: string[]; writableRoot?: true; runsAsRoot?: true; volumes?: string[]; memoryMB?: number; connection?: true }
+export interface ServiceUpdatePreview { id: string; name: string; from: string; to: string; imageChanges: boolean; more: UpdateAsksMore }
+
+const isRootUser = (u: unknown) => { const v = String(u ?? "").split(":")[0]; return v === "" || v === "0" || v === "root"; };
+
+/** Compares a recipe with the installed service, read from its record and from its container as it stands. */
+export async function serviceUpdatePreview(m: ServiceManifest): Promise<ServiceUpdatePreview> {
+  const s = (await loadState()).services[m.id];
+  if (!s) throw new ServiceError("not_installed", "That service is not installed.");
+  const c = await inspect(containerOf(m.id), "container");
+  const more: UpdateAsksMore = {};
+  if (m.internet === "web" && s.internet !== "web") more.web = true;
+  if (m.gpu && !s.gpu) more.gpu = true;
+  if (m.connection && !s.connection) more.connection = true;
+  const newVolumes = Object.keys(m.volumes).filter((v) => !s.volumes.includes(volumeOf(m.id, v)));
+  if (newVolumes.length) more.volumes = newVolumes;
+  // The rest is not in the record: the container says what it was given. With no container to
+  // ask, everything the recipe loosens is listed.
+  const hadCaps: string[] = (c?.HostConfig?.CapAdd ?? []).map((x: string) => String(x).replace(/^CAP_/, ""));
+  const caps = m.capAdd.filter((x) => !hadCaps.includes(x));
+  if (caps.length) more.caps = caps;
+  if (m.writableRoot && (!c || c.HostConfig?.ReadonlyRootfs === true)) more.writableRoot = true;
+  if (isRootUser(m.user) && (!c || !isRootUser(c.Config?.User))) more.runsAsRoot = true;
+  const hadMB = Math.round(Number(c?.HostConfig?.Memory ?? 0) / (1024 * 1024));
+  if (m.limits.memoryMB > hadMB && hadMB > 0) more.memoryMB = m.limits.memoryMB;
+  return { id: m.id, name: m.name, from: s.version, to: m.version, imageChanges: (await pinnedOrSame(m.image)) !== s.image, more };
+}
+/** The image as the record would name it, without downloading anything: a tag cannot be compared before it is pulled. */
+async function pinnedOrSame(image: string): Promise<string> { return /@sha256:[0-9a-f]{64}$/.test(image) ? image : pinnedImage(image).catch(() => image); }
+
+interface KeptFile { vol: string; path: string; b64: string | null; uid: number; gid: number; mode: number }
+/** The files a recipe is about to write, as they are now in the volumes: what a failed update puts back. */
+async function readKeptFiles(m: ServiceManifest): Promise<KeptFile[]> {
+  const byVolume = new Map<string, string[]>();
+  for (const dest of Object.keys(m.files)) { const [vol, ...rest] = dest.split("/"); byVolume.set(vol, [...(byVolume.get(vol) ?? []), rest.join("/")]); }
+  const reader = `let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{const fs=require('fs'),p=require('path');const out=[];
+for(const f of JSON.parse(d)){const t=p.resolve('/src',f);if(!t.startsWith('/src/'))process.exit(3);try{const st=fs.statSync(t);out.push({path:f,b64:fs.readFileSync(t).toString('base64'),uid:st.uid,gid:st.gid,mode:st.mode&0o7777});}catch{out.push({path:f,b64:null,uid:0,gid:0,mode:0});}}
+process.stdout.write(JSON.stringify(out));});`;
+  const kept: KeptFile[] = [];
+  for (const [vol, paths] of byVolume) {
+    if (!(await inspect(volumeOf(m.id, vol), "volume"))) { for (const path of paths) kept.push({ vol, path, b64: null, uid: 0, gid: 0, mode: 0 }); continue; }
+    const out = await must(["run", "--rm", "-i", "--network", "none", "--cap-drop", "ALL", "--cap-add", "DAC_OVERRIDE", "--security-opt", "no-new-privileges", "--read-only",
+      "-v", `${volumeOf(m.id, vol)}:/src:ro`, HELPER_IMAGE, "node", "-e", reader], { input: JSON.stringify(paths), timeoutMs: 60_000 });
+    for (const f of JSON.parse(out)) kept.push({ vol, ...f });
+  }
+  return kept;
+}
+async function restoreKeptFiles(id: string, kept: KeptFile[]): Promise<void> {
+  const writer = `let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{const fs=require('fs'),p=require('path');
+for(const f of JSON.parse(d)){const t=p.resolve('/dst',f.path);if(!t.startsWith('/dst/'))process.exit(3);if(f.b64===null){try{fs.unlinkSync(t);}catch{}continue;}
+fs.mkdirSync(p.dirname(t),{recursive:true});fs.writeFileSync(t,Buffer.from(f.b64,'base64'));fs.chownSync(t,f.uid,f.gid);fs.chmodSync(t,f.mode);}});`;
+  for (const vol of new Set(kept.map((k) => k.vol))) {
+    if (!(await inspect(volumeOf(id, vol), "volume"))) continue;
+    await must(["run", "--rm", "-i", "--network", "none", "--cap-drop", "ALL", "--cap-add", "CHOWN", "--cap-add", "DAC_OVERRIDE", "--cap-add", "FOWNER",
+      "--security-opt", "no-new-privileges", "--read-only", "-v", `${volumeOf(id, vol)}:/dst`, HELPER_IMAGE, "node", "-e", writer],
+    { input: JSON.stringify(kept.filter((k) => k.vol === vol)), timeoutMs: 60_000 });
+  }
+}
+
+/**
+ * What an update that was cut short left (HydraOps was closed in the middle of one): the new
+ * containers go and the ones set aside come back under their names. The record was not
+ * written yet, so it still describes them.
+ */
+async function recoverSetAside(id: string): Promise<void> {
+  for (const name of [containerOf(id), relayOf(id)]) {
+    const prev = await inspect(previousOf(name), "container");
+    if (!prev || !isOurs(prev)) continue;
+    const now = await inspect(name, "container");
+    if (now && isOurs(now)) await engine(["rm", "-f", name], { timeoutMs: 60_000 });
+    await must(["rename", previousOf(name), name]);
+  }
+}
+
+/**
+ * Updates an installed service to the recipe given, which must come from where the service
+ * was installed from. On a failure the service is as it was, and the error says so.
+ */
+export function updateService(m: ServiceManifest, contents: Map<string, Buffer>, origin: RecipeOrigin = "catalog", unreviewed = false): Promise<InstalledService> {
+  if (installing.has(m.id)) return Promise.reject(new ServiceError("installing", `${m.name} is being installed.`));
+  installing.set(m.id, { id: m.id, name: m.name, since: new Date().toISOString() });
+  return inTurn(async () => {
+    await needEngine();
+    const state = await loadState();
+    const old = state.services[m.id];
+    if (!old) throw new ServiceError("not_installed", "That service is not installed.");
+    if ((old.origin ?? "catalog") !== origin) throw new ServiceError("other_origin", `${old.name} was not installed from there.`);
+    const names = [containerOf(m.id), relayOf(m.id)];
+    await recoverSetAside(m.id);
+    // Everything that can fail without touching the running service comes first.
+    if (m.gpu) await needGpu();
+    await ensureNetwork();
+    const dns = m.internet === "web" ? await ensureEgress() : null;
+    await ensureImage(m.image);
+    const image = await pinnedImage(m.image);
+    if (m.port !== undefined) await ensureImage(HELPER_IMAGE);
+    const secrets: Record<string, string> = { ...old.secrets };
+    for (const k of m.secrets) secrets[k] ??= randomBytes(32).toString("hex");
+    const hostPort = m.port === undefined ? undefined : old.hostPort ?? await freePort();
+    const values: Record<string, string> = { ...(hostPort !== undefined ? { port: String(hostPort) } : {}), ...(m.internet === "web" ? { proxy: `http://${EGRESS}:${PROXY_PORT}` } : {}) };
+    for (const [k, v] of Object.entries(secrets)) values[`secret:${k}`] = v;
+    const volumes = [...new Set([...old.volumes, ...Object.keys(m.volumes).map((v) => volumeOf(m.id, v))])];
+    const added = volumes.filter((v) => !old.volumes.includes(v));
+    const kept = Object.keys(m.files).length ? await readKeptFiles(m) : [];
+    const before = await Promise.all(names.map((n) => inspect(n, "container")));
+    const wasRunning = before[0]?.State?.Running === true;
+    const setAside: string[] = [];
+    try {
+      for (const [i, name] of names.entries()) {
+        if (!before[i] || !isOurs(before[i])) continue;
+        await must(["stop", name], { timeoutMs: 60_000 });
+        await must(["rename", name, previousOf(name)]);
+        setAside.push(name);
+      }
+      for (const v of volumes) await must(["volume", "create", "--label", LABEL, "--label", `org.hydraops.service=${m.id}`, v]);
+      if (Object.keys(m.files).length) await writeFiles(m, contents, values);
+      await createContainers(m, image, values, hostPort, dns);
+      await startContainers({ id: m.id, internet: m.internet, hostPort });
+      await waitHealthy(m, hostPort);
+    } catch (e: any) {
+      // Back to what was running: the new containers go, the files and the old containers return.
+      let back = "The installed version was put back.";
+      try {
+        for (const name of names) { const c = await inspect(name, "container"); if (c && isOurs(c)) await engine(["rm", "-f", name], { timeoutMs: 60_000 }); }
+        if (kept.length) await restoreKeptFiles(m.id, kept);
+        for (const v of added) await engine(["volume", "rm", "-f", v], { timeoutMs: 60_000 });
+        for (const name of setAside) await must(["rename", previousOf(name), name]);
+        if (wasRunning && setAside.length) await startContainers(old);
+      } catch (e2: any) {
+        console.error(`[services] ${m.id}: the update failed and putting the installed version back failed too:`, e2?.message ?? e2);
+        back = "Putting the installed version back failed too: look at it in Tools \u2192 Docker.";
+      }
+      throw new ServiceError("update_failed", `${String(e?.message ?? e).slice(0, 360)} ${back}`);
+    }
+    for (const name of setAside) await engine(["rm", "-f", previousOf(name)], { timeoutMs: 60_000 });
+    // The image it ran before, when nothing else uses it: the engine refuses to remove one that is in use.
+    if (old.image !== image) await engine(["image", "rm", old.image], { timeoutMs: 60_000 });
+    const provides = Object.fromEntries(Object.entries(m.provides).map(([k, v]) => [k, fill(v, values)]));
+    const { connection: _c, connectionUnreviewed: _u, gpu: _g, secrets: _s, ...rest } = old;
+    const rec: InstalledService = { ...rest, version: m.version, image, name: m.name, hostPort, internet: m.internet, volumes, provides, updatedAt: new Date().toISOString(), recipeSha: recipeShaOf(m),
+      ...(m.connection ? { connection: m.connection, ...(unreviewed ? { connectionUnreviewed: true } : {}) } : {}), ...(m.gpu ? { gpu: true } : {}) };
+    state.services[m.id] = { ...rec, secrets };
+    await saveState(state);
+    return rec;
+  }).finally(() => installing.delete(m.id));
+}
+
+/** The recipe of the user's that an installed service came from, when it is still kept and valid. */
+export async function myRecipeFor(id: string): Promise<{ manifest: ServiceManifest; unreviewed: boolean } | null> {
+  const r = (await myRecipes()).find((x) => x.id === id);
+  return r?.manifest ? { manifest: r.manifest, unreviewed: !!r.by?.startsWith("agent:") } : null;
 }
 
 // ── The user's own recipes ("My services") ──
@@ -687,7 +861,10 @@ export function saveMyRecipe(raw: unknown): Promise<ServiceManifest> {
     const state = await loadState();
     const recipes = (state.recipes ??= {});
     const id = parsed.manifest.id;
-    if (state.services[id]) throw new ServiceError("installed", `A service with the id ${id} is installed: remove it before changing its recipe, or give this one another id.`);
+    // The recipe of a service that is installed from it can change: the service keeps running as
+    // it is until the user updates it. An id some other service holds is still refused.
+    const held = state.services[id];
+    if (held && (held.origin !== "user" || !recipes[id])) throw new ServiceError("installed", `Another service with the id ${id} is installed: give this recipe another id.`);
     if (!recipes[id] && Object.keys(recipes).length >= MAX_MY_RECIPES) throw new ServiceError("too_many", `There are already ${MAX_MY_RECIPES} recipes: delete one first.`);
     recipes[id] = { raw, savedAt: new Date().toISOString() };
     await saveState(state);
@@ -808,7 +985,7 @@ export function serviceStartStop(id: string, action: "start" | "stop"): Promise<
     await needEngine();
     const s = (await loadState()).services[id];
     if (!s) throw new ServiceError("not_installed", "That service is not installed.");
-    if (action === "start") await startContainers(s);
+    if (action === "start") { await recoverSetAside(id); await startContainers(s); }
     else for (const name of [relayOf(id), containerOf(id)]) { const c = await inspect(name, "container"); if (c && isOurs(c)) await must(["stop", name], { timeoutMs: 60_000 }); }
   });
 }

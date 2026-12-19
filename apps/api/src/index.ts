@@ -31,7 +31,7 @@ import { createRequire } from "node:module";
 import { resolveLatestRelease, type LatestFailure } from "./latest-release.js";
 import { changedAppFiles, STATUS_ARGS } from "./update-check.js";
 import { LmStudioError, lmStudioBase, listLmStudioModels, switchLmStudioModel, parseLmStudioContext } from "./lmstudio.js";
-import { healEgressNames, hasWebServices, engineStatus, managedContainers, installedServices, providedSettings, installService, myRecipes, saveMyRecipe, deleteMyRecipe, installMyRecipe, installAgentRecipe, serviceConnection, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus, installsInProgress } from "./docker-services.js";
+import { healEgressNames, hasWebServices, engineStatus, managedContainers, installedServices, providedSettings, installService, updateService, serviceUpdatePreview, myRecipeFor, recipeShaOf, myRecipes, saveMyRecipe, deleteMyRecipe, installMyRecipe, installAgentRecipe, serviceConnection, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus, installsInProgress } from "./docker-services.js";
 import { mountDrive } from "./drive.js";
 // Copies of the installation and their restore requests: one module shared with both
 // supervisors (tools/serve.mjs and the desktop's main.js), plain CommonJS so the packaged
@@ -4736,9 +4736,42 @@ async function fetchServiceRecipe(id: string): Promise<{ manifest: ServiceManife
   return { manifest: parsed.manifest, contents };
 }
 
+/** The version an installed service can be updated to, or null: from the catalog when it is newer, from the user's recipe when it changed. */
+async function serviceUpdateVersion(s: { id: string; version: string; origin?: string; recipeSha?: string }, catalog: CatalogService[]): Promise<string | null> {
+  const origin = s.origin ?? "catalog";
+  if (origin === "catalog") {
+    const entry = catalog.find((c) => c.id === s.id);
+    return entry && isNewerVersion(entry.version, s.version) ? entry.version : null;
+  }
+  if (origin !== "user") return null;
+  const mine = await myRecipeFor(s.id);
+  if (!mine) return null;
+  const changed = s.recipeSha ? recipeShaOf(mine.manifest) !== s.recipeSha : mine.manifest.version !== s.version;
+  return changed ? mine.manifest.version : null;
+}
+/** The recipe an installed service would be updated to, from where it was installed; or why there is none. */
+async function serviceUpdateRecipe(id: string): Promise<{ manifest: ServiceManifest; contents: Map<string, Buffer>; origin: "catalog" | "user"; unreviewed: boolean } | { error: string; detail: string; status: number }> {
+  const s = (await installedServices().catch(() => [])).find((x) => x.id === id);
+  if (!s) return { error: "not_installed", detail: "That service is not installed.", status: 404 };
+  const origin = s.origin ?? "catalog";
+  if (origin === "catalog") {
+    const recipe = await fetchServiceRecipe(id);
+    if ("error" in recipe) return { error: recipe.status === 404 ? "not_in_catalog" : "invalid_recipe", detail: recipe.error, status: recipe.status };
+    if (!isNewerVersion(recipe.manifest.version, s.version)) return { error: "up_to_date", detail: `${s.name} is already at the catalog's version.`, status: 409 };
+    return { ...recipe, origin, unreviewed: false };
+  }
+  if (origin === "user") {
+    const mine = await myRecipeFor(id);
+    if (!mine) return { error: "no_recipe", detail: "The recipe it was installed from is no longer kept, or is not valid.", status: 409 };
+    if (s.recipeSha ? recipeShaOf(mine.manifest) === s.recipeSha : mine.manifest.version === s.version) return { error: "up_to_date", detail: `${s.name} already runs that recipe.`, status: 409 };
+    return { manifest: mine.manifest, contents: new Map(), origin, unreviewed: mine.unreviewed };
+  }
+  return { error: "no_recipe", detail: "A service an agent proposed has no recipe to update from.", status: 409 };
+}
+
 function serviceErrorStatus(e: any): number {
   if (!(e instanceof ServiceError)) return 500;
-  return ({ no_engine: 503, installed: 409, installing: 409, name_taken: 409, network_taken: 409, not_installed: 404, not_found: 404, invalid_recipe: 422, needs_newer: 422, id_taken: 409, too_many: 409, no_gpu: 409, no_digest: 422 } as Record<string, number>)[e.code] ?? 500;
+  return ({ no_engine: 503, installed: 409, installing: 409, name_taken: 409, network_taken: 409, not_installed: 404, not_found: 404, update_failed: 502, other_origin: 409, invalid_recipe: 422, needs_newer: 422, id_taken: 409, too_many: 409, no_gpu: 409, no_digest: 422 } as Record<string, number>)[e.code] ?? 500;
 }
 const sendServiceError = (res: any, e: any, what: string) => {
   if (!(e instanceof ServiceError)) console.error("[api] %s failed:", what, e?.message ?? e);
@@ -4794,7 +4827,13 @@ api.get("/services", servicesLimiter, async (req, res) => {
     const engine = await engineStatus();
     let catalog: CatalogService[] = [], catalogError: string | null = null;
     try { catalog = await loadServicesCatalog(req.query.refresh === "1"); } catch (e: any) { catalogError = String(e?.message ?? e).slice(0, 200); }
-    const installed = engine.available ? await installedServices() : [];
+    const running = engine.available ? await installedServices() : [];
+    // A newer recipe where the service came from: the catalog's by its version, one of the
+    // user's when it changed since it was installed.
+    const installed = await Promise.all(running.map(async (s) => {
+      const to = await serviceUpdateVersion(s, catalog).catch(() => null);
+      return to ? { ...s, update: { version: to } } : s;
+    }));
     res.json({ engine, source: SKILLS_CATALOG_URL, catalog: catalog.map(({ files: _f, ...c }) => c), catalogError, installed, installing: installsInProgress(), mine: (await myRecipes()).map(myRecipeView) });
   } catch (e: any) { sendServiceError(res, e, "listing services"); }
 });
@@ -4963,6 +5002,30 @@ api.post("/services/:id/install", servicesLimiter, async (req, res) => {
   if (!SERVICE_ID_RE.test(id)) return res.status(400).json({ error: "invalid_id" });
   try { const r = await installFromCatalog(id, "user"); res.status(r.status).json(r.body); }
   catch (e: any) { sendServiceError(res, e, `installing service ${id}`); }
+});
+
+// Updating an installed service to the newer recipe of where it came from. GET says what
+// changes and what the new recipe asks for beyond the installed one; POST does it.
+api.get("/services/:id/update", servicesLimiter, async (req, res) => {
+  const id = String(req.params.id ?? "");
+  if (!SERVICE_ID_RE.test(id)) return res.status(400).json({ error: "invalid_id" });
+  try {
+    const r = await serviceUpdateRecipe(id);
+    if ("error" in r) return res.status(r.status).json({ error: r.error, detail: r.detail });
+    res.json(await serviceUpdatePreview(r.manifest));
+  } catch (e: any) { sendServiceError(res, e, `reading the update of ${id}`); }
+});
+api.post("/services/:id/update", servicesLimiter, async (req, res) => {
+  const id = String(req.params.id ?? "");
+  if (!SERVICE_ID_RE.test(id)) return res.status(400).json({ error: "invalid_id" });
+  try {
+    const r = await serviceUpdateRecipe(id);
+    if ("error" in r) return res.status(r.status).json({ error: r.error, detail: r.detail });
+    const service = await updateService(r.manifest, r.contents, r.origin, r.unreviewed);
+    // Its connection follows the recipe: added, changed, or removed when the new one offers none.
+    if (!service.connection) await unlinkServiceConnection(id).catch((e) => console.error(`[api] service ${id}: its connection could not be removed:`, e?.message ?? e));
+    res.json(await installed(service));
+  } catch (e: any) { sendServiceError(res, e, `updating service ${id}`); }
 });
 
 api.post("/services/:id/:action(start|stop)", servicesLimiter, async (req, res) => {

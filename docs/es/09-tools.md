@@ -427,6 +427,8 @@ La tarjeta **Herramientas → Docker** te dice si encontró el motor y qué vers
 
 La tarjeta muestra los servicios del catálogo con su tamaño, su licencia y si salen a internet. **Instalar** te pide que confirmes; después baja la imagen, escribe su configuración, lo arranca y espera a que responda. Cuando está andando, la tarjeta muestra su dirección en esta computadora (`http://127.0.0.1:<puerto>`), su estado y botones para pararlo, arrancarlo, leer sus registros y quitarlo. Al quitarlo te pregunta si borrar también sus datos.
 
+**Actualizar un servicio.** Cuando el catálogo tiene una receta más nueva de un servicio que instalaste, su fila dice **versión nueva** y muestra **Actualizar**. Nada se actualiza solo. Antes de que confirmes, la tarjeta dice a qué versión pasa y, si la receta nueva pide más que la instalada (salir a la web, la placa de video, una capacidad, un volumen nuevo, más memoria), lo detalla. El servicio conserva su dirección en esta computadora, sus datos y las claves que HydraOps generó para él, así que `web_search` o una conexión que lo use siguen funcionando; su contenedor y los archivos de configuración de la receta se hacen de nuevo, y en el medio se detiene un momento. Si el nuevo no arranca, vuelve el instalado tal como estaba y la tarjeta dice por qué.
+
 Un agente también puede proponer un servicio, si entre sus herramientas está `services` (**Agentes → Herramientas**): `services_list` lee el catálogo y lo que está instalado, y `services_install` propone uno por su id. **Toda propuesta espera tu aprobación**, en una tarjeta con la imagen, su tamaño, su puerto y si sale a la web. Un agente nunca llega a Docker en sí: propone un servicio del catálogo, o una receta que escribió con el mismo formato ([Mis servicios](#4-mis-servicios-una-receta-tuya)), y vos decidís.
 
 ### 3. A qué llega un servicio y a qué no
@@ -444,7 +446,7 @@ Los servicios vuelven a arrancar con Docker (después de reiniciar la computador
 
 ### 4. Mis servicios: una receta tuya
 
-El catálogo es corto a propósito. Para una imagen que no tiene, escribí vos la receta: **Herramientas → Docker → Mis servicios → Nueva receta**, pegala y tocá **Revisar y guardar**. HydraOps la revisa y la guarda en esta computadora; después **Instalar** muestra qué pide (su imagen, si sale a la web, su puerto, la placa de video) y la instala como un servicio del catálogo. A una receta tuya y a su imagen no las revisó nadie de HydraOps, y la tarjeta lo dice.
+El catálogo es corto a propósito. Para una imagen que no tiene, escribí vos la receta: **Herramientas → Docker → Mis servicios → Nueva receta**, pegala y tocá **Revisar y guardar**. HydraOps la revisa y la guarda en esta computadora; después **Instalar** muestra qué pide (su imagen, si sale a la web, su puerto, la placa de video) y la instala como un servicio del catálogo. A una receta tuya y a su imagen no las revisó nadie de HydraOps, y la tarjeta lo dice. Cuando **editás** la receta de un servicio que está instalado, el servicio sigue andando como estaba; su fila dice **tu receta cambió**, y **Actualizar** la aplica igual que una actualización del catálogo.
 
 Una receta es un objeto JSON. La más chica:
 
@@ -518,7 +520,7 @@ Cuando no responden ni SearXNG ni DuckDuckGo, `web_search` le dice al agente que
 
 `web_search` nunca cambia de servicio por su cuenta: solo lo hace el agente, y solo con herramientas que vos le diste. Estas son las formas de arreglarlo, la primera sin clave y sin precio:
 
-1. **Instalar SearXNG.** En **Herramientas → Docker**, instalá SearXNG de la lista (necesita [Docker](#docker-servicios-en-contenedores)). Desde la búsqueda siguiente, `web_search` busca ahí. Si está instalado y las búsquedas siguen bloqueadas, fijate en esa tarjeta que esté en marcha, y en **Herramientas → Búsqueda web** que no haya una dirección vieja escrita a mano. La receta del catálogo cambia cada tanto (a qué buscadores les pregunta): para tomar una más nueva, quitá el servicio e instalalo de nuevo.
+1. **Instalar SearXNG.** En **Herramientas → Docker**, instalá SearXNG de la lista (necesita [Docker](#docker-servicios-en-contenedores)). Desde la búsqueda siguiente, `web_search` busca ahí. Si está instalado y las búsquedas siguen bloqueadas, fijate en esa tarjeta que esté en marcha, y en **Herramientas → Búsqueda web** que no haya una dirección vieja escrita a mano. La receta del catálogo cambia cada tanto (a qué buscadores les pregunta): cuando hay una más nueva, la fila del servicio muestra **Actualizar**.
 2. **Brave Search o Perplexity.** Los dos vienen con HydraOps como herramientas, `brave_search` (una lista de resultados) y `perplexity_search` (una respuesta con sus fuentes), y cada una necesita una clave de su servicio. Pegá la clave en la tarjeta de la herramienta en [Add-ons](./08-addons.md) y dale la herramienta al agente en **Agentes → Herramientas**.
 3. **Exa o Tavily.** En **Herramientas → Conexiones**, instalá la conexión, escribí su clave en su tarjeta y agregá su nombre (`exa`, `tavily`) a las herramientas del agente. Mirá [Conexiones](#conexiones-servidores-mcp-listos-para-usar).
 4. **Otro servicio de búsqueda que tenga servidor MCP**: agregalo a mano en [Add-ons → Servidores MCP](./08-addons.md) y dáselo al agente.
