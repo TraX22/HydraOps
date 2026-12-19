@@ -218,7 +218,7 @@ async function searchWeb(query: string) {
     if (answer.kind !== "failed") console.log(`[Tool: WebSearch] SearXNG answered (${answer.kind === "results" ? answer.results.length : 0} results)`);
     if (answer.kind === "results") return JSON.stringify(answer.results, null, 2);
     if (answer.kind === "none") {
-      const silent = "silent" in answer ? answer.silent : [];
+      const silent: string[] = "silent" in answer ? (answer.silent as string[]) : [];
       if (!silent.length) return `No results found for "${query}". Try other words.`;
       console.log(`[Tool: WebSearch] no results; silent engines: ${silent.join(", ")}`);
       return `No results found for "${query}". The search did run; of the user's SearXNG engines, ${silent.join(", ")} did not answer and the others found nothing. Try other words, or the same search without operators such as site:.`;

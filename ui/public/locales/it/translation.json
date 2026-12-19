@@ -1113,6 +1113,27 @@
       "remove": "Rimuovi",
       "removeConfirm": "Rimuovere {{name}}? I suoi container vengono eliminati.",
       "removeData": "Elimina anche i suoi dati (i suoi volumi)",
+      "update": {
+        "new": "nuova versione {{v}}",
+        "changed": "la tua ricetta è cambiata",
+        "button": "Aggiorna",
+        "working": "Aggiornamento…",
+        "confirm": "Aggiornare {{name}} da {{from}} a {{to}}?",
+        "confirmSame": "Applicare la tua ricetta a {{name}}?",
+        "keeps": "Il suo indirizzo, i suoi dati e le sue chiavi restano come sono. Si ferma un momento mentre parte quello nuovo; se quello nuovo non parte, torna quello installato.",
+        "image": "Viene scaricata una nuova immagine.",
+        "asksMore": "La nuova ricetta chiede più di quella installata:",
+        "more": {
+          "web": "esce sul web",
+          "gpu": "usa la scheda grafica",
+          "root": "viene eseguito come root",
+          "writableRoot": "può scrivere nel proprio file system",
+          "caps": "capacità: {{list}}",
+          "volumes": "nuovi volumi: {{list}}",
+          "memory": "più memoria: {{mb}} MB",
+          "connection": "offre una connessione agli agenti"
+        }
+      },
       "catalog": "Catalogo",
       "refresh": "Aggiorna",
       "catalogError": "Impossibile leggere il catalogo",

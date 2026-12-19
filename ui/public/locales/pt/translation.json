@@ -1113,6 +1113,27 @@
       "remove": "Remover",
       "removeConfirm": "Remover {{name}}? Os contêineres dele são apagados.",
       "removeData": "Apagar também os dados (os volumes)",
+      "update": {
+        "new": "nova versão {{v}}",
+        "changed": "a sua receita mudou",
+        "button": "Atualizar",
+        "working": "Atualizando…",
+        "confirm": "Atualizar {{name}} de {{from}} para {{to}}?",
+        "confirmSame": "Aplicar a sua receita a {{name}}?",
+        "keeps": "O endereço, os dados e as chaves dele ficam como estão. Ele para por um momento enquanto o novo inicia; se o novo não iniciar, o instalado volta.",
+        "image": "Uma nova imagem é baixada.",
+        "asksMore": "A nova receita pede mais do que a instalada:",
+        "more": {
+          "web": "sai para a web",
+          "gpu": "usa a placa de vídeo",
+          "root": "roda como root",
+          "writableRoot": "pode gravar no próprio sistema de arquivos",
+          "caps": "capacidades: {{list}}",
+          "volumes": "novos volumes: {{list}}",
+          "memory": "mais memória: {{mb}} MB",
+          "connection": "oferece uma conexão para os agentes"
+        }
+      },
       "catalog": "Catálogo",
       "refresh": "Atualizar",
       "catalogError": "Não foi possível ler o catálogo",

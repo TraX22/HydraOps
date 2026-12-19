@@ -1113,6 +1113,27 @@
       "remove": "Remove",
       "removeConfirm": "Remove {{name}}? Its containers are deleted.",
       "removeData": "Delete its data too (its volumes)",
+      "update": {
+        "new": "new version {{v}}",
+        "changed": "your recipe changed",
+        "button": "Update",
+        "working": "Updating…",
+        "confirm": "Update {{name}} from {{from}} to {{to}}?",
+        "confirmSame": "Apply your recipe to {{name}}?",
+        "keeps": "Its address, its data and its keys stay as they are. It stops for a moment while the new one starts; if the new one does not start, the installed one is put back.",
+        "image": "A new image is downloaded.",
+        "asksMore": "The new recipe asks for more than the installed one:",
+        "more": {
+          "web": "it goes out to the web",
+          "gpu": "it uses the graphics card",
+          "root": "it runs as root",
+          "writableRoot": "it can write to its own file system",
+          "caps": "capabilities: {{list}}",
+          "volumes": "new volumes: {{list}}",
+          "memory": "more memory: {{mb}} MB",
+          "connection": "it offers a connection for the agents"
+        }
+      },
       "catalog": "Catalog",
       "refresh": "Refresh",
       "catalogError": "The catalog could not be read",

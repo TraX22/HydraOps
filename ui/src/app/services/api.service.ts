@@ -618,7 +618,10 @@ export interface WebSearchSettings { searxngUrl: string | null; source: 'manual'
 
 export interface DockerEngine { available: boolean; engine?: string; version?: string; desktop?: boolean; reason?: 'not_installed' | 'not_running'; detail: string }
 export interface ServiceCatalogEntry { id: string; name: string; description: string; version: string; license: string; sizeMB: number; internet: 'web' | 'none'; port?: number }
-export interface InstalledService { id: string; name: string; version: string; image: string; hostPort?: number; internet: 'web' | 'none'; installedAt: string; by: string; origin?: 'catalog' | 'user' | 'agent'; gpu?: boolean; state: string; noWeb?: boolean; relayState?: string; url?: string }
+/** What a newer recipe asks for beyond what the installed service has. */
+export interface ServiceUpdateMore { web?: true; gpu?: true; caps?: string[]; writableRoot?: true; runsAsRoot?: true; volumes?: string[]; memoryMB?: number; connection?: true }
+export interface ServiceUpdatePreview { id: string; name: string; from: string; to: string; imageChanges: boolean; more: ServiceUpdateMore }
+export interface InstalledService { /** A newer recipe where it came from: the version it can be updated to. */ update?: { version: string }; id: string; name: string; version: string; image: string; hostPort?: number; internet: 'web' | 'none'; installedAt: string; by: string; origin?: 'catalog' | 'user' | 'agent'; gpu?: boolean; state: string; noWeb?: boolean; relayState?: string; url?: string }
 /** A recipe of the user's own ("My services"): what it asks for, or why this version cannot read it. */
 export interface MyServiceRecipe {
   id: string; savedAt: string; by?: string; recipe: unknown; problem?: string; needsNewer?: boolean;
@@ -1378,6 +1381,12 @@ export class ApiService {
   }
   installMyRecipe(id: string): Observable<ServiceInstallResult> {
     return this.http.post<{ success: boolean; service: InstalledService }>(`${this.base}/services/mine/${encodeURIComponent(id)}/install`, {});
+  }
+  getServiceUpdate(id: string): Observable<ServiceUpdatePreview> {
+    return this.http.get<ServiceUpdatePreview>(`${this.base}/services/${encodeURIComponent(id)}/update`);
+  }
+  updateService(id: string): Observable<ServiceInstallResult> {
+    return this.http.post<ServiceInstallResult>(`${this.base}/services/${encodeURIComponent(id)}/update`, {});
   }
   serviceAction(id: string, action: 'start' | 'stop'): Observable<{ success: boolean }> {
     return this.http.post<{ success: boolean }>(`${this.base}/services/${encodeURIComponent(id)}/${action}`, {});

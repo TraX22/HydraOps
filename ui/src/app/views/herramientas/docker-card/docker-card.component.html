@@ -35,6 +35,7 @@
           <span class="svc-name">{{ s.name }}</span>
           <span class="svc-state" [class.running]="s.state === 'running'">{{ stateLabel(s.state) }}</span>
           @if (s.noWeb) { <span class="svc-state" [title]="'herramientas.docker.noWebHelp' | translate">{{ 'herramientas.docker.noWeb' | translate }}</span> }
+          @if (s.update; as u) { <span class="svc-state new">{{ (s.origin === 'user' ? 'herramientas.docker.update.changed' : 'herramientas.docker.update.new') | translate:{ v: u.version } }}</span> }
           @if (s.url) { <code class="svc-url">{{ s.url }}</code> }
           <span class="svc-meta">{{ s.version }} · {{ (s.internet === 'web' ? 'herramientas.docker.web' : 'herramientas.docker.offline') | translate }}@if (s.gpu) { · {{ 'herramientas.docker.mine.gpu' | translate }}} · {{ installedBy(s) }}@if (s.origin === 'user') { · {{ 'herramientas.docker.mine.yours' | translate }}}@if (s.origin === 'agent') { · {{ 'herramientas.docker.mine.writtenBy' | translate:{ agent: s.by.slice(6) } }}}</span>
         </div>
@@ -44,10 +45,31 @@
           } @else {
             <button class="btn-secondary" [disabled]="working() === s.id || !o.engine.available" (click)="act(s, 'start')">{{ 'herramientas.docker.start' | translate }}</button>
           }
+          @if (s.update) {
+            <button class="btn-secondary update" [disabled]="working() === s.id || !o.engine.available" (click)="askUpdate(s)">{{ (working() === s.id ? 'herramientas.docker.update.working' : 'herramientas.docker.update.button') | translate }}</button>
+          }
           <button class="btn-secondary" (click)="toggleLogs(s)">{{ 'herramientas.docker.logs' | translate }}</button>
           <button class="btn-secondary danger" [disabled]="working() === s.id" (click)="askRemove(s)">{{ 'herramientas.docker.remove' | translate }}</button>
         </div>
         @if (logs()?.id === s.id) { <pre class="svc-logs">{{ logs()!.text }}</pre> }
+        @if (updating(); as p) {
+          @if (p.id === s.id) {
+            <div class="confirm-box update-box">
+              <p><strong>{{ (p.from === p.to ? 'herramientas.docker.update.confirmSame' : 'herramientas.docker.update.confirm') | translate:{ name: p.name, from: p.from, to: p.to } }}</strong></p>
+              <p>{{ 'herramientas.docker.update.keeps' | translate }}@if (p.imageChanges) { {{ 'herramientas.docker.update.image' | translate }}}</p>
+              @if (updateAsks(p); as asks) {
+                @if (asks.length) {
+                  <p class="asks-more">{{ 'herramientas.docker.update.asksMore' | translate }}</p>
+                  <ul class="confirm-list">@for (a of asks; track a) { <li>{{ a }}</li> }</ul>
+                }
+              }
+              <div class="confirm-actions">
+                <button class="btn-primary" (click)="update()">{{ 'herramientas.docker.update.button' | translate }}</button>
+                <button class="btn-secondary" (click)="updating.set(null)">{{ 'common.cancel' | translate }}</button>
+              </div>
+            </div>
+          }
+        }
         @if (removing()?.id === s.id) {
           <div class="confirm-box">
             <p>{{ 'herramientas.docker.removeConfirm' | translate:{ name: s.name } }}</p>

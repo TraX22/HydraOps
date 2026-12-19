@@ -1,7 +1,7 @@
 import { Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
-import { ApiService, DockerContainer, InstalledService, MyServiceRecipe, ServiceCatalogEntry, ServicesOverview, ServiceInstallResult } from '../../../services/api.service';
+import { ApiService, DockerContainer, InstalledService, MyServiceRecipe, ServiceCatalogEntry, ServicesOverview, ServiceInstallResult, ServiceUpdatePreview } from '../../../services/api.service';
 import { FoldCardDirective } from '../../../shared/fold-card.directive';
 
 /**
@@ -32,6 +32,8 @@ export class DockerCardComponent implements OnInit, OnDestroy {
   /** The installed service whose removal the user is confirming, and whether its data goes too. */
   removing = signal<InstalledService | null>(null);
   dropData = signal(false);
+  /** The installed service whose update the user is confirming: what changes, read from the server. */
+  updating = signal<ServiceUpdatePreview | null>(null);
   logs = signal<{ id: string; text: string } | null>(null);
   showContainers = signal(false);
   /** The recipe being written or edited ("My services"): its text, or null when the editor is closed. */
@@ -162,6 +164,39 @@ export class DockerCardComponent implements OnInit, OnDestroy {
   }
 
   askRemove(s: InstalledService): void { this.dropData.set(false); this.removing.set(s); }
+
+  /** Asks what the newer recipe changes before anything is touched. */
+  askUpdate(s: InstalledService): void {
+    this.error.set('');
+    this.api.getServiceUpdate(s.id).subscribe({
+      next: p => this.updating.set(p),
+      error: e => { this.error.set(`${s.name}: ${e?.error?.detail ?? e?.message ?? 'error'}`); this.load(); },
+    });
+  }
+  /** What the newer recipe asks for beyond the installed one, one line each. */
+  updateAsks(p: ServiceUpdatePreview): string[] {
+    const t = (k: string, params?: object) => this.translate.instant(`herramientas.docker.update.more.${k}`, params);
+    const m = p.more, out: string[] = [];
+    if (m.web) out.push(t('web'));
+    if (m.gpu) out.push(t('gpu'));
+    if (m.runsAsRoot) out.push(t('root'));
+    if (m.writableRoot) out.push(t('writableRoot'));
+    if (m.caps?.length) out.push(t('caps', { list: m.caps.join(', ') }));
+    if (m.volumes?.length) out.push(t('volumes', { list: m.volumes.join(', ') }));
+    if (m.memoryMB) out.push(t('memory', { mb: m.memoryMB }));
+    if (m.connection) out.push(t('connection'));
+    return out;
+  }
+  update(): void {
+    const p = this.updating();
+    if (!p) return;
+    this.updating.set(null);
+    this.working.set(p.id);
+    this.api.updateService(p.id).subscribe({
+      next: () => { this.working.set(null); this.load(); },
+      error: e => { this.working.set(null); this.error.set(`${p.name}: ${e?.error?.detail ?? e?.message ?? 'error'}`); this.load(); },
+    });
+  }
 
   remove(): void {
     const s = this.removing();
