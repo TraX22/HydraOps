@@ -258,7 +258,7 @@ When an agent hands a connection a file the conversation names (an attachment, s
 
 Some tools answer with a picture: a viewport capture from Blender, a page screenshot from a browser server. If the agent's model can see images (OpenAI, Anthropic and Gemini chat models, and others whose name says so), the picture is shown to it right after the tool result, so it can actually check its work; the two most recent ones stay attached while the task goes on. A model that cannot see images is told plainly that it was not shown the picture, so it does not claim to have looked at it.
 
-With a local model, set `LOCAL_LLM_VISION=1` in the `.env` if your server has the multimodal projector loaded. `HYDRA_TOOL_IMAGES=off` turns this off for every model, and `all` forces it on.
+With a local model, HydraOps asks the server: llama.cpp's `llama-server` says whether it was started with its multimodal projector (`--mmproj`), and a model picked from LM Studio's list says whether it sees. For a server that does not say, set `LOCAL_LLM_VISION=1` in the `.env` if it takes pictures; `LOCAL_LLM_VISION=0` turns them off whatever the server says. `HYDRA_TOOL_IMAGES=off` turns this off for every model, and `all` forces it on.
 
 ### What each tool does (`toolRisk`)
 

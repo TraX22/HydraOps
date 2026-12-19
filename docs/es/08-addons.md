@@ -258,7 +258,7 @@ Cuando un agente le pasa a una conexión un archivo que la conversación nombra 
 
 Algunas herramientas responden con una imagen: una captura del visor de Blender, una captura de página de un servidor de navegador. Si el modelo del agente ve imágenes (los modelos de chat de OpenAI, Anthropic y Gemini, y otros cuyo nombre lo indica), la imagen se le muestra justo después del resultado de la herramienta, así puede comprobar de verdad su trabajo; las dos más recientes siguen adjuntas mientras dura la tarea. A un modelo que no ve imágenes se le dice claramente que no se le mostró, para que no afirme haberla mirado.
 
-Con un modelo local, poné `LOCAL_LLM_VISION=1` en el `.env` si tu servidor tiene cargado el proyector multimodal. `HYDRA_TOOL_IMAGES=off` lo desactiva para todos los modelos y `all` lo fuerza.
+Con un modelo local, HydraOps le pregunta al servidor: el `llama-server` de llama.cpp dice si arrancó con su proyector multimodal (`--mmproj`), y un modelo elegido de la lista de LM Studio dice si ve. Para un servidor que no lo dice, poné `LOCAL_LLM_VISION=1` en el `.env` si acepta imágenes; `LOCAL_LLM_VISION=0` las apaga diga lo que diga el servidor. `HYDRA_TOOL_IMAGES=off` lo desactiva para todos los modelos y `all` lo fuerza.
 
 ### Qué hace cada herramienta (`toolRisk`)
 
