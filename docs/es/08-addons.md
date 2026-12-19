@@ -10,7 +10,7 @@ Cada add-on es una tarjeta que empieza **plegada**, con su nombre y la primera l
 
 Vienen con la aplicación. Hoy son:
 
-- `web_search` — buscar en la web (DuckDuckGo, sin clave). Después de muchas búsquedas en pocos minutos (algunas decenas) DuckDuckGo rechaza las siguientes durante un minuto o dos; al agente se le dice entonces que la búsqueda fue **bloqueada**, no que no hubo resultados, para que lo avise en lugar de contestar de memoria. Si pasa seguido, instalá SearXNG ([Herramientas → Búsqueda web](./09-tools.md)) o dale también `brave_search`.
+- `web_search` — buscar en la web (tu propio SearXNG cuando lo tenés, después DuckDuckGo, sin clave). DuckDuckGo responde a las búsquedas automáticas con un CAPTCHA después de muy pocas seguidas; al agente se le dice entonces que la búsqueda fue **bloqueada**, no que no hubo resultados, para que siga con otro buscador si le diste uno, o lo avise en lugar de contestar de memoria. Qué configurar está en [Cuando la búsqueda web está bloqueada](./09-tools.md#cuando-la-búsqueda-web-está-bloqueada).
 - `brave_search` — búsqueda con la API de Brave; la clave se pega en su tarjeta y viaja por el key-proxy.
 - `perplexity_search` — pregunta a Perplexity (Sonar): busca en la web y devuelve una respuesta razonada con sus fuentes citadas; la clave se pega en su tarjeta y viaja por el key-proxy.
 - `fetch_url` — descargar y leer una página.
