@@ -48,9 +48,27 @@
           @if (s.update) {
             <button class="btn-secondary update" [disabled]="working() === s.id || !o.engine.available" (click)="askUpdate(s)">{{ (working() === s.id ? 'herramientas.docker.update.working' : 'herramientas.docker.update.button') | translate }}</button>
           }
+          @if (s.secretNames?.length) {
+            <button class="btn-secondary keys" (click)="toggleSecrets(s)">{{ 'herramientas.docker.keys.button' | translate }}</button>
+          }
           <button class="btn-secondary" (click)="toggleLogs(s)">{{ 'herramientas.docker.logs' | translate }}</button>
           <button class="btn-secondary danger" [disabled]="working() === s.id" (click)="askRemove(s)">{{ 'herramientas.docker.remove' | translate }}</button>
         </div>
+        @if (secrets(); as k) {
+          @if (k.id === s.id) {
+            <div class="confirm-box keys-box">
+              <p>{{ 'herramientas.docker.keys.hint' | translate }}</p>
+              @for (one of k.list; track one.name) {
+                <div class="key-row">
+                  <span class="key-name">{{ one.name }}</span>
+                  <code class="key-value">{{ k.shown.includes(one.name) ? one.value : '••••••••••••••••' }}</code>
+                  <button class="btn-secondary" (click)="showSecret(one.name)">{{ (k.shown.includes(one.name) ? 'herramientas.docker.keys.hide' : 'herramientas.docker.keys.show') | translate }}</button>
+                  <button class="btn-secondary" (click)="copySecret(one)">{{ (k.copied === one.name ? 'herramientas.docker.keys.copied' : 'herramientas.docker.keys.copy') | translate }}</button>
+                </div>
+              }
+            </div>
+          }
+        }
         @if (logs()?.id === s.id) { <pre class="svc-logs">{{ logs()!.text }}</pre> }
         @if (updating(); as p) {
           @if (p.id === s.id) {

@@ -35,6 +35,8 @@ export class DockerCardComponent implements OnInit, OnDestroy {
   /** The installed service whose update the user is confirming: what changes, read from the server. */
   updating = signal<ServiceUpdatePreview | null>(null);
   logs = signal<{ id: string; text: string } | null>(null);
+  /** The generated secrets of the service whose Keys box is open; `shown` holds the names whose value is in clear. */
+  secrets = signal<{ id: string; list: { name: string; value: string }[]; shown: string[]; copied: string } | null>(null);
   showContainers = signal(false);
   /** The recipe being written or edited ("My services"): its text, or null when the editor is closed. */
   draft = signal<string | null>(null);
@@ -161,6 +163,22 @@ export class DockerCardComponent implements OnInit, OnDestroy {
       next: r => this.logs.set({ id: s.id, text: r.logs || this.translate.instant('herramientas.docker.noLogs') }),
       error: e => this.error.set(`${s.name}: ${e?.error?.detail ?? e?.message ?? 'error'}`),
     });
+  }
+
+  toggleSecrets(s: InstalledService): void {
+    if (this.secrets()?.id === s.id) { this.secrets.set(null); return; }
+    this.api.getServiceSecrets(s.id).subscribe({
+      next: r => this.secrets.set({ id: s.id, list: Object.entries(r.secrets ?? {}).map(([name, value]) => ({ name, value })), shown: [], copied: '' }),
+      error: e => this.error.set(`${s.name}: ${e?.error?.detail ?? e?.message ?? 'error'}`),
+    });
+  }
+  showSecret(name: string): void {
+    const s = this.secrets(); if (!s) return;
+    this.secrets.set({ ...s, shown: s.shown.includes(name) ? s.shown.filter(n => n !== name) : [...s.shown, name] });
+  }
+  copySecret(k: { name: string; value: string }): void {
+    const s = this.secrets(); if (!s) return;
+    navigator.clipboard?.writeText(k.value).then(() => this.secrets.update(v => v ? { ...v, copied: k.name } : v), () => this.showSecret(k.name));
   }
 
   askRemove(s: InstalledService): void { this.dropData.set(false); this.removing.set(s); }

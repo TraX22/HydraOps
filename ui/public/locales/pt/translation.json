@@ -296,12 +296,12 @@
         "installed": "{{name}} já está instalado: aprovar não instalaria nada.",
         "noEngine": "O Docker não está disponível neste computador: {{detail}}",
         "problem": {
-          "not_in_catalog": "Não há nenhum serviço \"{{id}}\" no catálogo do HydraOps: aprovar não instalaria nada.",
+          "not_in_catalog": "Não há nenhum serviço \"{{id}}\" no catálogo do HydraOps. Rejeite e peça ao agente um serviço do catálogo.",
           "invalid_recipe": "A receita de \"{{id}}\" do catálogo não pode ser instalada ({{detail}}).",
           "invalid_id": "\"{{id}}\" não é o id de um serviço.",
-          "bad_recipe": "Esta receita não pode ser instalada ({{detail}}). Aprovar não instalaria nada.",
-          "needs_newer": "Esta receita é para um HydraOps mais novo ({{detail}}). Aprovar não instalaria nada.",
-          "id_taken": "O id \"{{id}}\" já está em uso ({{detail}}). Aprovar não instalaria nada."
+          "bad_recipe": "Esta receita não pode ser instalada ({{detail}}). Rejeite e peça ao agente que corrija a receita.",
+          "needs_newer": "Esta receita é para um HydraOps mais novo ({{detail}}). Rejeite e peça ao agente que corrija a receita.",
+          "id_taken": "O id \"{{id}}\" já está em uso ({{detail}}). Rejeite e peça ao agente que corrija a receita."
         },
         "loading": "Lendo o serviço do catálogo…",
         "failed": "Não foi possível ler o serviço. Rejeite e peça ao agente para propor de novo.",
@@ -1113,6 +1113,7 @@
       "remove": "Remover",
       "removeConfirm": "Remover {{name}}? Os contêineres dele são apagados.",
       "removeData": "Apagar também os dados (os volumes)",
+      "keys": {"button": "Chaves", "hint": "O que o HydraOps gerou para este serviço ao instalá-lo, como a senha que a página dele pede. Os agentes não podem lê-las.", "show": "Mostrar", "hide": "Ocultar", "copy": "Copiar", "copied": "Copiado"},
       "update": {
         "new": "nova versão {{v}}",
         "changed": "a sua receita mudou",

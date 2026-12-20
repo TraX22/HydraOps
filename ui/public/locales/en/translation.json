@@ -296,12 +296,12 @@
         "installed": "{{name}} is already installed: approving would install nothing.",
         "noEngine": "Docker is not available on this computer: {{detail}}",
         "problem": {
-          "not_in_catalog": "There is no service \"{{id}}\" in HydraOps' catalog: approving would install nothing.",
+          "not_in_catalog": "There is no service \"{{id}}\" in HydraOps' catalog. Reject it and ask the agent for a service of the catalog.",
           "invalid_recipe": "The catalog's recipe for \"{{id}}\" cannot be installed ({{detail}}).",
           "invalid_id": "\"{{id}}\" is not the id of a service.",
-          "bad_recipe": "This recipe cannot be installed ({{detail}}). Approving would install nothing.",
-          "needs_newer": "This recipe is for a newer HydraOps ({{detail}}). Approving would install nothing.",
-          "id_taken": "The id \"{{id}}\" is taken ({{detail}}). Approving would install nothing."
+          "bad_recipe": "This recipe cannot be installed ({{detail}}). Reject it and ask the agent to correct the recipe.",
+          "needs_newer": "This recipe is for a newer HydraOps ({{detail}}). Reject it and ask the agent to correct the recipe.",
+          "id_taken": "The id \"{{id}}\" is taken ({{detail}}). Reject it and ask the agent to correct the recipe."
         },
         "loading": "Reading the service from the catalog…",
         "failed": "The service could not be read. Reject it and ask the agent to propose it again.",
@@ -1113,6 +1113,7 @@
       "remove": "Remove",
       "removeConfirm": "Remove {{name}}? Its containers are deleted.",
       "removeData": "Delete its data too (its volumes)",
+      "keys": {"button": "Keys", "hint": "What HydraOps generated for this service when it installed it, such as the password its page asks for. Agents cannot read them.", "show": "Show", "hide": "Hide", "copy": "Copy", "copied": "Copied"},
       "update": {
         "new": "new version {{v}}",
         "changed": "your recipe changed",

@@ -638,8 +638,15 @@ export function installService(m: ServiceManifest, contents: Map<string, Buffer>
   installing.set(m.id, { id: m.id, name: m.name, since: new Date().toISOString() });
   return installInTurn(m, contents, by, origin, unreviewed).finally(() => installing.delete(m.id));
 }
+/** One line in the app's log for each step of an install or an update: what was asked, how long the image took, how it ended. Never a secret. */
+const note = (id: string, text: string): void => console.log(`[api] services: ${id}: ${text.replace(/\s+/g, " ").slice(0, 600)}`);
+const failed = (id: string, what: string, e: any): void => note(id, `${what} FAILED${e?.code ? ` (${e.code})` : ""}: ${String(e?.message ?? e)}`);
+
 function installInTurn(m: ServiceManifest, contents: Map<string, Buffer>, by: string, origin: RecipeOrigin, unreviewed: boolean): Promise<InstalledService> {
   return inTurn(async () => {
+   const t0 = Date.now();
+   note(m.id, `installing ${m.image} (recipe ${m.version}, from ${origin}, asked by ${by})`);
+   try {
     await needEngine();
     const state = await loadState();
     if (state.services[m.id]) throw new ServiceError("installed", `${m.name} is already installed.`);
@@ -648,7 +655,9 @@ function installInTurn(m: ServiceManifest, contents: Map<string, Buffer>, by: st
     if (m.gpu) await needGpu();
     await ensureNetwork();
     const dns = m.internet === "web" ? await ensureEgress() : null;
+    const tImage = Date.now();
     await ensureImage(m.image);
+    note(m.id, `the image is here (${Math.round((Date.now() - tImage) / 1000)} s)`);
     const image = await pinnedImage(m.image);
     if (m.port !== undefined) await ensureImage(HELPER_IMAGE);
     const secrets: Record<string, string> = {};
@@ -672,8 +681,17 @@ function installInTurn(m: ServiceManifest, contents: Map<string, Buffer>, by: st
     const rec: InstalledService = { id: m.id, version: m.version, image, name: m.name, hostPort, internet: m.internet, volumes, provides, installedAt: new Date().toISOString(), by, origin, ...(m.connection ? { connection: m.connection, ...(unreviewed ? { connectionUnreviewed: true } : {}) } : {}), ...(m.gpu ? { gpu: true } : {}), recipeSha: recipeShaOf(m) };
     state.services[m.id] = { ...rec, secrets };
     await saveState(state);
+    note(m.id, `installed and running${hostPort !== undefined ? ` on port ${hostPort}` : ""} (${Math.round((Date.now() - t0) / 1000)} s in all)`);
     return rec;
+   } catch (e) { failed(m.id, "the install", e); throw e; }
   });
+}
+
+/** The secrets HydraOps generated for an installed service, by name. For the user alone (the service's row in Tools → Docker): no agent tool reads them. */
+export async function serviceSecrets(id: string): Promise<Record<string, string>> {
+  const s = (await loadState()).services[id];
+  if (!s) throw new ServiceError("not_installed", "That service is not installed.");
+  return { ...(s.secrets ?? {}) };
 }
 
 // ── Updating an installed service to a newer recipe ──
@@ -765,6 +783,7 @@ export function updateService(m: ServiceManifest, contents: Map<string, Buffer>,
   if (installing.has(m.id)) return Promise.reject(new ServiceError("installing", `${m.name} is being installed.`));
   installing.set(m.id, { id: m.id, name: m.name, since: new Date().toISOString() });
   return inTurn(async () => {
+    note(m.id, `updating to recipe ${m.version} (${m.image})`);
     await needEngine();
     const state = await loadState();
     const old = state.services[m.id];
@@ -815,6 +834,7 @@ export function updateService(m: ServiceManifest, contents: Map<string, Buffer>,
         console.error(`[services] ${m.id}: the update failed and putting the installed version back failed too:`, e2?.message ?? e2);
         back = "Putting the installed version back failed too: look at it in Tools \u2192 Docker.";
       }
+      failed(m.id, "the update", e);
       throw new ServiceError("update_failed", `${String(e?.message ?? e).slice(0, 360)} ${back}`);
     }
     for (const name of setAside) await engine(["rm", "-f", previousOf(name)], { timeoutMs: 60_000 });
@@ -1019,7 +1039,7 @@ export function uninstallService(id: string, dropData: boolean): Promise<void> {
   });
 }
 
-export interface ServiceStatus extends InstalledService { state: string; relayState?: string; url?: string; /** It goes out to the web and the filter it goes out through is not running: it reaches nothing. */ noWeb?: true }
+export interface ServiceStatus extends InstalledService { /** The names of the secrets generated for it (never their values). */ secretNames: string[]; state: string; relayState?: string; url?: string; /** It goes out to the web and the filter it goes out through is not running: it reaches nothing. */ noWeb?: true }
 
 /** The installed services as their containers stand now. */
 export async function installedServices(): Promise<ServiceStatus[]> {
@@ -1028,8 +1048,8 @@ export async function installedServices(): Promise<ServiceStatus[]> {
   if (!list.length) return [];
   const ps = await engine(["ps", "-a", "--filter", `label=${LABEL}`, "--format", "{{.Names}}\t{{.State}}"], { timeoutMs: 20_000 });
   const states = new Map(ps.code === 0 ? ps.out.split("\n").filter(Boolean).map((l) => l.split("\t") as [string, string]) : []);
-  return list.map(({ secrets: _s, ...s }) => ({
-    ...s, state: ps.code === 0 ? (states.get(containerOf(s.id)) ?? "missing") : "unknown",
+  return list.map(({ secrets, ...s }) => ({
+    ...s, secretNames: Object.keys(secrets ?? {}), state: ps.code === 0 ? (states.get(containerOf(s.id)) ?? "missing") : "unknown",
     ...(s.hostPort !== undefined ? { relayState: states.get(relayOf(s.id)) ?? "missing", url: `http://127.0.0.1:${s.hostPort}` } : {}),
     ...(ps.code === 0 && s.internet === "web" && states.get(containerOf(s.id)) === "running" && states.get(EGRESS) !== "running" ? { noWeb: true as const } : {}),
   }));

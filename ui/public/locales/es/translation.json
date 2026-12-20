@@ -296,12 +296,12 @@
         "installed": "{{name}} ya está instalado: si aprobás, no se instala nada.",
         "noEngine": "Docker no está disponible en esta computadora: {{detail}}",
         "problem": {
-          "not_in_catalog": "No hay ningún servicio \"{{id}}\" en el catálogo de HydraOps: si aprobás, no se instala nada.",
+          "not_in_catalog": "No hay ningún servicio \"{{id}}\" en el catálogo de HydraOps. Rechazala y pedile al agente un servicio del catálogo.",
           "invalid_recipe": "La receta de \"{{id}}\" del catálogo no se puede instalar ({{detail}}).",
           "invalid_id": "\"{{id}}\" no es el id de un servicio.",
-          "bad_recipe": "Esta receta no se puede instalar ({{detail}}). Si aprobás no se instala nada.",
-          "needs_newer": "Esta receta es para un HydraOps más nuevo ({{detail}}). Si aprobás no se instala nada.",
-          "id_taken": "El id \"{{id}}\" ya está en uso ({{detail}}). Si aprobás no se instala nada."
+          "bad_recipe": "Esta receta no se puede instalar ({{detail}}). Rechazala y pedile al agente que corrija la receta.",
+          "needs_newer": "Esta receta es para un HydraOps más nuevo ({{detail}}). Rechazala y pedile al agente que corrija la receta.",
+          "id_taken": "El id \"{{id}}\" ya está en uso ({{detail}}). Rechazala y pedile al agente que corrija la receta."
         },
         "loading": "Leyendo el servicio del catálogo…",
         "failed": "No se pudo leer el servicio. Rechazalo y pedile al agente que lo proponga de nuevo.",
@@ -1113,6 +1113,7 @@
       "remove": "Quitar",
       "removeConfirm": "¿Quitar {{name}}? Se borran sus contenedores.",
       "removeData": "Borrar también sus datos (sus volúmenes)",
+      "keys": {"button": "Claves", "hint": "Lo que HydraOps generó para este servicio al instalarlo, como la contraseña que pide su página. Los agentes no pueden leerlas.", "show": "Mostrar", "hide": "Ocultar", "copy": "Copiar", "copied": "Copiada"},
       "update": {
         "new": "versión nueva {{v}}",
         "changed": "tu receta cambió",
