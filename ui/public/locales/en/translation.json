@@ -1162,7 +1162,7 @@
         "title": "My services",
         "add": "New recipe",
         "save": "Check and save",
-        "edit": "Edit",
+        "edit": "Edit", "editInstalled": "Edit recipe",
         "delete": "Delete",
         "hint": "A recipe of your own, for an image the catalog does not have. It runs with the same limits as a catalog service; nobody at HydraOps has reviewed it.",
         "format": "The recipe's format",

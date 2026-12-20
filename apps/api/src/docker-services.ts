@@ -788,7 +788,10 @@ export function updateService(m: ServiceManifest, contents: Map<string, Buffer>,
     const state = await loadState();
     const old = state.services[m.id];
     if (!old) throw new ServiceError("not_installed", "That service is not installed.");
-    if ((old.origin ?? "catalog") !== origin) throw new ServiceError("other_origin", `${old.name} was not installed from there.`);
+    // A service installed from a recipe an agent wrote is updated from that recipe as it is kept
+    // with the user's own (the user may have changed it since); from then on it is one of theirs.
+    const from = (old.origin ?? "catalog") === "agent" ? "user" : old.origin ?? "catalog";
+    if (from !== origin) throw new ServiceError("other_origin", `${old.name} was not installed from there.`);
     const names = [containerOf(m.id), relayOf(m.id)];
     await recoverSetAside(m.id);
     // Everything that can fail without touching the running service comes first.
@@ -842,7 +845,7 @@ export function updateService(m: ServiceManifest, contents: Map<string, Buffer>,
     if (old.image !== image) await engine(["image", "rm", old.image], { timeoutMs: 60_000 });
     const provides = Object.fromEntries(Object.entries(m.provides).map(([k, v]) => [k, fill(v, values)]));
     const { connection: _c, connectionUnreviewed: _u, gpu: _g, secrets: _s, ...rest } = old;
-    const rec: InstalledService = { ...rest, version: m.version, image, name: m.name, hostPort, internet: m.internet, volumes, provides, updatedAt: new Date().toISOString(), recipeSha: recipeShaOf(m),
+    const rec: InstalledService = { ...rest, version: m.version, image, name: m.name, hostPort, internet: m.internet, volumes, provides, updatedAt: new Date().toISOString(), origin, recipeSha: recipeShaOf(m),
       ...(m.connection ? { connection: m.connection, ...(unreviewed ? { connectionUnreviewed: true } : {}) } : {}), ...(m.gpu ? { gpu: true } : {}) };
     state.services[m.id] = { ...rec, secrets };
     await saveState(state);
@@ -884,7 +887,7 @@ export function saveMyRecipe(raw: unknown): Promise<ServiceManifest> {
     // The recipe of a service that is installed from it can change: the service keeps running as
     // it is until the user updates it. An id some other service holds is still refused.
     const held = state.services[id];
-    if (held && (held.origin !== "user" || !recipes[id])) throw new ServiceError("installed", `Another service with the id ${id} is installed: give this recipe another id.`);
+    if (held && ((held.origin !== "user" && held.origin !== "agent") || !recipes[id])) throw new ServiceError("installed", `Another service with the id ${id} is installed: give this recipe another id.`);
     if (!recipes[id] && Object.keys(recipes).length >= MAX_MY_RECIPES) throw new ServiceError("too_many", `There are already ${MAX_MY_RECIPES} recipes: delete one first.`);
     recipes[id] = { raw, savedAt: new Date().toISOString() };
     await saveState(state);

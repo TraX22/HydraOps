@@ -1162,7 +1162,7 @@
         "title": "I miei servizi",
         "add": "Nuova ricetta",
         "save": "Controlla e salva",
-        "edit": "Modifica",
+        "edit": "Modifica", "editInstalled": "Modifica ricetta",
         "delete": "Elimina",
         "hint": "Una ricetta tua, per un'immagine che il catalogo non ha. Gira con gli stessi limiti di un servizio del catalogo; nessuno di HydraOps l'ha rivista.",
         "format": "Il formato della ricetta",

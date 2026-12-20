@@ -103,9 +103,16 @@ export class DockerCardComponent implements OnInit, OnDestroy {
     return (o.mine ?? []).filter(r => !have.has(r.id));
   }
 
+  /** The recipe an installed service came from, when it is one kept with the user's own (theirs, or one an agent wrote). */
+  recipeOf(s: InstalledService): MyServiceRecipe | null {
+    return s.origin === 'user' || s.origin === 'agent' ? (this.overview()?.mine ?? []).find(r => r.id === s.id) ?? null : null;
+  }
+
   editRecipe(r?: MyServiceRecipe): void {
     this.draftError.set('');
     this.draft.set(r ? JSON.stringify(r.recipe, null, 2) : '');
+    // The box is under "My services", which may be below the row whose button opened it.
+    setTimeout(() => document.querySelector('textarea.recipe-input')?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
   }
 
   saveRecipe(): void {
