@@ -433,7 +433,7 @@ The card lists the catalog's services with their size, their license and whether
 
 A service installed from a recipe of your own, or from one an agent wrote for you, is updated the same way when you change its recipe: **Edit recipe** on its row opens it, and once you save it the row says **your recipe changed** and shows **Update**.
 
-An agent can propose a service as well, if its tools include `services` (**Agents → Tools**): `services_list` reads the catalog and what is installed, and `services_install` proposes one by its id. **Every proposal waits for your approval**, on a card with the image, its size, its port and whether it goes out to the web. An agent never reaches Docker itself: it proposes a catalog service, or a recipe it wrote in the same format ([My services](#4-my-services-a-recipe-of-your-own)), and you decide.
+An agent can propose a service as well, if its tools include `services` (**Agents → Tools**): `services_list` reads the catalog and what is installed (and, asked for one installed service, the last lines it printed, with its generated keys taken out), and `services_install` proposes one by its id. **Every proposal waits for your approval**, on a card with the image, its size, its port and whether it goes out to the web. An agent never reaches Docker itself: it proposes a catalog service, or a recipe it wrote in the same format ([My services](#4-my-services-a-recipe-of-your-own)), and you decide.
 
 ### 3. What a service can and cannot reach
 

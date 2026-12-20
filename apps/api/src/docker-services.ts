@@ -1013,13 +1013,23 @@ export function serviceStartStop(id: string, action: "start" | "stop"): Promise<
   });
 }
 
-export async function serviceLogs(id: string, lines = 200): Promise<string> {
+/** `text` with every value of `secrets` replaced by its name: what a service printed, for a reader who must not learn them. */
+export function withoutSecrets(text: string, secrets: Record<string, string> | undefined): string {
+  let out = text;
+  for (const [name, value] of Object.entries(secrets ?? {})) if (value && value.length >= 8) out = out.split(value).join(`[secret ${name}]`);
+  return out;
+}
+
+/** The last lines a service printed. `redact` takes out the secrets HydraOps generated for it (an image may print its own password): the copy an agent reads. */
+export async function serviceLogs(id: string, lines = 200, redact = false): Promise<string> {
   await needEngine();
-  if (!(await loadState()).services[id]) throw new ServiceError("not_installed", "That service is not installed.");
+  const held = (await loadState()).services[id];
+  if (!held) throw new ServiceError("not_installed", "That service is not installed.");
   const c = await inspect(containerOf(id), "container");
   if (!c || !isOurs(c)) throw new ServiceError("not_found", "Its container is gone.");
   const r = await engine(["logs", "--tail", String(Math.min(Math.max(lines, 1), 2000)), "--timestamps", containerOf(id)], { timeoutMs: 30_000 });
-  return `${r.out}\n${r.err}`.trim().split("\n").sort().join("\n");
+  const text = `${r.out}\n${r.err}`.trim().split("\n").sort().join("\n");
+  return redact ? withoutSecrets(text, held.secrets) : text;
 }
 
 /** Removes a service: its containers, and its volumes when `dropData`. The egress proxy goes when no service needs it. */

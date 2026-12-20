@@ -5043,7 +5043,8 @@ api.post("/services/:id/:action(start|stop)", servicesLimiter, async (req, res) 
 api.get("/services/:id/logs", servicesLimiter, async (req, res) => {
   const id = String(req.params.id ?? "");
   if (!SERVICE_ID_RE.test(id)) return res.status(400).json({ error: "invalid_id" });
-  try { res.json({ logs: await serviceLogs(id, Number(req.query.lines) || 200) }); }
+  // redact=1 is what services_list asks with: the generated secrets never reach an agent.
+  try { res.json({ logs: await serviceLogs(id, Number(req.query.lines) || 200, req.query.redact === "1") }); }
   catch (e: any) { sendServiceError(res, e, `reading the logs of ${id}`); }
 });
 
