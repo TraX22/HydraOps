@@ -944,7 +944,8 @@ export interface RecipeChange { field: string; before: string; after: string }
 export function recipeChanges(before: ServiceManifest, after: ServiceManifest): RecipeChange[] {
   const flat = (m: ServiceManifest): Map<string, string> => {
     const out = new Map<string, string>();
-    const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v)).slice(0, 300);
+    // Whole values: the card is what the user approves, so nothing is cut and nothing is left out (a recipe is 32 KB at most).
+    const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
     for (const [k, v] of Object.entries(m as unknown as Record<string, unknown>)) {
       if (v === undefined || v === null) continue;
       if (typeof v === "object" && !Array.isArray(v)) { for (const [k2, v2] of Object.entries(v as Record<string, unknown>)) if (v2 !== undefined && v2 !== null) out.set(`${k}.${k2}`, show(v2)); }
@@ -955,7 +956,35 @@ export function recipeChanges(before: ServiceManifest, after: ServiceManifest): 
   const a = flat(before), b = flat(after);
   const changes: RecipeChange[] = [];
   for (const field of new Set([...a.keys(), ...b.keys()])) if (a.get(field) !== b.get(field)) changes.push({ field, before: a.get(field) ?? "", after: b.get(field) ?? "" });
-  return changes.sort((x, y) => x.field.localeCompare(y.field)).slice(0, 60);
+  return changes.sort((x, y) => x.field.localeCompare(y.field));
+}
+
+/** What a recipe's value holds besides placeholders ({{secret:X}}, {{port}}): something its writer typed, which may be a key. */
+export const hasLiteral = (v: unknown): boolean => String(v ?? "").replace(/\{\{[^{}]*\}\}/g, "").trim() !== "";
+/** The marker an agent sends back for a value of the user's it was not shown: "leave it as it is". */
+export const KEEP = "{{keep}}";
+/** Where a recipe's writer may have typed a key. */
+const KEY_PLACES = ["env", "connection.headers"] as const;
+const placeOf = (raw: any, place: string): Record<string, unknown> | null => { const o = place.split(".").reduce((x: any, k) => (x && typeof x === "object" ? x[k] : undefined), raw); return o && typeof o === "object" && !Array.isArray(o) ? o : null; };
+
+/**
+ * A recipe the user wrote, as an agent may read it: every value they typed in `env` or in a
+ * connection's headers is replaced by {{keep}} (the format has no other place for a key of the
+ * user's own, so one may be there). withKept puts them back in what the agent proposes.
+ */
+export function recipeForAgent(raw: unknown): unknown {
+  const copy: any = structuredClone(raw);
+  for (const place of KEY_PLACES) { const o = placeOf(copy, place); if (o) for (const k of Object.keys(o)) if (hasLiteral(o[k])) o[k] = KEEP; }
+  return copy;
+}
+/** `raw` with each {{keep}} replaced by the kept recipe's value for that same key; or the key that has nothing to keep. */
+export function withKept(raw: unknown, kept: unknown): { raw: unknown } | { missing: string } {
+  const copy: any = structuredClone(raw);
+  for (const place of KEY_PLACES) {
+    const o = placeOf(copy, place), old = placeOf(kept, place) ?? {};
+    if (o) for (const k of Object.keys(o)) if (o[k] === KEEP) { if (!(k in old)) return { missing: `${place}.${k}` }; o[k] = old[k]; }
+  }
+  return { raw: copy };
 }
 
 /**

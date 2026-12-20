@@ -39,13 +39,13 @@ async function printed(id: string, lines = 80): Promise<string> {
 
 /** A recipe kept in My services, as it is written: a secret in it is a placeholder, never a value. */
 async function keptRecipe(id: string): Promise<string> {
-  const r = await getJson("/services");
+  const r = await getJson("/services?for=agent");
   if (!r.ok) return `The services could not be read: ${r.data?.detail ?? r.data?.error ?? `HTTP ${r.status}`}`;
   const kept = (r.data?.mine ?? []).find((x: any) => x.id === id);
   const svc = (r.data?.installed ?? []).find((s: any) => s.id === id);
   if (!kept) return svc ? `The service ${id} is a service of the catalog: it has no recipe of the user's, and it cannot be changed with services_recipe_install.` : `No recipe with the id "${id}" is kept: read the ids with services_list.`;
   const runs = svc ? (svc.update ? `The service ${id} is installed from an earlier form of this recipe (the user changed it and has not pressed Update).` : `The service ${id} runs from this recipe.`) : `It is not installed: the user installs it in Tools → Docker.`;
-  return `${runs}${svc ? " To change the service, send the whole recipe with your change to services_recipe_install with this same id: the user decides on a card that shows each field before and after." : ""}${kept.problem ? ` This version of HydraOps cannot read it: ${kept.problem}.` : ""}\n\n${JSON.stringify(kept.recipe, null, 2)}`;
+  return `${runs}${svc ? " To change the service, send the whole recipe with your change to services_recipe_install with this same id: the user decides on a card that shows each field before and after." : ""}${kept.problem ? ` This version of HydraOps cannot read it: ${kept.problem}.` : ""}${JSON.stringify(kept.recipe ?? "").includes("{{keep}}") ? " A value written by hand in env or in a connection's headers is not shown to you (it may be a key): it reads {{keep}}. Send {{keep}} back for each one you leave as it is, and HydraOps puts the kept value there; write a value only where you mean to change it." : ""}\n\n${JSON.stringify(kept.recipe, null, 2)}`;
 }
 
 export const servicesListTool: HydraTool = {
@@ -63,7 +63,7 @@ export const servicesListTool: HydraTool = {
   execute: async (args: any) => {
     if (typeof args?.logs === "string" && args.logs.trim()) return await printed(args.logs.trim(), args.lines);
     if (typeof args?.recipe === "string" && args.recipe.trim()) return await keptRecipe(args.recipe.trim());
-    const r = await getJson("/services");
+    const r = await getJson("/services?for=agent");
     if (!r.ok) return `The services could not be read: ${r.data?.detail ?? r.data?.error ?? `HTTP ${r.status}`}`;
     const d = r.data;
     const lines: string[] = [];

@@ -31,7 +31,7 @@ import { createRequire } from "node:module";
 import { resolveLatestRelease, type LatestFailure } from "./latest-release.js";
 import { changedAppFiles, STATUS_ARGS } from "./update-check.js";
 import { LmStudioError, lmStudioBase, listLmStudioModels, switchLmStudioModel, parseLmStudioContext } from "./lmstudio.js";
-import { healEgressNames, hasWebServices, engineStatus, managedContainers, installedServices, serviceSecrets, recipeChanges, changeServiceRecipe, providedSettings, installService, updateService, serviceUpdatePreview, myRecipeFor, recipeShaOf, myRecipes, saveMyRecipe, deleteMyRecipe, installMyRecipe, installAgentRecipe, serviceConnection, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus, installsInProgress } from "./docker-services.js";
+import { healEgressNames, hasWebServices, engineStatus, managedContainers, installedServices, serviceSecrets, recipeChanges, changeServiceRecipe, recipeForAgent, withKept, hasLiteral, providedSettings, installService, updateService, serviceUpdatePreview, myRecipeFor, recipeShaOf, myRecipes, saveMyRecipe, deleteMyRecipe, installMyRecipe, installAgentRecipe, serviceConnection, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus, installsInProgress } from "./docker-services.js";
 import { mountDrive } from "./drive.js";
 // Copies of the installation and their restore requests: one module shared with both
 // supervisors (tools/serve.mjs and the desktop's main.js), plain CommonJS so the packaged
@@ -4832,7 +4832,9 @@ api.get("/services", servicesLimiter, async (req, res) => {
       const to = await serviceUpdateVersion(s, catalog).catch(() => null);
       return to ? { ...s, update: { version: to } } : s;
     }));
-    res.json({ engine, source: SKILLS_CATALOG_URL, catalog: catalog.map(({ files: _f, ...c }) => c), catalogError, installed, installing: installsInProgress(), mine: (await myRecipes()).map(myRecipeView) });
+    res.json({ engine, source: SKILLS_CATALOG_URL, catalog: catalog.map(({ files: _f, ...c }) => c), catalogError, installed, installing: installsInProgress(),
+      // for=agent is how services_list asks: what a recipe's writer typed in its variables may be a key, and is not shown to an agent.
+      mine: (await myRecipes()).map(myRecipeView).map((r: any) => (req.query.for === "agent" && r.recipe ? { ...r, recipe: recipeForAgent(r.recipe) } : r)) });
   } catch (e: any) { sendServiceError(res, e, "listing services"); }
 });
 
@@ -4942,9 +4944,14 @@ async function installFromCatalog(id: string, by: string): Promise<{ status: num
 // rules for an agent's recipe, and its id can be neither the catalog's nor one of the user's.
 const asRecipe = (v: unknown): unknown => { if (typeof v !== "string") return v; try { return JSON.parse(v); } catch { return null; } };
 async function readAgentRecipe(rawIn: unknown): Promise<{ manifest: ServiceManifest; raw: unknown; /** Set when the recipe is a change to an installed service: the recipe it runs from. */ change?: { before: ServiceManifest } } | { problem: string; detail: string }> {
-  const raw = asRecipe(rawIn);
+  let raw = asRecipe(rawIn);
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { problem: "bad_recipe", detail: "the recipe must be a JSON object" };
   if (JSON.stringify(raw).length > 32_768) return { problem: "bad_recipe", detail: "the recipe is too large" };
+  // {{keep}}: a value of the kept recipe the agent was not shown (see recipeForAgent) goes back in.
+  const keptRaw = (await myRecipes()).find((r) => r.id === String((raw as any).id ?? ""))?.raw;
+  const filled = withKept(raw, keptRaw ?? {});
+  if ("missing" in filled) return { problem: "bad_recipe", detail: `${filled.missing}: {{keep}} stands for a value the kept recipe has, and it has none there` };
+  raw = filled.raw;
   const parsed = parseServiceManifest(structuredClone(raw), undefined, "agent");
   if ("error" in parsed) return { problem: parsed.newer ? "needs_newer" : "bad_recipe", detail: parsed.error };
   const id = parsed.manifest.id;
@@ -4983,7 +4990,9 @@ api.post("/services/recipes/check", servicesLimiter, async (req, res) => {
     const r = await readAgentRecipe(req.body?.recipe);
     if ("problem" in r) return res.json({ ok: false, problem: r.problem, detail: r.detail });
     const installed = (await installedServices().catch(() => [])).some((s) => s.id === r.manifest.id);
-    res.json({ ok: true, installed, asks: recipeAsks(r.manifest), ...(r.change ? { change: true, changes: recipeChanges(r.change.before, r.manifest) } : {}) });
+    // This answer is an agent's: what the user typed in the old recipe is not repeated to it.
+    const changes = r.change ? recipeChanges(r.change.before, r.manifest).map((c) => (/^(env|connection)\./.test(c.field) && hasLiteral(c.before) ? { ...c, before: "(a value of the user's, not shown)" } : c)) : [];
+    res.json({ ok: true, installed, asks: recipeAsks(r.manifest), ...(r.change ? { change: true, changes } : {}) });
   } catch (e: any) { sendServiceError(res, e, "checking a recipe"); }
 });
 
