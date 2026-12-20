@@ -31,7 +31,7 @@ import { createRequire } from "node:module";
 import { resolveLatestRelease, type LatestFailure } from "./latest-release.js";
 import { changedAppFiles, STATUS_ARGS } from "./update-check.js";
 import { LmStudioError, lmStudioBase, listLmStudioModels, switchLmStudioModel, parseLmStudioContext } from "./lmstudio.js";
-import { healEgressNames, hasWebServices, engineStatus, managedContainers, installedServices, serviceSecrets, recipeChanges, changeServiceRecipe, recipeForAgent, withKept, hasLiteral, providedSettings, installService, updateService, serviceUpdatePreview, myRecipeFor, recipeShaOf, myRecipes, saveMyRecipe, deleteMyRecipe, installMyRecipe, installAgentRecipe, serviceConnection, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus, installsInProgress } from "./docker-services.js";
+import { healEgressNames, hasWebServices, engineStatus, managedContainers, installedServices, serviceSecrets, recipeChanges, changeServiceRecipe, recipeForAgent, withKept, providedSettings, installService, updateService, serviceUpdatePreview, myRecipeFor, recipeShaOf, myRecipes, saveMyRecipe, deleteMyRecipe, installMyRecipe, installAgentRecipe, serviceConnection, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus, installsInProgress } from "./docker-services.js";
 import { mountDrive } from "./drive.js";
 // Copies of the installation and their restore requests: one module shared with both
 // supervisors (tools/serve.mjs and the desktop's main.js), plain CommonJS so the packaged
@@ -4832,9 +4832,12 @@ api.get("/services", servicesLimiter, async (req, res) => {
       const to = await serviceUpdateVersion(s, catalog).catch(() => null);
       return to ? { ...s, update: { version: to } } : s;
     }));
-    res.json({ engine, source: SKILLS_CATALOG_URL, catalog: catalog.map(({ files: _f, ...c }) => c), catalogError, installed, installing: installsInProgress(),
+    const forAgent = req.query.for === "agent";
+    res.json({ engine, source: SKILLS_CATALOG_URL, catalog: catalog.map(({ files: _f, ...c }) => c), catalogError,
+      // An installed service's record carries its connection as the recipe wrote it, headers included.
+      installed: forAgent ? installed.map(({ connection, ...s }) => ({ ...s, ...(connection ? { connection: { path: connection.path } } : {}) })) : installed, installing: installsInProgress(),
       // for=agent is how services_list asks: what a recipe's writer typed in its variables may be a key, and is not shown to an agent.
-      mine: (await myRecipes()).map(myRecipeView).map((r: any) => (req.query.for === "agent" && r.recipe ? { ...r, recipe: recipeForAgent(r.recipe) } : r)) });
+      mine: (await myRecipes()).map(myRecipeView).map((r: any) => (forAgent && r.recipe ? { ...r, recipe: recipeForAgent(r.recipe) } : r)) });
   } catch (e: any) { sendServiceError(res, e, "listing services"); }
 });
 
@@ -4990,9 +4993,12 @@ api.post("/services/recipes/check", servicesLimiter, async (req, res) => {
     const r = await readAgentRecipe(req.body?.recipe);
     if ("problem" in r) return res.json({ ok: false, problem: r.problem, detail: r.detail });
     const installed = (await installedServices().catch(() => [])).some((s) => s.id === r.manifest.id);
-    // This answer is an agent's: what the user typed in the old recipe is not repeated to it.
-    const changes = r.change ? recipeChanges(r.change.before, r.manifest).map((c) => (/^(env|connection)\./.test(c.field) && hasLiteral(c.before) ? { ...c, before: "(a value of the user's, not shown)" } : c)) : [];
-    res.json({ ok: true, installed, asks: recipeAsks(r.manifest), ...(r.change ? { change: true, changes } : {}) });
+    // This answer is an agent's. Where the user may have typed a key (env, a connection's
+    // headers) it names the field and never a value, on either side: a {{keep}} the agent sent
+    // was filled with the kept value before the two recipes were compared.
+    const changes = r.change ? recipeChanges(r.change.before, r.manifest).map((c) => (/^(env|connection)\./.test(c.field) ? { field: c.field, before: c.before === "" ? "" : "(not shown)", after: c.after === "" ? "" : "(as you sent it)" } : c)) : [];
+    const { env: _env, ...asks } = recipeAsks(r.manifest);
+    res.json({ ok: true, installed, asks, ...(r.change ? { change: true, changes } : {}) });
   } catch (e: any) { sendServiceError(res, e, "checking a recipe"); }
 });
 
