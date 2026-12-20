@@ -66,3 +66,7 @@
 .svc-meta.problem { color: #ef4444; }
 .svc-meta code { font-size: 11px; word-break: break-all; }
 .confirm-list li.warn { color: #d97706; }
+
+.keys-box .key-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.keys-box .key-name { font-weight: 600; }
+.keys-box .key-value { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; user-select: all; }

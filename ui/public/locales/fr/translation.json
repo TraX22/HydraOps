@@ -296,12 +296,12 @@
         "installed": "{{name}} est déjà installé : approuver n'installerait rien.",
         "noEngine": "Docker n'est pas disponible sur cet ordinateur : {{detail}}",
         "problem": {
-          "not_in_catalog": "Il n'y a pas de service « {{id}} » dans le catalogue de HydraOps : approuver n'installerait rien.",
+          "not_in_catalog": "Il n'y a pas de service « {{id}} » dans le catalogue de HydraOps . Refusez-la et demandez à l'agent un service du catalogue.",
           "invalid_recipe": "La recette de « {{id}} » du catalogue ne peut pas être installée ({{detail}}).",
           "invalid_id": "« {{id}} » n'est pas l'identifiant d'un service.",
-          "bad_recipe": "Cette recette ne peut pas être installée ({{detail}}). Approuver n'installerait rien.",
-          "needs_newer": "Cette recette est pour un HydraOps plus récent ({{detail}}). Approuver n'installerait rien.",
-          "id_taken": "L'id \"{{id}}\" est déjà pris ({{detail}}). Approuver n'installerait rien."
+          "bad_recipe": "Cette recette ne peut pas être installée ({{detail}}). Refusez-la et demandez à l'agent de corriger la recette.",
+          "needs_newer": "Cette recette est pour un HydraOps plus récent ({{detail}}). Refusez-la et demandez à l'agent de corriger la recette.",
+          "id_taken": "L'id \"{{id}}\" est déjà pris ({{detail}}). Refusez-la et demandez à l'agent de corriger la recette."
         },
         "loading": "Lecture du service dans le catalogue…",
         "failed": "Le service n'a pas pu être lu. Refusez-le et demandez à l'agent de le proposer à nouveau.",
@@ -1113,6 +1113,7 @@
       "remove": "Supprimer",
       "removeConfirm": "Supprimer {{name}} ? Ses conteneurs sont effacés.",
       "removeData": "Effacer aussi ses données (ses volumes)",
+      "keys": {"button": "Clés", "hint": "Ce que HydraOps a généré pour ce service à l'installation, comme le mot de passe que demande sa page. Les agents ne peuvent pas les lire.", "show": "Afficher", "hide": "Masquer", "copy": "Copier", "copied": "Copié"},
       "update": {
         "new": "nouvelle version {{v}}",
         "changed": "votre recette a changé",

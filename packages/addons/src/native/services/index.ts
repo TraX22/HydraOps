@@ -1,3 +1,4 @@
+import http from "node:http";
 import { z } from "zod";
 import { HydraTool, ToolContext } from "../../types.js";
 
@@ -56,24 +57,55 @@ export const servicesListTool: HydraTool = {
   },
 };
 
+/**
+ * A POST to HydraOps that waits as long as it is told. Node's fetch gives up after five minutes
+ * without an answer whatever its signal says, and downloading a large image takes longer.
+ */
+function postAndWait(url: string, body: unknown, timeoutMs: number): Promise<{ ok: boolean; status: number; json: () => Promise<any> }> {
+  return new Promise((resolve, reject) => {
+    const data = JSON.stringify(body);
+    const req = http.request(url, { method: "POST", headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(data) } }, (res) => {
+      const parts: Buffer[] = [];
+      res.on("data", (c) => parts.push(c));
+      res.on("error", reject);
+      res.on("end", () => { clearTimeout(timer); const status = res.statusCode ?? 0; resolve({ ok: status >= 200 && status < 300, status, json: async () => JSON.parse(Buffer.concat(parts).toString("utf-8")) }); });
+    });
+    const timer = setTimeout(() => req.destroy(new Error(`no answer in ${Math.round(timeoutMs / 60_000)} minutes`)), timeoutMs);
+    req.on("error", (e) => { clearTimeout(timer); reject(e); });
+    req.end(data);
+  });
+}
+
+/** What is wrong with a recipe an agent is about to propose, or null: asked before the user sees a card. */
+async function recipeRefusal(args: any): Promise<string | null> {
+  let d: any;
+  try {
+    const r = await fetch(`${apiUrl()}/api/services/recipes/check`, { method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(30_000), body: JSON.stringify({ recipe: args?.recipe }) });
+    d = await r.json();
+  } catch { return null; } // HydraOps did not answer: the card says what it finds
+  if (d?.ok === false) {
+    const what = d.problem === "needs_newer" ? "it asks for something this version of HydraOps does not have" : d.problem === "id_taken" ? "its id is taken" : "the recipe is not valid";
+    return `The service was NOT proposed and the user saw no card: ${what} (${d.detail ?? ""}). Correct the recipe, check it with services_recipe_check and propose it again.`;
+  }
+  if (d?.ok && d.installed) return `The service was NOT proposed and the user saw no card: a service with the id "${d.asks?.id ?? ""}" is already installed. The user removes it in Tools → Docker before it can be installed again; or give this recipe another id.`;
+  return null;
+}
+
 async function installProposed(args: any, ctx?: ToolContext): Promise<string> {
   const id = String(args?.id ?? recipeOf(args?.recipe)?.id ?? "").trim();
   // This runs only once the user approved the call on its card. The API is told WHICH
   // approval: it installs what that held call names, and takes nothing from here.
   if (!ctx?.approvedActionId) return "The service was not installed: this call is not running under an approval of the user's. Propose it again.";
-  let r: Response;
+  let r: Awaited<ReturnType<typeof postAndWait>>;
   try {
-    r = await fetch(`${apiUrl()}/api/services/proposed/install`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(25 * 60_000),
-      body: JSON.stringify({ actionId: ctx.approvedActionId }),
-    });
+    r = await postAndWait(`${apiUrl()}/api/services/proposed/install`, { actionId: ctx.approvedActionId }, 25 * 60_000);
   } catch (e: any) {
-    return `The service was not installed: HydraOps did not answer (${e?.message ?? e}).`;
+    return `HydraOps did not answer (${e?.message ?? e}), so it is not known whether the service was installed: the installation may still be going on. Read services_list before proposing it again.`;
   }
   const data: any = await r.json().catch(() => ({}));
   if (r.ok && data?.success) {
     const s = data.service ?? {};
-    return `Service "${id}" installed and running${s.hostPort ? ` at http://127.0.0.1:${s.hostPort}` : ""}${s.internet === "web" ? "; it goes out to the web only through HydraOps' filter" : "; it has no internet"}.${data.connection?.server ? ` It was added to the user's connections as "${data.connection.server}", with its key stored by HydraOps: no agent has it yet. Tell the user to add "${String(data.connection.server).toLowerCase()}" to the tools of the agents that should use it (Agents → Tools), and that each call of its tools will ask for approval until they classify them.` : data.connection?.problem === "name_taken" ? " Its connection was NOT added: the user already has a connection of that name. Tell them to rename or remove theirs and install the service again." : data.connection?.problem ? " Its connection could not be added; tell the user." : ""} Tell the user; they manage it in Tools → Docker.`;
+    return `Service "${id}" installed and running${s.hostPort ? ` at http://127.0.0.1:${s.hostPort}` : ""}${s.internet === "web" ? "; it goes out to the web only through HydraOps' filter" : "; it has no internet"}.${data.connection?.server ? ` It was added to the user's connections as "${data.connection.server}", with its key stored by HydraOps: no agent has it yet. Tell the user to add "${String(data.connection.server).toLowerCase()}" to the tools of the agents that should use it (Agents → Tools), and that each call of its tools will ask for approval until they classify them.` : data.connection?.problem === "name_taken" ? " Its connection was NOT added: the user already has a connection of that name. Tell them to rename or remove theirs and install the service again." : data.connection?.problem ? " Its connection could not be added; tell the user." : ""}${Array.isArray(data.secretNames) && data.secretNames.length ? ` HydraOps generated ${data.secretNames.join(", ")} for it; you cannot read ${data.secretNames.length === 1 ? "it" : "them"}: the user sees and copies ${data.secretNames.length === 1 ? "it" : "them"} with the Keys button on the service's row in Tools → Docker.` : ""} Tell the user; they manage it in Tools → Docker.`;
   }
   const why: Record<string, string> = {
     not_in_catalog: `there is no service "${id}" in the catalog. Read services_list.`,
@@ -167,6 +199,7 @@ export const servicesRecipeInstallTool: HydraTool = {
     recipe: recipeArg,
     reason: z.string().max(400).optional().describe("Why the user would want it, in one sentence: it is shown on the card."),
   }),
+  refuse: recipeRefusal,
   execute: async (args, ctx) => await installProposed(args, ctx),
 };
 

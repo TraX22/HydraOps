@@ -296,12 +296,12 @@
         "installed": "{{name}} è già installato: approvando non si installerebbe nulla.",
         "noEngine": "Docker non è disponibile su questo computer: {{detail}}",
         "problem": {
-          "not_in_catalog": "Non c'è nessun servizio \"{{id}}\" nel catalogo di HydraOps: approvando non si installerebbe nulla.",
+          "not_in_catalog": "Non c'è nessun servizio \"{{id}}\" nel catalogo di HydraOps. Rifiutala e chiedi all'agente un servizio del catalogo.",
           "invalid_recipe": "La ricetta di \"{{id}}\" del catalogo non si può installare ({{detail}}).",
           "invalid_id": "\"{{id}}\" non è l'id di un servizio.",
-          "bad_recipe": "Questa ricetta non si può installare ({{detail}}). Approvando non si installa nulla.",
-          "needs_newer": "Questa ricetta è per un HydraOps più recente ({{detail}}). Approvando non si installa nulla.",
-          "id_taken": "L'id \"{{id}}\" è già in uso ({{detail}}). Approvando non si installa nulla."
+          "bad_recipe": "Questa ricetta non si può installare ({{detail}}). Rifiutala e chiedi all'agente di correggere la ricetta.",
+          "needs_newer": "Questa ricetta è per un HydraOps più recente ({{detail}}). Rifiutala e chiedi all'agente di correggere la ricetta.",
+          "id_taken": "L'id \"{{id}}\" è già in uso ({{detail}}). Rifiutala e chiedi all'agente di correggere la ricetta."
         },
         "loading": "Lettura del servizio dal catalogo…",
         "failed": "Impossibile leggere il servizio. Rifiutalo e chiedi all'agente di proporlo di nuovo.",
@@ -1113,6 +1113,7 @@
       "remove": "Rimuovi",
       "removeConfirm": "Rimuovere {{name}}? I suoi container vengono eliminati.",
       "removeData": "Elimina anche i suoi dati (i suoi volumi)",
+      "keys": {"button": "Chiavi", "hint": "Ciò che HydraOps ha generato per questo servizio all'installazione, come la password chiesta dalla sua pagina. Gli agenti non possono leggerle.", "show": "Mostra", "hide": "Nascondi", "copy": "Copia", "copied": "Copiato"},
       "update": {
         "new": "nuova versione {{v}}",
         "changed": "la tua ricetta è cambiata",

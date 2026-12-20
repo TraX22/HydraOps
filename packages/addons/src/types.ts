@@ -122,4 +122,8 @@ export interface HydraTool {
   // writes a file's content gives its paths only: text that names ".env" or shows a command
   // is not a path being opened nor a command being run.
   guardedArgs?: (args: any) => unknown;
+  // For a call that would be held for the user's approval: what is wrong with it, when it
+  // could never be approved (a recipe that does not parse). The model gets that text and no
+  // card is shown; null lets the call be held as usual. It must not change anything.
+  refuse?: (args: any) => Promise<string | null>;
 }

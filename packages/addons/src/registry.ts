@@ -42,6 +42,13 @@ function instrumentTool(t: HydraTool, source: string, sink?: ToolUsageSink, sour
       // is not run: it is stored for the user's approval and the model gets an explanation.
       const holdReason = security?.shouldHold(t.name, risk);
       if (security && holdReason) {
+        // A call nobody could approve is answered here, so the agent corrects it instead of
+        // sending the user to a card whose Approve is off.
+        const refusal = t.refuse ? await t.refuse(args).catch(() => null) : null;
+        if (refusal) {
+          try { sink?.(t.name, source, 'error'); } catch { /* tracking never breaks a call */ }
+          return refusal;
+        }
         try { progress?.('held', t.name, args); } catch { /* progress never breaks a call */ }
         const message = await security.hold(t.name, args, holdReason);
         try { sink?.(t.name, source, 'held'); } catch { /* tracking never breaks a call */ }

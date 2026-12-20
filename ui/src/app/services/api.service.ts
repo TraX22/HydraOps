@@ -621,7 +621,7 @@ export interface ServiceCatalogEntry { id: string; name: string; description: st
 /** What a newer recipe asks for beyond what the installed service has. */
 export interface ServiceUpdateMore { web?: true; gpu?: true; caps?: string[]; writableRoot?: true; runsAsRoot?: true; volumes?: string[]; memoryMB?: number; connection?: true }
 export interface ServiceUpdatePreview { id: string; name: string; from: string; to: string; imageChanges: boolean; more: ServiceUpdateMore }
-export interface InstalledService { /** A newer recipe where it came from: the version it can be updated to. */ update?: { version: string }; id: string; name: string; version: string; image: string; hostPort?: number; internet: 'web' | 'none'; installedAt: string; by: string; origin?: 'catalog' | 'user' | 'agent'; gpu?: boolean; state: string; noWeb?: boolean; relayState?: string; url?: string }
+export interface InstalledService { /** A newer recipe where it came from: the version it can be updated to. */ update?: { version: string }; /** The names of the secrets HydraOps generated for it. */ secretNames?: string[]; id: string; name: string; version: string; image: string; hostPort?: number; internet: 'web' | 'none'; installedAt: string; by: string; origin?: 'catalog' | 'user' | 'agent'; gpu?: boolean; state: string; noWeb?: boolean; relayState?: string; url?: string }
 /** A recipe of the user's own ("My services"): what it asks for, or why this version cannot read it. */
 export interface MyServiceRecipe {
   id: string; savedAt: string; by?: string; recipe: unknown; problem?: string; needsNewer?: boolean;
@@ -1390,6 +1390,10 @@ export class ApiService {
   }
   serviceAction(id: string, action: 'start' | 'stop'): Observable<{ success: boolean }> {
     return this.http.post<{ success: boolean }>(`${this.base}/services/${encodeURIComponent(id)}/${action}`, {});
+  }
+  /** The secrets HydraOps generated for a service, for the user to copy (a password its page asks for). */
+  getServiceSecrets(id: string): Observable<{ secrets: Record<string, string> }> {
+    return this.http.post<{ secrets: Record<string, string> }>(`${this.base}/services/${encodeURIComponent(id)}/secrets`, {});
   }
   getServiceLogs(id: string): Observable<{ logs: string }> {
     return this.http.get<{ logs: string }>(`${this.base}/services/${encodeURIComponent(id)}/logs`);

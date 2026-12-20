@@ -31,7 +31,7 @@ import { createRequire } from "node:module";
 import { resolveLatestRelease, type LatestFailure } from "./latest-release.js";
 import { changedAppFiles, STATUS_ARGS } from "./update-check.js";
 import { LmStudioError, lmStudioBase, listLmStudioModels, switchLmStudioModel, parseLmStudioContext } from "./lmstudio.js";
-import { healEgressNames, hasWebServices, engineStatus, managedContainers, installedServices, providedSettings, installService, updateService, serviceUpdatePreview, myRecipeFor, recipeShaOf, myRecipes, saveMyRecipe, deleteMyRecipe, installMyRecipe, installAgentRecipe, serviceConnection, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus, installsInProgress } from "./docker-services.js";
+import { healEgressNames, hasWebServices, engineStatus, managedContainers, installedServices, serviceSecrets, providedSettings, installService, updateService, serviceUpdatePreview, myRecipeFor, recipeShaOf, myRecipes, saveMyRecipe, deleteMyRecipe, installMyRecipe, installAgentRecipe, serviceConnection, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus, installsInProgress } from "./docker-services.js";
 import { mountDrive } from "./drive.js";
 // Copies of the installation and their restore requests: one module shared with both
 // supervisors (tools/serve.mjs and the desktop's main.js), plain CommonJS so the packaged
@@ -4928,7 +4928,9 @@ async function unlinkServiceConnection(id: string): Promise<void> {
 /** The answer to an install: the service, and its connection when its recipe offers one. */
 async function installed(service: Awaited<ReturnType<typeof installService>>): Promise<any> {
   const connection = await linkServiceConnection(service.id);
-  return { success: true, service, ...(connection ? { connection } : {}) };
+  // The names only: an agent's tool reads this answer, and tells the user where the values are.
+  const secretNames = Object.keys(await serviceSecrets(service.id).catch(() => ({})));
+  return { success: true, service, ...(connection ? { connection } : {}), ...(secretNames.length ? { secretNames } : {}) };
 }
 
 async function installFromCatalog(id: string, by: string): Promise<{ status: number; body: any }> {
@@ -5040,6 +5042,17 @@ api.get("/services/:id/logs", servicesLimiter, async (req, res) => {
   if (!SERVICE_ID_RE.test(id)) return res.status(400).json({ error: "invalid_id" });
   try { res.json({ logs: await serviceLogs(id, Number(req.query.lines) || 200) }); }
   catch (e: any) { sendServiceError(res, e, `reading the logs of ${id}`); }
+});
+
+// The secrets HydraOps generated for a service (a password its page asks for), for the user:
+// the service's row in Tools → Docker. Answered only to a page of this server (a browser
+// sends its Origin); no agent tool calls it, and the values never go into a tool result.
+api.post("/services/:id/secrets", servicesLimiter, async (req, res) => {
+  const id = String(req.params.id ?? "");
+  if (!SERVICE_ID_RE.test(id)) return res.status(400).json({ error: "invalid_id" });
+  if (!sameHostOrigin(req)) return res.status(403).json({ error: "not_from_the_app" });
+  try { res.set("Cache-Control", "no-store").json({ secrets: await serviceSecrets(id) }); }
+  catch (e: any) { sendServiceError(res, e, `reading the secrets of ${id}`); }
 });
 
 api.delete("/services/:id", servicesLimiter, async (req, res) => {
