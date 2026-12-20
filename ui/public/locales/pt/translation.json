@@ -269,7 +269,7 @@
       },
       "google": {"title": "O Google pede que você confirme", "done": "Já feitos, sem pergunta: {{n}}.", "all": "Sua resposta vale para todos os {{n}}.", "note": "Você aprovou isto no HydraOps. Esta pergunta é do Google, e nada é feito até você responder.", "noteAlways": "Você aprovou isto no HydraOps. Esta pergunta é do Google, e nada é feito até você responder. Uma resposta de “sempre” fica guardada no Google: ele deixa de perguntar, e o HydraOps continua pedindo sua aprovação."},
       "service": {
-        "new": "Instalar o serviço {{name}} {{version}}",
+        "new": "Instalar o serviço {{name}} {{version}}", "change": {"title": "Alterar o serviço {{name}}, com uma receita que o agente alterou", "keeps": "Mantém os seus dados, o seu endereço neste computador e as chaves que o HydraOps gerou para ele. O contêiner é refeito, por isso para por um momento; se o alterado não iniciar, volta a ficar como estava.", "added": "adicionado", "removed": "removido", "none": "Nenhum campo da receita muda; o serviço é refeito a partir dela."},
         "newWritten": "Instalar o serviço {{name}}, com uma receita escrita pelo agente",
         "written": "O agente escreveu esta receita: ninguém da HydraOps a revisou, nem a imagem dela. Confira se a imagem é a que você espera.",
         "writtenConnection": "Também adiciona uma conexão para os seus agentes, “{{name}}”: o servidor MCP com que este programa responde em {{at}}, com uma chave que o HydraOps gera e guarda. Ninguém revisou esse servidor. Nenhum agente a recebe até você dá-la em Agentes, e cada chamada das suas ferramentas vai pedir a sua aprovação primeiro, até você classificá-las.",
@@ -299,7 +299,7 @@
           "not_in_catalog": "Não há nenhum serviço \"{{id}}\" no catálogo do HydraOps. Rejeite e peça ao agente um serviço do catálogo.",
           "invalid_recipe": "A receita de \"{{id}}\" do catálogo não pode ser instalada ({{detail}}).",
           "invalid_id": "\"{{id}}\" não é o id de um serviço.",
-          "bad_recipe": "Esta receita não pode ser instalada ({{detail}}). Rejeite e peça ao agente que corrija a receita.",
+          "bad_recipe": "Esta receita não pode ser instalada ({{detail}}). Rejeite e peça ao agente que corrija a receita.", "same": "O serviço já usa esta receita ({{detail}}). Rejeite.",
           "needs_newer": "Esta receita é para um HydraOps mais novo ({{detail}}). Rejeite e peça ao agente que corrija a receita.",
           "id_taken": "O id \"{{id}}\" já está em uso ({{detail}}). Rejeite e peça ao agente que corrija a receita."
         },

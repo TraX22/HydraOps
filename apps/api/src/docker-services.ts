@@ -935,6 +935,55 @@ export async function installAgentRecipe(raw: unknown, by: string): Promise<Inst
   return rec;
 }
 
+export interface RecipeChange { field: string; before: string; after: string }
+/**
+ * What differs between two recipes, field by field (one level into `env`, `volumes`, `limits`
+ * and the like), as the card of a proposed change shows it. A secret is a placeholder in a
+ * recipe, so no value of one can be in here.
+ */
+export function recipeChanges(before: ServiceManifest, after: ServiceManifest): RecipeChange[] {
+  const flat = (m: ServiceManifest): Map<string, string> => {
+    const out = new Map<string, string>();
+    const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v)).slice(0, 300);
+    for (const [k, v] of Object.entries(m as unknown as Record<string, unknown>)) {
+      if (v === undefined || v === null) continue;
+      if (typeof v === "object" && !Array.isArray(v)) { for (const [k2, v2] of Object.entries(v as Record<string, unknown>)) if (v2 !== undefined && v2 !== null) out.set(`${k}.${k2}`, show(v2)); }
+      else if (!(Array.isArray(v) && !v.length)) out.set(k, show(v));
+    }
+    return out;
+  };
+  const a = flat(before), b = flat(after);
+  const changes: RecipeChange[] = [];
+  for (const field of new Set([...a.keys(), ...b.keys()])) if (a.get(field) !== b.get(field)) changes.push({ field, before: a.get(field) ?? "", after: b.get(field) ?? "" });
+  return changes.sort((x, y) => x.field.localeCompare(y.field)).slice(0, 60);
+}
+
+/**
+ * Applies a change an agent proposed to a service installed from a kept recipe (the user's own
+ * or an agent's), once the user approved its card: the recipe is kept in place of the old one
+ * and the service is updated to it. If the update fails the service is as it was (updateService
+ * sees to that) and so is the kept recipe.
+ */
+export async function changeServiceRecipe(raw: unknown, by: string): Promise<InstalledService> {
+  const parsed = parseServiceManifest(structuredClone(raw), undefined, "agent");
+  if ("error" in parsed) throw new ServiceError(parsed.newer ? "needs_newer" : "invalid_recipe", parsed.error);
+  const id = parsed.manifest.id;
+  const previous = await inTurn(async () => {
+    const state = await loadState();
+    const held = state.services[id], kept = state.recipes?.[id];
+    if (!held || !kept || (held.origin !== "user" && held.origin !== "agent")) throw new ServiceError("not_changeable", `${id} is not a service installed from a recipe kept in My services.`);
+    state.recipes![id] = { raw, savedAt: new Date().toISOString(), by };
+    await saveState(state);
+    return kept;
+  });
+  note(id, `a change to its recipe was approved (asked by ${by})`);
+  try { return await updateService(parsed.manifest, new Map(), "user", true); }
+  catch (e) {
+    await inTurn(async () => { const state = await loadState(); (state.recipes ??= {})[id] = previous; await saveState(state); });
+    throw e;
+  }
+}
+
 /** A name that always exists, asked only to learn whether names can be resolved at all. */
 const PROBE_NAME = "example.com";
 export type EgressNames = "absent" | "ok" | "host_offline" | "restarted" | "still_failing";
