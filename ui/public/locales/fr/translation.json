@@ -269,7 +269,7 @@
       },
       "google": {"title": "Google vous demande de confirmer", "done": "Déjà faits, sans question : {{n}}.", "all": "Votre réponse vaut pour les {{n}}.", "note": "Vous avez approuvé ceci dans HydraOps. Cette question vient de Google, et rien n'est fait tant que vous n'y répondez pas.", "noteAlways": "Vous avez approuvé ceci dans HydraOps. Cette question vient de Google, et rien n'est fait tant que vous n'y répondez pas. Une réponse « toujours » est conservée par Google : il ne demande plus, et HydraOps demande toujours votre approbation."},
       "service": {
-        "new": "Installer le service {{name}} {{version}}",
+        "new": "Installer le service {{name}} {{version}}", "change": {"title": "Modifier le service {{name}}, avec une recette que l'agent a modifiée", "keeps": "Il conserve ses données, son adresse sur cet ordinateur et les clés que HydraOps a générées pour lui. Son conteneur est recréé, il s'arrête donc un instant ; si le nouveau ne démarre pas, il est remis comme il était.", "added": "ajouté", "removed": "retiré", "none": "Aucun champ de la recette ne change ; le service est recréé à partir d'elle."},
         "newWritten": "Installer le service {{name}}, avec une recette écrite par l'agent",
         "written": "L'agent a écrit cette recette : personne chez HydraOps ne l'a relue, ni son image. Vérifiez que l'image est bien celle que vous attendez.",
         "writtenConnection": "Il ajoute aussi une connexion pour vos agents, « {{name}} » : le serveur MCP avec lequel ce programme répond sur {{at}}, avec une clé que HydraOps génère et conserve. Personne n'a vérifié ce serveur. Aucun agent ne la reçoit tant que vous ne la lui donnez pas dans Agents, et chaque appel de ses outils vous demandera d'abord, jusqu'à ce que vous les classiez.",
@@ -299,7 +299,7 @@
           "not_in_catalog": "Il n'y a pas de service « {{id}} » dans le catalogue de HydraOps . Refusez-la et demandez à l'agent un service du catalogue.",
           "invalid_recipe": "La recette de « {{id}} » du catalogue ne peut pas être installée ({{detail}}).",
           "invalid_id": "« {{id}} » n'est pas l'identifiant d'un service.",
-          "bad_recipe": "Cette recette ne peut pas être installée ({{detail}}). Refusez-la et demandez à l'agent de corriger la recette.",
+          "bad_recipe": "Cette recette ne peut pas être installée ({{detail}}). Refusez-la et demandez à l'agent de corriger la recette.", "same": "Le service utilise déjà cette recette ({{detail}}). Refusez-la.",
           "needs_newer": "Cette recette est pour un HydraOps plus récent ({{detail}}). Refusez-la et demandez à l'agent de corriger la recette.",
           "id_taken": "L'id \"{{id}}\" est déjà pris ({{detail}}). Refusez-la et demandez à l'agent de corriger la recette."
         },

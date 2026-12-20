@@ -653,6 +653,8 @@ export interface HeldPreview {
   };
   /** service: the recipe was written by the agent (services_recipe_install), not taken from the catalog. */
   written?: boolean;
+  /** service: the proposal is a change to an installed service: what differs from the recipe it runs from, and what the new one asks for beyond what the service has. */
+  change?: { changes: { field: string; before: string; after: string }[]; imageChanges: boolean; more: ServiceUpdateMore };
   push?: GitPushPreview;
   /** git_push: why the repository could not be read. calendar: not_found | ambiguous | invalid_id | removed. addon: why the proposal cannot be an add-on. */
   problem?: string;

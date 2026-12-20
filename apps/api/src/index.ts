@@ -31,7 +31,7 @@ import { createRequire } from "node:module";
 import { resolveLatestRelease, type LatestFailure } from "./latest-release.js";
 import { changedAppFiles, STATUS_ARGS } from "./update-check.js";
 import { LmStudioError, lmStudioBase, listLmStudioModels, switchLmStudioModel, parseLmStudioContext } from "./lmstudio.js";
-import { healEgressNames, hasWebServices, engineStatus, managedContainers, installedServices, serviceSecrets, providedSettings, installService, updateService, serviceUpdatePreview, myRecipeFor, recipeShaOf, myRecipes, saveMyRecipe, deleteMyRecipe, installMyRecipe, installAgentRecipe, serviceConnection, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus, installsInProgress } from "./docker-services.js";
+import { healEgressNames, hasWebServices, engineStatus, managedContainers, installedServices, serviceSecrets, recipeChanges, changeServiceRecipe, recipeForAgent, withKept, hasLiteral, providedSettings, installService, updateService, serviceUpdatePreview, myRecipeFor, recipeShaOf, myRecipes, saveMyRecipe, deleteMyRecipe, installMyRecipe, installAgentRecipe, serviceConnection, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus, installsInProgress } from "./docker-services.js";
 import { mountDrive } from "./drive.js";
 // Copies of the installation and their restore requests: one module shared with both
 // supervisors (tools/serve.mjs and the desktop's main.js), plain CommonJS so the packaged
@@ -4769,7 +4769,7 @@ async function serviceUpdateRecipe(id: string): Promise<{ manifest: ServiceManif
 
 function serviceErrorStatus(e: any): number {
   if (!(e instanceof ServiceError)) return 500;
-  return ({ no_engine: 503, installed: 409, installing: 409, name_taken: 409, network_taken: 409, not_installed: 404, not_found: 404, update_failed: 502, other_origin: 409, invalid_recipe: 422, needs_newer: 422, id_taken: 409, too_many: 409, no_gpu: 409, no_digest: 422 } as Record<string, number>)[e.code] ?? 500;
+  return ({ no_engine: 503, installed: 409, installing: 409, name_taken: 409, network_taken: 409, not_installed: 404, not_found: 404, update_failed: 502, other_origin: 409, not_changeable: 409, invalid_recipe: 422, needs_newer: 422, id_taken: 409, too_many: 409, no_gpu: 409, no_digest: 422 } as Record<string, number>)[e.code] ?? 500;
 }
 const sendServiceError = (res: any, e: any, what: string) => {
   if (!(e instanceof ServiceError)) console.error("[api] %s failed:", what, e?.message ?? e);
@@ -4832,7 +4832,9 @@ api.get("/services", servicesLimiter, async (req, res) => {
       const to = await serviceUpdateVersion(s, catalog).catch(() => null);
       return to ? { ...s, update: { version: to } } : s;
     }));
-    res.json({ engine, source: SKILLS_CATALOG_URL, catalog: catalog.map(({ files: _f, ...c }) => c), catalogError, installed, installing: installsInProgress(), mine: (await myRecipes()).map(myRecipeView) });
+    res.json({ engine, source: SKILLS_CATALOG_URL, catalog: catalog.map(({ files: _f, ...c }) => c), catalogError, installed, installing: installsInProgress(),
+      // for=agent is how services_list asks: what a recipe's writer typed in its variables may be a key, and is not shown to an agent.
+      mine: (await myRecipes()).map(myRecipeView).map((r: any) => (req.query.for === "agent" && r.recipe ? { ...r, recipe: recipeForAgent(r.recipe) } : r)) });
   } catch (e: any) { sendServiceError(res, e, "listing services"); }
 });
 
@@ -4941,19 +4943,32 @@ async function installFromCatalog(id: string, by: string): Promise<{ status: num
 // A recipe an agent wrote (services_recipe_check, services_recipe_install). It is read by the
 // rules for an agent's recipe, and its id can be neither the catalog's nor one of the user's.
 const asRecipe = (v: unknown): unknown => { if (typeof v !== "string") return v; try { return JSON.parse(v); } catch { return null; } };
-async function readAgentRecipe(rawIn: unknown): Promise<{ manifest: ServiceManifest; raw: unknown } | { problem: string; detail: string }> {
-  const raw = asRecipe(rawIn);
+async function readAgentRecipe(rawIn: unknown): Promise<{ manifest: ServiceManifest; raw: unknown; /** Set when the recipe is a change to an installed service: the recipe it runs from. */ change?: { before: ServiceManifest } } | { problem: string; detail: string }> {
+  let raw = asRecipe(rawIn);
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { problem: "bad_recipe", detail: "the recipe must be a JSON object" };
   if (JSON.stringify(raw).length > 32_768) return { problem: "bad_recipe", detail: "the recipe is too large" };
+  // {{keep}}: a value of the kept recipe the agent was not shown (see recipeForAgent) goes back in.
+  const keptRaw = (await myRecipes()).find((r) => r.id === String((raw as any).id ?? ""))?.raw;
+  const filled = withKept(raw, keptRaw ?? {});
+  if ("missing" in filled) return { problem: "bad_recipe", detail: `${filled.missing}: {{keep}} stands for a value the kept recipe has, and it has none there` };
+  raw = filled.raw;
   const parsed = parseServiceManifest(structuredClone(raw), undefined, "agent");
   if ("error" in parsed) return { problem: parsed.newer ? "needs_newer" : "bad_recipe", detail: parsed.error };
   const id = parsed.manifest.id;
   if (await loadServicesCatalog().then((c) => c.some((s) => s.id === id)).catch(() => false)) return { problem: "id_taken", detail: `${id} is a service of the catalog: propose that one with services_install, or give the recipe another id` };
-  if ((await myRecipes()).some((r) => r.id === id)) {
-    const runs = (await installedServices().catch(() => [])).some((s) => s.id === id);
-    return { problem: "id_taken", detail: runs
-      ? `the service ${id} is installed from the recipe with that id. You cannot change it; the user can: give them the whole corrected recipe; in Tools → Docker they press Edit recipe on the service's row, paste it over the old one, save, and then press Update on that row, which keeps its data, its address and its keys. Or give this recipe another id for a separate service`
-      : `the user already has a recipe with the id ${id}: give this one another id` };
+  const kept = (await myRecipes()).find((r) => r.id === id);
+  if (kept) {
+    // The id of a service installed from a kept recipe (the user's own, or one an agent wrote)
+    // makes the proposal a change to that service: the user sees what changes on its card.
+    const svc = (await installedServices().catch(() => [])).find((s) => s.id === id);
+    if (!svc || (svc.origin !== "user" && svc.origin !== "agent")) return { problem: "id_taken", detail: `the user already has a recipe with the id ${id}, which is not installed: they install it in Tools → Docker, or give this one another id` };
+    if (!kept.manifest) return { problem: "id_taken", detail: `the recipe the service ${id} runs from is not valid any more (${kept.problem ?? ""}): the user corrects it with Edit recipe on the service's row` };
+    // What an agent's recipe cannot carry would be dropped without a word.
+    const lost = [Object.keys(kept.manifest.provides).length ? "provides" : "", Object.keys(kept.manifest.connection?.toolRisk ?? {}).length ? "connection.toolRisk" : "", Object.keys(kept.manifest.files).length ? "files" : ""].filter(Boolean);
+    if (lost.length) return { problem: "bad_recipe", detail: `the recipe the service ${id} runs from has ${lost.join(" and ")}, which a recipe written by an agent cannot carry: the user changes that one themselves, with Edit recipe on the service's row` };
+    const sha = recipeShaOf(parsed.manifest);
+    if (sha === recipeShaOf(kept.manifest) && (!svc.recipeSha || svc.recipeSha === sha)) return { problem: "same", detail: `the service ${id} already runs this recipe: there is nothing to change` };
+    return { manifest: parsed.manifest, raw, change: { before: kept.manifest } };
   }
   return { manifest: parsed.manifest, raw };
 }
@@ -4975,7 +4990,9 @@ api.post("/services/recipes/check", servicesLimiter, async (req, res) => {
     const r = await readAgentRecipe(req.body?.recipe);
     if ("problem" in r) return res.json({ ok: false, problem: r.problem, detail: r.detail });
     const installed = (await installedServices().catch(() => [])).some((s) => s.id === r.manifest.id);
-    res.json({ ok: true, installed, asks: recipeAsks(r.manifest) });
+    // This answer is an agent's: what the user typed in the old recipe is not repeated to it.
+    const changes = r.change ? recipeChanges(r.change.before, r.manifest).map((c) => (/^(env|connection)\./.test(c.field) && hasLiteral(c.before) ? { ...c, before: "(a value of the user's, not shown)" } : c)) : [];
+    res.json({ ok: true, installed, asks: recipeAsks(r.manifest), ...(r.change ? { change: true, changes } : {}) });
   } catch (e: any) { sendServiceError(res, e, "checking a recipe"); }
 });
 
@@ -4991,7 +5008,12 @@ api.post("/services/proposed/install", servicesLimiter, async (req, res) => {
     if (row.toolName === "services_recipe_install") {
       const who = String(row.agentId ?? "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 80);
       const recipe = await readAgentRecipe(row.args?.recipe);
-      if ("problem" in recipe) return res.status(recipe.problem === "id_taken" ? 409 : 422).json({ error: recipe.problem, detail: recipe.detail });
+      if ("problem" in recipe) return res.status(recipe.problem === "id_taken" || recipe.problem === "same" ? 409 : 422).json({ error: recipe.problem, detail: recipe.detail });
+      if (recipe.change) {
+        const service = await changeServiceRecipe(recipe.raw, `agent:${who}`);
+        if (!service.connection) await unlinkServiceConnection(service.id).catch((e) => console.error(`[api] service ${service.id}: its connection could not be removed:`, e?.message ?? e));
+        return res.json({ ...(await installed(service)), changed: true });
+      }
       return res.json(await installed(await installAgentRecipe(recipe.raw, `agent:${who}`)));
     }
     const id = String(row.args?.id ?? "");
@@ -5071,6 +5093,11 @@ async function proposedRecipePreview(args: any): Promise<any> {
   const engine = await engineStatus().catch(() => ({ available: false, detail: "" }) as EngineStatus);
   const r = await readAgentRecipe(args?.recipe).catch((e: any) => ({ problem: "bad_recipe", detail: String(e?.message ?? e) }));
   if ("problem" in r) return { kind: "service", written: true, problem: r.problem, detail: r.detail, engine };
+  if (r.change) {
+    // A change to an installed service: what differs from the recipe it runs from, and what the new one asks for beyond what the service has.
+    const update = engine.available ? await serviceUpdatePreview(r.manifest).catch(() => null) : null;
+    return { kind: "service", written: true, engine, already: false, service: recipeAsks(r.manifest), change: { changes: recipeChanges(r.change.before, r.manifest), imageChanges: update?.imageChanges ?? false, more: update?.more ?? {} } };
+  }
   const installed = engine.available ? (await installedServices()).some((s) => s.id === r.manifest.id) : false;
   return { kind: "service", written: true, engine, already: installed, service: recipeAsks(r.manifest) };
 }

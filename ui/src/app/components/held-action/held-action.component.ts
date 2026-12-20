@@ -1,6 +1,6 @@
 import { Component, EventEmitter, Input, OnInit, Output, inject, signal } from '@angular/core';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
-import { ApiService, GitPushPreview, HeldAction, HeldPreview, XAccount } from '../../services/api.service';
+import { ApiService, GitPushPreview, HeldAction, HeldPreview, ServiceUpdateMore, XAccount } from '../../services/api.service';
 
 /** A file of a proposed add-on, as the card lists it. */
 interface AddonFileRow { path: string; content: string; lines: number }
@@ -347,7 +347,23 @@ import { IconComponent } from '../icon/icon.component';
             @if (p.problem) {
               <p class="post-warn">{{ 'chat.held.service.problem.' + p.problem | translate:{ id: sc.id, detail: p.detail ?? '' } }}</p>
             } @else if (p.service; as m) {
-              <p class="post-act">{{ (p.written ? 'chat.held.service.newWritten' : 'chat.held.service.new') | translate:{ name: m.name, version: m.version } }}</p>
+              <p class="post-act">{{ (p.change ? 'chat.held.service.change.title' : p.written ? 'chat.held.service.newWritten' : 'chat.held.service.new') | translate:{ name: m.name, version: m.version } }}</p>
+              @if (p.change; as ch) {
+                <p class="post-extra" data-service="change-keeps">{{ 'chat.held.service.change.keeps' | translate }}@if (ch.imageChanges) { {{ 'herramientas.docker.update.image' | translate }}}</p>
+                @if (ch.changes.length) {
+                  <ul class="confirm-list" data-service="changes">
+                    @for (c of ch.changes; track c.field) {
+                      <li><code>{{ c.field }}</code>: @if (c.before === '') { {{ 'chat.held.service.change.added' | translate }} <code class="browser-url">{{ c.after }}</code> } @else if (c.after === '') { {{ 'chat.held.service.change.removed' | translate }} <code class="browser-url">{{ c.before }}</code> } @else { <code class="browser-url">{{ c.before }}</code> → <code class="browser-url">{{ c.after }}</code> }</li>
+                    }
+                  </ul>
+                } @else { <p class="post-extra">{{ 'chat.held.service.change.none' | translate }}</p> }
+                @if (changeAsks(ch.more); as asks) {
+                  @if (asks.length) {
+                    <p class="post-warn" data-service="change-more">{{ 'herramientas.docker.update.asksMore' | translate }}</p>
+                    <ul class="confirm-list">@for (a of asks; track a) { <li>{{ a }}</li> }</ul>
+                  }
+                }
+              }
               @if (p.written) { <p class="post-warn" data-service="written">{{ 'chat.held.service.written' | translate }}</p> }
               @if (m.description) { <p class="post-extra">{{ m.description }}</p> }
               @if (sc.reason) { <p class="post-extra">{{ 'chat.held.service.reason' | translate:{ reason: sc.reason } }}</p> }
@@ -501,6 +517,8 @@ import { IconComponent } from '../icon/icon.component';
     .post-images video { max-width: 100%; max-height: 240px; border-radius: 6px; border: 1px solid var(--border-color); background: #000; }
     .post-cost { margin: 0; color: var(--text-muted); font-size: 11.5px; }
     .post-extra { margin: 0; color: var(--text-secondary); font-size: 12px; }
+    .confirm-list { margin: 2px 0 6px; padding-left: 18px; color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
+    .confirm-list code { overflow-wrap: anywhere; }
     .post-act { margin: 4px 0 2px; color: var(--text-primary); font-size: 13.5px; }
     .post-when { margin: 0; display: flex; align-items: center; gap: 6px; color: var(--text-primary); font-size: 12.5px; }
     .post-when app-icon { font-size: 14px; color: var(--accent); }
@@ -655,6 +673,21 @@ export class HeldActionComponent implements OnInit {
     return { id, reason: typeof a['reason'] === 'string' ? a['reason'] : '' };
   }
   /** Approving would install nothing: not in the catalog, already installed, or no engine. */
+  /** What a changed recipe asks for beyond what the installed service has, one line each (the words of the Docker card's update). */
+  changeAsks(m: ServiceUpdateMore): string[] {
+    const t = (k: string, params?: object) => this.translate.instant(`herramientas.docker.update.more.${k}`, params);
+    const out: string[] = [];
+    if (m.web) out.push(t('web'));
+    if (m.gpu) out.push(t('gpu'));
+    if (m.runsAsRoot) out.push(t('root'));
+    if (m.writableRoot) out.push(t('writableRoot'));
+    if (m.caps?.length) out.push(t('caps', { list: m.caps.join(', ') }));
+    if (m.volumes?.length) out.push(t('volumes', { list: m.volumes.join(', ') }));
+    if (m.memoryMB) out.push(t('memory', { mb: m.memoryMB }));
+    if (m.connection) out.push(t('connection'));
+    return out;
+  }
+
   serviceBlocked(): boolean {
     const p = this.servicePreview();
     return !!this.serviceCall && !!p && (!!p.problem || !!p.already || (!!p.engine && !p.engine.available));
