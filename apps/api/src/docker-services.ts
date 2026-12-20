@@ -1013,13 +1013,38 @@ export function serviceStartStop(id: string, action: "start" | "stop"): Promise<
   });
 }
 
-export async function serviceLogs(id: string, lines = 200): Promise<string> {
+/**
+ * `text` with every value of `secrets` replaced by its name: what a service printed, for a
+ * reader who must not learn them. A program may print a key in another case or encoded, so
+ * the value is also looked for in either case, in base64 and base64url (alone, and after a
+ * "user:" as in a Basic header's pair, whose encoding then starts differently for each user
+ * name: that form is not covered).
+ */
+export function withoutSecrets(text: string, secrets: Record<string, string> | undefined): string {
+  let out = text;
+  const esc = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  for (const [name, value] of Object.entries(secrets ?? {})) {
+    if (!value || value.length < 8) continue;
+    const b64 = Buffer.from(value, "utf-8").toString("base64").replace(/=+$/, "");
+    const forms = [value, b64, b64.replace(/\+/g, "-").replace(/\//g, "_")];
+    // A base64 text is cut at whole groups of three bytes, so the copy inside a longer encoded text is still found.
+    out = out.replace(new RegExp(esc(value), "gi"), `[secret ${name}]`);
+    // The last one to three characters depend on what follows the value, so they go with it.
+    for (const f of forms.slice(1)) out = out.replace(new RegExp(`${esc(f.slice(0, f.length - (f.length % 4)))}[A-Za-z0-9+/_-]{0,3}=*`, "g"), `[secret ${name}]`);
+  }
+  return out;
+}
+
+/** The last lines a service printed. `redact` takes out the secrets HydraOps generated for it (an image may print its own password): the copy an agent reads. */
+export async function serviceLogs(id: string, lines = 200, redact = false): Promise<string> {
   await needEngine();
-  if (!(await loadState()).services[id]) throw new ServiceError("not_installed", "That service is not installed.");
+  const held = (await loadState()).services[id];
+  if (!held) throw new ServiceError("not_installed", "That service is not installed.");
   const c = await inspect(containerOf(id), "container");
   if (!c || !isOurs(c)) throw new ServiceError("not_found", "Its container is gone.");
   const r = await engine(["logs", "--tail", String(Math.min(Math.max(lines, 1), 2000)), "--timestamps", containerOf(id)], { timeoutMs: 30_000 });
-  return `${r.out}\n${r.err}`.trim().split("\n").sort().join("\n");
+  const text = `${r.out}\n${r.err}`.trim().split("\n").sort().join("\n");
+  return redact ? withoutSecrets(text, held.secrets) : text;
 }
 
 /** Removes a service: its containers, and its volumes when `dropData`. The egress proxy goes when no service needs it. */

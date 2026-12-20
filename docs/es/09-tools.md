@@ -433,7 +433,7 @@ La tarjeta muestra los servicios del catálogo con su tamaño, su licencia y si 
 
 Un servicio instalado desde una receta tuya, o desde una que un agente escribió para vos, se actualiza igual cuando cambiás su receta: **Editar receta** en su fila la abre y, cuando la guardás, la fila dice **tu receta cambió** y muestra **Actualizar**.
 
-Un agente también puede proponer un servicio, si entre sus herramientas está `services` (**Agentes → Herramientas**): `services_list` lee el catálogo y lo que está instalado, y `services_install` propone uno por su id. **Toda propuesta espera tu aprobación**, en una tarjeta con la imagen, su tamaño, su puerto y si sale a la web. Un agente nunca llega a Docker en sí: propone un servicio del catálogo, o una receta que escribió con el mismo formato ([Mis servicios](#4-mis-servicios-una-receta-tuya)), y vos decidís.
+Un agente también puede proponer un servicio, si entre sus herramientas está `services` (**Agentes → Herramientas**): `services_list` lee el catálogo y lo que está instalado (y, si se le pide un servicio instalado, las últimas líneas que imprimió, sin sus claves generadas), y `services_install` propone uno por su id. **Toda propuesta espera tu aprobación**, en una tarjeta con la imagen, su tamaño, su puerto y si sale a la web. Un agente nunca llega a Docker en sí: propone un servicio del catálogo, o una receta que escribió con el mismo formato ([Mis servicios](#4-mis-servicios-una-receta-tuya)), y vos decidís.
 
 ### 3. A qué llega un servicio y a qué no
 
