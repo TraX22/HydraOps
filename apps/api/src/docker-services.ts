@@ -1013,10 +1013,25 @@ export function serviceStartStop(id: string, action: "start" | "stop"): Promise<
   });
 }
 
-/** `text` with every value of `secrets` replaced by its name: what a service printed, for a reader who must not learn them. */
+/**
+ * `text` with every value of `secrets` replaced by its name: what a service printed, for a
+ * reader who must not learn them. A program may print a key in another case or encoded, so
+ * the value is also looked for in either case, in base64 and base64url (alone, and after a
+ * "user:" as in a Basic header's pair, whose encoding then starts differently for each user
+ * name: that form is not covered).
+ */
 export function withoutSecrets(text: string, secrets: Record<string, string> | undefined): string {
   let out = text;
-  for (const [name, value] of Object.entries(secrets ?? {})) if (value && value.length >= 8) out = out.split(value).join(`[secret ${name}]`);
+  const esc = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  for (const [name, value] of Object.entries(secrets ?? {})) {
+    if (!value || value.length < 8) continue;
+    const b64 = Buffer.from(value, "utf-8").toString("base64").replace(/=+$/, "");
+    const forms = [value, b64, b64.replace(/\+/g, "-").replace(/\//g, "_")];
+    // A base64 text is cut at whole groups of three bytes, so the copy inside a longer encoded text is still found.
+    out = out.replace(new RegExp(esc(value), "gi"), `[secret ${name}]`);
+    // The last one to three characters depend on what follows the value, so they go with it.
+    for (const f of forms.slice(1)) out = out.replace(new RegExp(`${esc(f.slice(0, f.length - (f.length % 4)))}[A-Za-z0-9+/_-]{0,3}=*`, "g"), `[secret ${name}]`);
+  }
   return out;
 }
 
