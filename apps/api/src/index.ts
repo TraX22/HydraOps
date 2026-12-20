@@ -4743,7 +4743,8 @@ async function serviceUpdateVersion(s: { id: string; version: string; origin?: s
     const entry = catalog.find((c) => c.id === s.id);
     return entry && isNewerVersion(entry.version, s.version) ? entry.version : null;
   }
-  if (origin !== "user") return null;
+  // "agent": the recipe an agent wrote is kept with the user's own once it is installed.
+  if (origin !== "user" && origin !== "agent") return null;
   const mine = await myRecipeFor(s.id);
   if (!mine) return null;
   const changed = s.recipeSha ? recipeShaOf(mine.manifest) !== s.recipeSha : mine.manifest.version !== s.version;
@@ -4760,13 +4761,10 @@ async function serviceUpdateRecipe(id: string): Promise<{ manifest: ServiceManif
     if (!isNewerVersion(recipe.manifest.version, s.version)) return { error: "up_to_date", detail: `${s.name} is already at the catalog's version.`, status: 409 };
     return { ...recipe, origin, unreviewed: false };
   }
-  if (origin === "user") {
-    const mine = await myRecipeFor(id);
-    if (!mine) return { error: "no_recipe", detail: "The recipe it was installed from is no longer kept, or is not valid.", status: 409 };
-    if (s.recipeSha ? recipeShaOf(mine.manifest) === s.recipeSha : mine.manifest.version === s.version) return { error: "up_to_date", detail: `${s.name} already runs that recipe.`, status: 409 };
-    return { manifest: mine.manifest, contents: new Map(), origin, unreviewed: mine.unreviewed };
-  }
-  return { error: "no_recipe", detail: "A service an agent proposed has no recipe to update from.", status: 409 };
+  const mine = await myRecipeFor(id);
+  if (!mine) return { error: "no_recipe", detail: "The recipe it was installed from is no longer kept, or is not valid.", status: 409 };
+  if (s.recipeSha ? recipeShaOf(mine.manifest) === s.recipeSha : mine.manifest.version === s.version) return { error: "up_to_date", detail: `${s.name} already runs that recipe.`, status: 409 };
+  return { manifest: mine.manifest, contents: new Map(), origin: "user", unreviewed: mine.unreviewed };
 }
 
 function serviceErrorStatus(e: any): number {
@@ -4951,7 +4949,12 @@ async function readAgentRecipe(rawIn: unknown): Promise<{ manifest: ServiceManif
   if ("error" in parsed) return { problem: parsed.newer ? "needs_newer" : "bad_recipe", detail: parsed.error };
   const id = parsed.manifest.id;
   if (await loadServicesCatalog().then((c) => c.some((s) => s.id === id)).catch(() => false)) return { problem: "id_taken", detail: `${id} is a service of the catalog: propose that one with services_install, or give the recipe another id` };
-  if ((await myRecipes()).some((r) => r.id === id)) return { problem: "id_taken", detail: `the user already has a recipe with the id ${id}: give this one another id` };
+  if ((await myRecipes()).some((r) => r.id === id)) {
+    const runs = (await installedServices().catch(() => [])).some((s) => s.id === id);
+    return { problem: "id_taken", detail: runs
+      ? `the service ${id} is installed from the recipe with that id. You cannot change it; the user can: give them the whole corrected recipe; in Tools → Docker they press Edit recipe on the service's row, paste it over the old one, save, and then press Update on that row, which keeps its data, its address and its keys. Or give this recipe another id for a separate service`
+      : `the user already has a recipe with the id ${id}: give this one another id` };
+  }
   return { manifest: parsed.manifest, raw };
 }
 /** What a recipe asks for, in the words its card uses. */

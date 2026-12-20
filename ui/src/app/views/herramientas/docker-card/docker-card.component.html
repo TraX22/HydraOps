@@ -35,7 +35,7 @@
           <span class="svc-name">{{ s.name }}</span>
           <span class="svc-state" [class.running]="s.state === 'running'">{{ stateLabel(s.state) }}</span>
           @if (s.noWeb) { <span class="svc-state" [title]="'herramientas.docker.noWebHelp' | translate">{{ 'herramientas.docker.noWeb' | translate }}</span> }
-          @if (s.update; as u) { <span class="svc-state new">{{ (s.origin === 'user' ? 'herramientas.docker.update.changed' : 'herramientas.docker.update.new') | translate:{ v: u.version } }}</span> }
+          @if (s.update; as u) { <span class="svc-state new">{{ (s.origin === 'user' || s.origin === 'agent' ? 'herramientas.docker.update.changed' : 'herramientas.docker.update.new') | translate:{ v: u.version } }}</span> }
           @if (s.url) { <code class="svc-url">{{ s.url }}</code> }
           <span class="svc-meta">{{ s.version }} · {{ (s.internet === 'web' ? 'herramientas.docker.web' : 'herramientas.docker.offline') | translate }}@if (s.gpu) { · {{ 'herramientas.docker.mine.gpu' | translate }}} · {{ installedBy(s) }}@if (s.origin === 'user') { · {{ 'herramientas.docker.mine.yours' | translate }}}@if (s.origin === 'agent') { · {{ 'herramientas.docker.mine.writtenBy' | translate:{ agent: s.by.slice(6) } }}}</span>
         </div>
@@ -47,6 +47,9 @@
           }
           @if (s.update) {
             <button class="btn-secondary update" [disabled]="working() === s.id || !o.engine.available" (click)="askUpdate(s)">{{ (working() === s.id ? 'herramientas.docker.update.working' : 'herramientas.docker.update.button') | translate }}</button>
+          }
+          @if (recipeOf(s); as r) {
+            <button class="btn-secondary" data-svc="edit-recipe" (click)="editRecipe(r)">{{ 'herramientas.docker.mine.editInstalled' | translate }}</button>
           }
           @if (s.secretNames?.length) {
             <button class="btn-secondary keys" (click)="toggleSecrets(s)">{{ 'herramientas.docker.keys.button' | translate }}</button>
