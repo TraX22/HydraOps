@@ -728,6 +728,8 @@ export class HeldActionComponent implements OnInit {
   /** Approving would install nothing: the proposal is not an add-on, or that folder or version is already someone's. */
   addonBlocked(): boolean {
     const p = this.addonPreview();
+    // As with a service: an add-on is approved by reading it, so Approve waits for its reading.
+    if (this.addonCall && this.action.status === 'pending' && !p) return true;
     return !!this.addonCall && !!p && (!!p.problem || p.state === 'taken' || p.state === 'not_newer' || !!p.taken?.length);
   }
 

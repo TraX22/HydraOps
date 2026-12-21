@@ -432,8 +432,8 @@ export function parseServiceManifest(raw: unknown, folder?: string, origin: Reci
       if (src.executable !== undefined && typeof src.executable !== "boolean") return { error: `files: "${dest}": executable must be true or false` };
       const text = fileText(src.content);
       // The user approves this text by reading it: nothing in it may be invisible, change the order it is read in, or sit far off to the right.
-      if (HIDDEN_CHARS.test(text)) return { error: `files: "${dest}" has a control or invisible character (only tabs and line ends are taken)` };
-      if (/[ \t]{200,}/.test(text)) return { error: `files: "${dest}" has a run of 200 or more blanks` };
+      const why = unreadable(text);
+      if (why) return { error: `files: "${dest}" has ${why}` };
       inline[dest] = { content: text, executable: src.executable === true };
       continue;
     }
@@ -456,6 +456,12 @@ export function parseServiceManifest(raw: unknown, folder?: string, origin: Reci
   // address of the service's own port on this computer.
   if (origin === "agent" && Object.keys(provides).length) return { error: "provides: a recipe written by an agent cannot change a setting of HydraOps; the user connects the service themselves" };
   if (origin === "user" && Object.values(provides).some((v) => v !== OWN_ADDRESS || m.port === undefined)) return { error: `provides: in a recipe of your own the value can only be "${OWN_ADDRESS}", on a service with a port` };
+  // Everything else of an agent's recipe that its card shows as text is held to the same rule.
+  if (origin === "agent") {
+    const shown: [string, unknown][] = [["name", m.name], ["description", m.description], ...args.map((x: unknown, i: number) => [`args[${i}]`, x] as [string, unknown]),
+      ...Object.entries(env).map(([k, v]) => [`env.${k}`, v] as [string, unknown]), ["connection.path", m.connection?.path], ...Object.entries(m.connection?.headers ?? {}).map(([k, v]) => [`connection.headers.${k}`, v] as [string, unknown])];
+    for (const [where, v] of shown) { const why = typeof v === "string" ? unreadable(v) : null; if (why) return { error: `${where} has ${why}` }; }
+  }
   return {
     manifest: {
       id, name: m.name.trim(), description: m.description.trim(), version: m.version, license: m.license.trim(), source: m.source, image: m.image,
@@ -473,8 +479,18 @@ export interface InlineFile { content: string; executable: boolean }
 export const fileText = (text: string): string => text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
 /** What tells one text of a file from another, for knowing whether an agent wrote the one that is kept. */
 export const fileSha = (text: string): string => createHash("sha256").update(fileText(text)).digest("hex");
-/** Control characters other than tab and line end, zero-width and direction marks, and the Unicode line separators. */
-const HIDDEN_CHARS = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202F\u2060-\u206F\uFEFF\uFFF9-\uFFFB]/;
+/**
+ * Why a text cannot be approved by reading it, or null: a control character (tab and line end
+ * aside), one that is not drawn or changes the order of reading, a run of blanks that pushes
+ * what follows out of sight, or as many empty lines. A recipe an agent writes is read by the
+ * user on a card, and what they read has to be all there is.
+ */
+export function unreadable(text: string): string | null {
+  if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Co}\p{Default_Ignorable_Code_Point}\u2800]/u.test(text.replace(/[\t\n]/g, ""))) return "a control or invisible character (only tabs and line ends are taken)";
+  if (/[\p{Zs}\t]{200,}/u.test(text)) return "a run of 200 or more blanks";
+  if (/\n(?:[\p{Zs}\t]*\n){40,}/u.test(text)) return "40 or more empty lines in a row";
+  return null;
+}
 /** Every file a recipe writes, as "<volume>/<path>". */
 const destsOf = (m: ServiceManifest): string[] => [...Object.keys(m.files), ...Object.keys(m.inline ?? {})];
 
