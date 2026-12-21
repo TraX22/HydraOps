@@ -477,11 +477,18 @@ Una receta es un objeto JSON. La más chica:
 | `tmpfs` | Rutas en las que puede escribir en memoria (`["/tmp"]`). |
 | `limits` | `{ "memoryMB": 512, "cpus": 1 }`, lo habitual; hasta 32768 MB y 16 CPU. |
 | `user`, `writableRoot`, `capAdd` | Para una imagen que no arranca con lo habitual: un usuario numérico, el sistema con escritura, o algunos de los privilegios que se le quitan a todo contenedor (`CHOWN`, `SETUID`, `SETGID`, `DAC_OVERRIDE`, `FOWNER`, `NET_BIND_SERVICE`, `KILL`). La tarjeta avisa cuando una receta los pide. |
-| `requires`, `gpu`, `connection` | Ver abajo. |
+| `requires`, `gpu`, `connection`, `files` | Ver abajo. |
 
 Cualquier otra cosa se rechaza: no hay campo para un privilegio fuera de esos, una carpeta tuya, el socket de Docker, la red del host ni tu red local. Si un programa necesita algo de eso, correlo vos con Docker y dale a HydraOps su dirección donde un ajuste la acepte (por ejemplo la del buscador en **Herramientas → Búsqueda web**).
 
 **Una conexión para tus agentes.** Cuando el programa es un servidor MCP, la receta lo puede ofrecer como conexión: `"requires": ["connection"]` y `"connection": { "path": "/mcp", "headers": { "Authorization": "Bearer {{secret:API_TOKEN}}" }, "toolRisk": { "read_page": "read" } }`. `path` es donde responde el servidor en el puerto del servicio; sumá `"transport": "sse"` para un servidor que solo habla el transporte MCP anterior. Un encabezado puede nombrar uno de los `secrets` de la receta; `toolRisk` clasifica sus herramientas igual que en una conexión, y la que no figura se trata como desconocida, que es lo más estricto. Al instalar el servicio se suma a **Herramientas → Conexiones** con el nombre del servicio, apuntando a su puerto en esta computadora, y al quitar el servicio la conexión se va con él. Los agentes no la reciben solos: agregá su nombre a las herramientas de los que la tengan que usar. Una receta escrita por un agente también puede ofrecer una conexión, pero no clasificar sus herramientas: nadie revisó ese servidor, así que la conexión queda marcada *sus herramientas preguntan siempre*, y cada uso de una espera tu aprobación hasta que la clasifiques vos con `toolRisk` en la configuración de la conexión.
+
+**Archivos que el programa necesita.** Un archivo de configuración, o un script que la imagen ejecuta al arrancar, va dentro de la receta: `"requires": ["files"]` y `"files": { "config/app.conf": { "content": "port=8080\nkey={{secret:API_TOKEN}}\n" }, "init/10-setup": { "content": "#!/bin/sh\necho ready\n", "executable": true } }`. Cada nombre es un volumen de la receta seguido de la ruta adentro. Hasta 20 archivos de texto de 24.000 caracteres cada uno, con la receta entera por debajo de 32 KB.
+
+- HydraOps los escribe al instalar el servicio y otra vez en cada actualización, antes de que arranque el contenedor, con saltos de línea de Unix y sin marca de orden de bytes, a nombre del `user` de la receta (root si no nombra ninguno). Adentro funcionan `{{secret:NOMBRE}}` y `{{port}}`.
+- Un archivo que una versión posterior de la receta ya no nombra se quita de su volumen. Si una actualización no arranca, los archivos vuelven a como estaban, junto con el servicio.
+- Antes de instalar, la lista de la receta nombra cada archivo y dónde va. Cuando la receta la propone un agente, su tarjeta muestra cada archivo entero: leelos, porque un script de ahí se ejecuta dentro del servicio.
+- Un agente puede volver a leer un archivo que escribió un agente y vos aprobaste en una tarjeta. Uno que escribiste o cambiaste vos no se le muestra: lo puede dejar como está o reemplazarlo.
 
 **La placa de video.** Una receta que la necesita dice las dos cosas, `"requires": ["gpu"]` y `"gpu": true`:
 

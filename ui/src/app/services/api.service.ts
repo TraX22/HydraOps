@@ -626,14 +626,16 @@ export interface InstalledService { /** A newer recipe where it came from: the v
 export interface MyServiceRecipe {
   id: string; savedAt: string; by?: string; recipe: unknown; problem?: string; needsNewer?: boolean;
   name?: string; description?: string; image?: string; pinned?: boolean; sizeMB?: number; port?: number | null; internet?: 'web' | 'none'; gpu?: boolean;
-  volumes?: string[]; memoryMB?: number; cpus?: number; user?: string | null; writableRoot?: boolean; capAdd?: string[]; provides?: string[]; connection?: boolean;
+  volumes?: string[]; memoryMB?: number; cpus?: number; user?: string | null; writableRoot?: boolean; capAdd?: string[]; provides?: string[]; connection?: boolean; files?: RecipeFile[];
 }
 export interface ServicesOverview { engine: DockerEngine; source: string; catalog: ServiceCatalogEntry[]; catalogError: string | null; installed: InstalledService[]; /** Installs asked for and not finished, also the ones another view or an agent's card started. */ installing?: { id: string; name: string; since: string }[]; mine?: MyServiceRecipe[] }
 export interface DockerContainer { name: string; state: string; status: string; role: string; image: string }
 /** services_install: the recipe an agent proposes, as the catalog has it. */
 /** What installing a service answers. `connection` is there when its recipe offers one: the name it was added under, or why it was not. */
 export interface ServiceInstallResult { success: boolean; service: InstalledService; connection?: { server?: string; problem?: 'name_taken' | 'failed' } }
-export interface ServiceProposal { id: string; name: string; description: string; version: string; license: string; source: string; image: string; sizeMB: number; port: number | null; internet: 'web' | 'none'; volumes: string[]; memoryMB: number; provides: string[]; connection?: boolean; connectionAt?: string | null; pinned?: boolean; gpu?: boolean; looser?: boolean; args?: string[]; env?: string[]; secrets?: string[]; tmpfs?: string[]; health?: string | null; cpus?: number; user?: string | null; writableRoot?: boolean; capAdd?: string[]; mounts?: string[] }
+/** A file a recipe writes out: where the service finds it and, on a card, its whole text. */
+export interface RecipeFile { path: string; at: string; executable: boolean; content?: string }
+export interface ServiceProposal { files?: RecipeFile[]; id: string; name: string; description: string; version: string; license: string; source: string; image: string; sizeMB: number; port: number | null; internet: 'web' | 'none'; volumes: string[]; memoryMB: number; provides: string[]; connection?: boolean; connectionAt?: string | null; pinned?: boolean; gpu?: boolean; looser?: boolean; args?: string[]; env?: string[]; secrets?: string[]; tmpfs?: string[]; health?: string | null; cpus?: number; user?: string | null; writableRoot?: boolean; capAdd?: string[]; mounts?: string[] }
 export interface HeldPreview {
   kind: 'gmail_messages' | 'git_push' | 'calendar' | 'addon' | 'service' | 'drive' | null;
   /** drive: what a change in Google Drive touches. `others`: who else sees it; null when Google does not say. */

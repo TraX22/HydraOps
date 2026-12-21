@@ -186,6 +186,7 @@
               @if (r.gpu) { <li class="warn">{{ 'herramientas.docker.mine.gpuLong' | translate }}</li> }
               @if (r.provides?.length) { <li class="warn">{{ 'herramientas.docker.mine.provides' | translate:{ settings: r.provides!.join(', ') } }}</li> }
               @if (r.connection) { <li class="warn" data-svc="offers-connection">{{ 'herramientas.docker.mine.connection' | translate:{ name: r.name } }}</li> }
+              @if (r.files?.length) { <li data-svc="writes-files">{{ 'herramientas.docker.mine.files' | translate }} @for (f of r.files; track f.path) { <code>{{ f.at }}</code>@if (f.executable) { ({{ 'chat.held.service.files.executable' | translate }})}@if (!$last) {, } }</li> }
               <li>{{ 'herramientas.docker.mine.limits' | translate:{ memory: r.memoryMB, cpus: r.cpus } }}</li>
               @if (r.writableRoot || r.capAdd?.length || !r.user) { <li class="warn">{{ 'herramientas.docker.mine.looser' | translate }}</li> }
             </ul>

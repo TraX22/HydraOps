@@ -204,6 +204,12 @@ function driveInside(a: any, p: any): string {
   return whole([`Cells in "${clip(String(p.cells.tab), 80)}" (now → then):`, ...list.slice(0, 12).map((c) => `• ${c.cell}: ${q(c.before, 60)}${c.wasFormula ? " (a formula)" : ""} → ${q(c.after, 60)}`), ...(list.length > 12 ? [`… and ${list.length - 12} more: the app shows them all.`] : [])]);
 }
 
+/**
+ * A recipe an agent wrote, for a new service or a change to one. It is approved by reading it
+ * whole (its image, what it asks for, every file it writes), which a message here cannot show:
+ * it is announced with Reject alone, and approved in the app.
+ */
+export const isWrittenRecipe = (a: any): boolean => a?.toolName === "services_recipe_install";
 const isDriveWrite = (a: any): boolean => ["drive_change", "drive_create", "drive_append", "drive_edit"].includes(a?.toolName);
 /** Who else sees a file or a folder, as the API reads it: nobody, a list, or not told by Google. */
 const seenBy = (others: unknown): string => (!Array.isArray(others) ? "Google does not say who else sees it" : others.length ? `seen by ${clip(others.slice(0, 5).map(String).join(", "), 200)}${others.length > 5 ? ` and ${others.length - 5} more` : ""}` : "only you see it");
@@ -311,6 +317,16 @@ function describe(a: any): string {
   ].filter(Boolean).join("\n\n");
 }
 
+function describeWrittenRecipe(a: any): string {
+  const r = typeof a.args?.recipe === "string" ? (() => { try { return JSON.parse(a.args.recipe); } catch { return {}; } })() : a.args?.recipe ?? {};
+  const files = r?.files && typeof r.files === "object" ? Object.keys(r.files).length : 0;
+  return [
+    `⏸ Held action — ${a.agentId} proposes a Docker service from a recipe it wrote: ${clip(String(r?.name ?? r?.id ?? "?"), 80)} (image ${clip(String(r?.image ?? "?"), 120)})${files ? `, which writes ${files} file(s) into its volumes` : ""}.`,
+    "Nobody at HydraOps reviewed the recipe. It is approved in the app, in the agent's chat, where the card shows it whole. From here it can only be rejected.",
+    "Expires in 24 h.",
+  ].join("\n\n");
+}
+
 /** Sends every held call not yet notified, with its buttons. */
 async function notifyNew(deps: HeldActionsDeps): Promise<void> {
   const cfg = await deps.getConfig();
@@ -325,14 +341,14 @@ async function notifyNew(deps: HeldActionsDeps): Promise<void> {
     await deps.db.update(pendingActions).set({ notifiedAt: new Date() }).where(eq(pendingActions.id, a.id)).run();
     if (quiet.has(String(a.channel ?? ""))) continue;
     const question = questionOf(a);
-    const reply_markup = question ? { inline_keyboard: question.options.map((o, i) => [{ text: o.label, callback_data: `held:q${i}:${a.id}` }]) } : {
+    const reply_markup = question ? { inline_keyboard: question.options.map((o, i) => [{ text: o.label, callback_data: `held:q${i}:${a.id}` }]) } : isWrittenRecipe(a) ? { inline_keyboard: [[{ text: "❌ Reject", callback_data: `held:r:${a.id}` }]] } : {
       inline_keyboard: [
         [{ text: "✅ Approve", callback_data: `held:a:${a.id}` }, { text: "❌ Reject", callback_data: `held:r:${a.id}` }],
         // A post always asks, one by one: no task-wide approval for it. Nor for a project's command or server.
         ...(a.toolName === "x_post" || isScheduledPost(a) || isProjectRun(a) || a.toolName === "x_dm" || a.toolName === "gmail_send" || isDriveWrite(a) || (a.toolName === "git_sync" && a.args?.action === "push") || (a.toolName === "gmail_tidy" && a.args?.action === "trash") ? [] : [[{ text: "✅✅ Approve for the rest of the task", callback_data: `held:t:${a.id}` }]]),
       ],
     };
-    const text = question ? describeQuestion(a, question) : a.toolName === "gmail_tidy" ? await describeGmailTidy(deps, a) : isDriveWrite(a) ? await describeDrive(deps, a) : isProjectRun(a) ? await describeProjectRun(deps, a) : describe(a);
+    const text = question ? describeQuestion(a, question) : a.toolName === "gmail_tidy" ? await describeGmailTidy(deps, a) : isDriveWrite(a) ? await describeDrive(deps, a) : isProjectRun(a) ? await describeProjectRun(deps, a) : isWrittenRecipe(a) ? describeWrittenRecipe(a) : describe(a);
     for (const chatId of cfg.allowlist) {
       try {
         const sent = await deps.tg(token, "sendMessage", { chat_id: chatId, text, reply_markup, disable_web_page_preview: true });
@@ -417,6 +433,11 @@ export async function handleHeldActionCallback(deps: HeldActionsDeps, token: str
   }
   const kind = m[1].toLowerCase();
   const decision = kind === "r" ? "reject" : "approve";
+  // A message sent by an earlier version may still carry Approve for a recipe an agent wrote.
+  if (decision === "approve") {
+    const [row] = await deps.db.select().from(pendingActions).where(eq(pendingActions.id, m[2]));
+    if (isWrittenRecipe(row)) { await answer("This one is approved in the app, where the card shows the whole recipe."); return true; }
+  }
   let outcome: string;
   try {
     let choice: { value: string; label: string } | undefined;

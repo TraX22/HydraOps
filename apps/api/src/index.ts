@@ -4837,7 +4837,8 @@ api.get("/services", servicesLimiter, async (req, res) => {
       // An installed service's record carries its connection as the recipe wrote it, headers included.
       installed: forAgent ? installed.map(({ connection, ...s }) => ({ ...s, ...(connection ? { connection: { path: connection.path } } : {}) })) : installed, installing: installsInProgress(),
       // for=agent is how services_list asks: what a recipe's writer typed in its variables may be a key, and is not shown to an agent.
-      mine: (await myRecipes()).map(myRecipeView).map((r: any) => (forAgent && r.recipe ? { ...r, recipe: recipeForAgent(r.recipe) } : r)) });
+      // One recipe that cannot be shown does not take the list with it.
+      mine: (await myRecipes()).map((kept) => { try { const r: any = myRecipeView(kept); return forAgent && r.recipe ? { ...r, recipe: recipeForAgent(r.recipe, kept.agentFiles) } : r; } catch { return { id: kept.id, savedAt: kept.savedAt, by: kept.by ?? "user", recipe: null, problem: "this recipe could not be read", needsNewer: false }; } }) });
   } catch (e: any) { sendServiceError(res, e, "listing services"); }
 });
 
@@ -4851,6 +4852,7 @@ const myRecipeView = (r: Awaited<ReturnType<typeof myRecipes>>[number]) => {
     id: m.id, savedAt: r.savedAt, by: r.by ?? "user", recipe: r.raw ?? null, name: m.name, description: m.description, image: m.image, pinned: /@sha256:[0-9a-f]{64}$/.test(m.image), sizeMB: m.sizeMB,
     port: m.port ?? null, internet: m.internet, gpu: m.gpu, volumes: Object.keys(m.volumes), memoryMB: m.limits.memoryMB, cpus: m.limits.cpus,
     user: m.user ?? null, writableRoot: m.writableRoot, capAdd: m.capAdd, provides: Object.keys(m.provides), connection: !!m.connection,
+    files: writtenFiles(m).map(({ content: _c, ...f }) => f),
   };
 };
 
@@ -4967,7 +4969,7 @@ async function readAgentRecipe(rawIn: unknown): Promise<{ manifest: ServiceManif
     if (!svc || (svc.origin !== "user" && svc.origin !== "agent")) return { problem: "id_taken", detail: `the user already has a recipe with the id ${id}, which is not installed: they install it in Tools → Docker, or give this one another id` };
     if (!kept.manifest) return { problem: "id_taken", detail: `the recipe the service ${id} runs from is not valid any more (${kept.problem ?? ""}): the user corrects it with Edit recipe on the service's row` };
     // What an agent's recipe cannot carry would be dropped without a word.
-    const lost = [Object.keys(kept.manifest.provides).length ? "provides" : "", Object.keys(kept.manifest.connection?.toolRisk ?? {}).length ? "connection.toolRisk" : "", Object.keys(kept.manifest.files).length ? "files" : ""].filter(Boolean);
+    const lost = [Object.keys(kept.manifest.provides).length ? "provides" : "", Object.keys(kept.manifest.connection?.toolRisk ?? {}).length ? "connection.toolRisk" : ""].filter(Boolean);
     if (lost.length) return { problem: "bad_recipe", detail: `the recipe the service ${id} runs from has ${lost.join(" and ")}, which a recipe written by an agent cannot carry: the user changes that one themselves, with Edit recipe on the service's row` };
     const sha = recipeShaOf(parsed.manifest);
     if (sha === recipeShaOf(kept.manifest) && (!svc.recipeSha || svc.recipeSha === sha)) return { problem: "same", detail: `the service ${id} already runs this recipe: there is nothing to change` };
@@ -4975,8 +4977,16 @@ async function readAgentRecipe(rawIn: unknown): Promise<{ manifest: ServiceManif
   }
   return { manifest: parsed.manifest, raw };
 }
+/** The files a recipe writes out, each with where the service finds it. */
+const writtenFiles = (m: ServiceManifest) => Object.entries(m.inline ?? {}).map(([dest, f]) => {
+  const [vol, ...rest] = dest.split("/");
+  return { path: dest, at: `${m.volumes[vol].replace(/\/+$/, "")}/${rest.join("/")}`, executable: f.executable, content: f.content };
+});
+
 /** What a recipe asks for, in the words its card uses. */
 const recipeAsks = (m: ServiceManifest) => ({
+  // Whole: a file the recipe writes runs or configures the service, and the card is what the user approves.
+  files: writtenFiles(m),
   id: m.id, name: m.name, description: m.description, version: m.version, license: m.license, source: m.source, image: m.image, pinned: /@sha256:[0-9a-f]{64}$/.test(m.image), sizeMB: m.sizeMB,
   port: m.port ?? null, internet: m.internet, volumes: Object.keys(m.volumes), memoryMB: m.limits.memoryMB, provides: Object.keys(m.provides),
   gpu: m.gpu, looser: m.writableRoot || m.capAdd.length > 0 || !m.user, connection: !!m.connection,
@@ -4996,8 +5006,9 @@ api.post("/services/recipes/check", servicesLimiter, async (req, res) => {
     // This answer is an agent's. Where the user may have typed a key (env, a connection's
     // headers) it names the field and never a value, on either side: a {{keep}} the agent sent
     // was filled with the kept value before the two recipes were compared.
-    const changes = r.change ? recipeChanges(r.change.before, r.manifest).map((c) => (/^(env|connection)\./.test(c.field) ? { field: c.field, before: c.before === "" ? "" : "(not shown)", after: c.after === "" ? "" : "(as you sent it)" } : c)) : [];
-    const { env: _env, ...asks } = recipeAsks(r.manifest);
+    const changes = r.change ? recipeChanges(r.change.before, r.manifest).map((c) => (/^(env|connection|files)\./.test(c.field) ? { field: c.field, before: c.before === "" ? "" : "(not shown)", after: c.after === "" ? "" : "(as you sent it)" } : c)) : [];
+    const { env: _env, files, ...rest } = recipeAsks(r.manifest);
+    const asks = { ...rest, files: files.map((f) => ({ path: f.path, at: f.at, executable: f.executable })) };
     res.json({ ok: true, installed, asks, ...(r.change ? { change: true, changes } : {}) });
   } catch (e: any) { sendServiceError(res, e, "checking a recipe"); }
 });
