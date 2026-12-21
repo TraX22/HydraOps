@@ -88,15 +88,21 @@ const KEY_ENTRY = /^github_key_(\d{2})$/;
 export const githubKeyEntry = (line: string): string | null => norm(line).match(KEY_ENTRY)?.[1] ?? null;
 
 /**
- * The key a tools profile points at: the first `github_key_NN` it names. A profile that says
- * only `github` (how it was written before there were several keys), or that names no key,
- * uses the first one.
+ * The key a tools profile points at: the first `github_key_NN` it names, wherever it is in
+ * the list. Only a profile that names no key at all (it says `github`, how it was written
+ * before there were several keys, or only `git`) uses the first one.
+ *
+ * Null when a line means to name a key and does not (`github_key_2`, `github_key_99`): the
+ * agent then works with no key, instead of quietly with the first.
  */
-export function githubKeyOfProfile(lines: string[]): string {
+export function githubKeyOfProfile(lines: string[]): string | null {
+  let named: string | null = null;
   for (const l of lines) {
+    const n = norm(l);
+    if (!n.startsWith("github_key")) continue;
     const id = githubKeyEntry(l);
-    if (id) return id;
-    if (norm(l) === "github") return "01";
+    if (!id || !isGithubKeyId(id)) return null;
+    named ??= id;
   }
-  return "01";
+  return named ?? "01";
 }

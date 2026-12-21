@@ -7052,7 +7052,8 @@ async function agentsByGithubKey(): Promise<Record<string, string[]>> {
     if (!d.isDirectory()) continue;
     const declared = await readAgentRequestedTools(d.name);
     if (!addonsRegistry.resolveAllowedToolNames(declared).some((n) => n.startsWith("github_") || n.startsWith("git_"))) continue;
-    (out[githubKeyOfProfile(declared)] ??= []).push(d.name.charAt(0).toUpperCase() + d.name.slice(1));
+    const key = githubKeyOfProfile(declared);
+    if (key) (out[key] ??= []).push(d.name.charAt(0).toUpperCase() + d.name.slice(1));
   }
   return out;
 }
@@ -7081,12 +7082,17 @@ integrationRoutes("github", "github", "GITHUB_TOKEN", async (store) => {
     const found = await Promise.all(unknown.map(async (k) => ({ id: k.id, ...(await githubAccountOf(k.id)) })));
     rejected = found.filter((f) => f.tokenValid === false).map((f) => f.id);
     if (found.some((f) => f.account)) {
-      const fresh = await loadKeyStore();
-      const m = readGithubKeysMeta(fresh);
-      for (const f of found) if (f.account) m.keys[f.id] = { ...(m.keys[f.id] ?? {}), account: f.account };
-      writeGithubKeysMeta(fresh, m);
-      await saveKeyStore(fresh);
-      store = fresh;
+      // GitHub was asked outside the turn; the store is read again inside it, and an account
+      // is kept only for a key that still holds the token it was asked about.
+      const asked = store;
+      store = await oneConfigChangeAtATime(async () => {
+        const fresh = await loadKeyStore();
+        const m = readGithubKeysMeta(fresh);
+        for (const f of found) if (f.account && fresh[githubTokenName(f.id)] === asked[githubTokenName(f.id)]) m.keys[f.id] = { ...(m.keys[f.id] ?? {}), account: f.account };
+        writeGithubKeysMeta(fresh, m);
+        await saveKeyStore(fresh);
+        return fresh;
+      });
     }
   }
   const keys = await githubKeysView(store, rejected);
@@ -7096,11 +7102,14 @@ integrationRoutes("github", "github", "GITHUB_TOKEN", async (store) => {
 // One more key, empty: the next number.
 api.post("/system/integrations/github/keys", async (_req, res) => {
   try {
-    const store = await loadKeyStore();
-    const id = addGithubKey(store);
-    if (!id) return res.status(400).json({ error: "too_many", max: GITHUB_KEY_MAX });
-    await saveKeyStore(store);
-    res.json({ id, keys: await githubKeysView(store) });
+    const added = await oneConfigChangeAtATime(async () => {
+      const store = await loadKeyStore();
+      const id = addGithubKey(store);
+      if (id) await saveKeyStore(store);
+      return { id, store };
+    });
+    if (!added.id) return res.status(400).json({ error: "too_many", max: GITHUB_KEY_MAX });
+    res.json({ id: added.id, keys: await githubKeysView(added.store) });
   } catch (err: any) {
     console.error("[api] POST /system/integrations/github/keys failed", err);
     res.status(500).json({ error: "internal_error" });
@@ -7112,35 +7121,42 @@ api.put("/system/integrations/github/keys/:id", async (req, res) => {
   try {
     const id = String(req.params.id ?? "");
     if (!isGithubKeyId(id)) return res.status(400).json({ error: "invalid_id" });
-    const store = await loadKeyStore();
-    if (!githubKeyIds(store).includes(id)) return res.status(404).json({ error: "not_found" });
-    const meta = readGithubKeysMeta(store);
-    const entry = { ...(meta.keys[id] ?? {}) };
-    let tokenChanged = false;
+    let token: string | undefined;
     if (req.body?.token !== undefined) {
-      const token = typeof req.body.token === "string" ? req.body.token.trim() : "";
+      token = typeof req.body.token === "string" ? req.body.token.trim() : "";
       if (!isRealKeyValue(token) || token.length < 20 || token.length > 400 || /\s/.test(token)) return res.status(400).json({ error: "invalid_token" });
-      store[githubTokenName(id)] = token;
-      delete entry.account;
-      tokenChanged = true;
     }
-    if (req.body?.readOnly !== undefined) {
-      if (req.body.readOnly === true) entry.readOnly = true; else delete entry.readOnly;
-    }
-    meta.keys[id] = entry;
-    writeGithubKeysMeta(store, meta);
-    await saveKeyStore(store);
+    const saved = await oneConfigChangeAtATime(async () => {
+      const store = await loadKeyStore();
+      if (!githubKeyIds(store).includes(id)) return null;
+      const meta = readGithubKeysMeta(store);
+      const entry = { ...(meta.keys[id] ?? {}) };
+      if (token !== undefined) { store[githubTokenName(id)] = token; delete entry.account; }
+      if (req.body?.readOnly !== undefined) {
+        if (req.body.readOnly === true) entry.readOnly = true; else delete entry.readOnly;
+      }
+      meta.keys[id] = entry;
+      writeGithubKeysMeta(store, meta);
+      await saveKeyStore(store);
+      return store;
+    });
+    if (!saved) return res.status(404).json({ error: "not_found" });
+    let store = saved;
     let tokenValid: boolean | undefined;
-    if (tokenChanged) {
+    if (token !== undefined) {
+      // GitHub is asked outside the turn; the account is kept only if the key still holds this token.
       const who = await githubAccountOf(id);
       tokenValid = who.tokenValid;
       if (who.account) {
-        const fresh = await loadKeyStore();
-        const m = readGithubKeysMeta(fresh);
-        m.keys[id] = { ...(m.keys[id] ?? {}), account: who.account };
-        writeGithubKeysMeta(fresh, m);
-        await saveKeyStore(fresh);
-        return res.json({ tokenValid, keys: await githubKeysView(fresh) });
+        store = await oneConfigChangeAtATime(async () => {
+          const fresh = await loadKeyStore();
+          if (fresh[githubTokenName(id)] !== token) return fresh;
+          const m = readGithubKeysMeta(fresh);
+          m.keys[id] = { ...(m.keys[id] ?? {}), account: who.account };
+          writeGithubKeysMeta(fresh, m);
+          await saveKeyStore(fresh);
+          return fresh;
+        });
       }
     }
     res.json({ ...(tokenValid !== undefined ? { tokenValid } : {}), keys: await githubKeysView(store, tokenValid === false ? [id] : []) });
@@ -7155,12 +7171,15 @@ api.delete("/system/integrations/github/keys/:id", async (req, res) => {
   try {
     const id = String(req.params.id ?? "");
     if (!isGithubKeyId(id)) return res.status(400).json({ error: "invalid_id" });
-    const store = await loadKeyStore();
-    const meta = readGithubKeysMeta(store);
-    delete store[githubTokenName(id)];
-    delete meta.keys[id];
-    writeGithubKeysMeta(store, meta);
-    await saveKeyStore(store);
+    const store = await oneConfigChangeAtATime(async () => {
+      const s = await loadKeyStore();
+      const meta = readGithubKeysMeta(s);
+      delete s[githubTokenName(id)];
+      delete meta.keys[id];
+      writeGithubKeysMeta(s, meta);
+      await saveKeyStore(s);
+      return s;
+    });
     res.json({ keys: await githubKeysView(store) });
   } catch (err: any) {
     console.error("[api] DELETE /system/integrations/github/keys failed", err);

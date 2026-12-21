@@ -10,16 +10,22 @@ import { agentsDir, githubKeyOfProfile, githubKeyTool } from "@hydraops/config";
 
 export const proxyBase = (): string => (process.env.KEY_PROXY_URL || "http://127.0.0.1:9099").trim().replace(/\/$/, "");
 
-export const NO_AGENT = "This task carries no agent identity, so no GitHub key can be used.";
+export const NO_AGENT = "No GitHub key can be used here: the task carries no agent identity, or the agent's tools profile could not be read or names a GitHub key that does not exist (they are github_key_01, github_key_02…). The user checks the agent's tools.";
 
-/** The number of the key `agentId` uses, or null when there is no agent to ask about. */
+/**
+ * The number of the key `agentId` uses. Null, and the call is refused, when there is no agent
+ * to ask about, when its profile is there and cannot be read, or when it names a key badly.
+ * An agent with no profile file names no key: it uses the first, as before there were several.
+ */
 export async function githubKeyOfAgent(agentId: string | undefined): Promise<string | null> {
   if (!agentId || !/^[\w-]{1,80}$/.test(agentId)) return null;
   let lines: string[] = [];
   try {
     const md = await readFile(path.join(agentsDir, agentId, `${agentId}.tools.md`), "utf-8");
     lines = md.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("-")).map((l) => l.substring(1).trim());
-  } catch { /* no profile: no key named */ }
+  } catch (e: any) {
+    if (e?.code !== "ENOENT") return null;
+  }
   return githubKeyOfProfile(lines);
 }
 

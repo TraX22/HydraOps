@@ -400,6 +400,10 @@ export class AgentsComponent implements OnInit {
 
   addToolTag(name: string): void {
     if (this.isSelected(name)) return;
+    // One GitHub key per agent: a key takes the place of another one and of `github`, the way
+    // a profile named the tools before there were several keys.
+    const isKey = (t: string) => /^github_key_\d+$/.test(this.normTool(t));
+    if (isKey(name)) this.toolTags.update(t => t.filter(x => !isKey(x) && this.normTool(x) !== 'github'));
     this.toolTags.update(t => [...t, name]);
     this.toolsFilter.set('');
     // The option button just clicked is gone: keep the cursor in the filter for the next one (and for Escape)
