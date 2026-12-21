@@ -433,6 +433,11 @@ export async function handleHeldActionCallback(deps: HeldActionsDeps, token: str
   }
   const kind = m[1].toLowerCase();
   const decision = kind === "r" ? "reject" : "approve";
+  // A message sent by an earlier version may still carry Approve for a recipe an agent wrote.
+  if (decision === "approve") {
+    const [row] = await deps.db.select().from(pendingActions).where(eq(pendingActions.id, m[2]));
+    if (isWrittenRecipe(row)) { await answer("This one is approved in the app, where the card shows the whole recipe."); return true; }
+  }
   let outcome: string;
   try {
     let choice: { value: string; label: string } | undefined;
