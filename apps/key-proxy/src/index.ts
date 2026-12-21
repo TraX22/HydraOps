@@ -13,7 +13,7 @@
  */
 import http from "node:http";
 import { stat } from "node:fs/promises";
-import { KeystoreError, keyStoreDir, keyStoreFile, readStore, securePrivateDir } from "@hydraops/config";
+import { KeystoreError, githubKeyOf, githubKeysState, keyStoreDir, keyStoreFile, readStore, securePrivateDir } from "@hydraops/config";
 import { handleControl as chatgptControl, isConnected as chatgptConnected, proxy as chatgptProxy } from "./chatgpt.js";
 import { handleControl as xControl, hasAccounts as xHasAccounts } from "./x.js";
 import { handleControl as gmailControl, hasAccounts as gmailHasAccounts } from "./gmail.js";
@@ -52,8 +52,10 @@ const PROVIDERS: Record<string, { host: string; keyName: string; auth: AuthStyle
   brave:      { host: "https://api.search.brave.com",              keyName: "BRAVE_API_KEY",      auth: "x-subscription-token" },
   // Perplexity Sonar API — perplexity_search tool.
   perplexity: { host: "https://api.perplexity.ai",                 keyName: "PERPLEXITY_API_KEY", auth: "bearer" },
-  // GitHub REST API — github tool. Bearer works for classic and fine-grained PATs.
-  github:     { host: "https://api.github.com",                    keyName: "GITHUB_TOKEN",       auth: "bearer" },
+  // GitHub REST API — github tools. Bearer works for classic and fine-grained PATs. The user
+  // may have several keys (see github-keys.ts in @hydraops/config): /githubkey/<number>/…
+  // picks one, and /github/… is the first, as when there was only one.
+  github:     { host: (process.env.GITHUB_API_BASE || "https://api.github.com").replace(/\/$/, ""), keyName: "GITHUB_TOKEN", auth: "bearer" },
   // Hugging Face Hub and its dataset viewer — huggingface tools. The token is optional.
   huggingface: { host: "https://huggingface.co",                   keyName: "HF_TOKEN",           auth: "bearer", optional: true, noRedirect: true },
   hfdatasets: { host: "https://datasets-server.huggingface.co",    keyName: "HF_TOKEN",           auth: "bearer", optional: true, noRedirect: true },
@@ -105,6 +107,8 @@ const server = http.createServer(async (req, res) => {
       const configured = Object.entries(PROVIDERS)
         .filter(([, p]) => (keys[p.keyName] || "").trim())
         .map(([name]) => name);
+      // "github" is any of the user's GitHub keys, not only the first.
+      if (!configured.includes("github") && githubKeysState(keys).some((k) => k.configured)) configured.push("github");
       // "chatgpt" is the user's ChatGPT plan (Sign in with ChatGPT), not a key.
       if (await chatgptConnected()) configured.push("chatgpt");
       // "x" is the user's X accounts (their own X app), not a key.
@@ -146,10 +150,16 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 404, { error: "Unknown chatgpt path" });
     }
 
-    // Git's own traffic to GitHub (the git tools): the same token as the github tools, sent
-    // the way Git over HTTPS takes it (github-git.ts).
-    const git = url.match(/^\/githubgit(\/.*)?$/);
-    if (git) return await proxyGit(req, res, git[1] || "/", ((await loadKeys())[PROVIDERS.github.keyName] || "").trim());
+    // Which GitHub keys hold a token and which only read: never the tokens.
+    if (url === "/githubkeys") return sendJson(res, 200, { keys: githubKeysState(await loadKeys()) });
+
+    // Git's own traffic to GitHub (the git tools): the same key as the github tools, sent
+    // the way Git over HTTPS takes it (github-git.ts). /githubgitkey/<number>/… picks the key.
+    const git = url.match(/^\/githubgit(?:key\/(\d{2}))?(\/.*)?$/);
+    if (git) {
+      const key = githubKeyOf(await loadKeys(), git[1] ?? "01");
+      return await proxyGit(req, res, git[2] || "/", key.token, key.readOnly);
+    }
 
     // A connection (an MCP server over HTTP) that has a key: to its own address, with its key (connections.ts).
     if (url.startsWith("/connection/")) return await proxyConnection(req, res, url.slice("/connection/".length), await loadKeys());
@@ -159,12 +169,20 @@ const server = http.createServer(async (req, res) => {
     // A service an add-on's code calls: to its own address, with its key (addon-services.ts).
     if (url.startsWith("/addon/")) return await proxyAddonService(req, res, url.slice("/addon/".length), await loadKeys());
 
-    const match = url.match(/^\/([a-z]+)(\/.*)?$/);
+    const githubKey = url.match(/^\/githubkey\/(\d{2})(\/.*)?$/);
+    const match = githubKey ? ["", "github", githubKey[2]] : url.match(/^\/([a-z]+)(\/.*)?$/);
     const provider = match ? PROVIDERS[match[1]] : undefined;
     if (!match || !provider) return sendJson(res, 404, { error: "Unknown provider prefix" });
 
     const keys = await loadKeys();
-    const realKey = (keys[provider.keyName] || "").trim();
+    // GitHub: the key the address names. One the user marked read only takes no request
+    // that could change anything, whatever its token allows.
+    const github = provider === PROVIDERS.github ? githubKeyOf(keys, githubKey?.[1] ?? "01") : null;
+    if (github?.readOnly && !["GET", "HEAD"].includes(req.method || "")) {
+      res.writeHead(403, { "content-type": "application/json", "x-hydra-read-only": "1" });
+      return void res.end(JSON.stringify({ error: "This GitHub key is read only in HydraOps." }));
+    }
+    const realKey = github ? github.token : (keys[provider.keyName] || "").trim();
     if (!realKey && !provider.optional) {
       return sendJson(res, 401, { error: `No API key stored for '${match[1]}'. Add it in HydraOps Config.` });
     }

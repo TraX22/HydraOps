@@ -4,7 +4,7 @@ The **Tools** section in the sidebar connects HydraOps to external services. Don
 
 Each tool is a card. The cards start **folded**, showing their name and one line; the arrow at the right of a card opens it to see and change its settings, and what you open stays open. The ON/OFF switch works on a folded card too.
 
-Today there are **Telegram** (talk to your agents from your phone), **GitHub**, **[Git](#git-commits-branches-and-pushes-to-github)** (commits, branches and pushes from the folders you choose), **[Hugging Face](#hugging-face-models-datasets-and-spaces)** (models, datasets and Spaces), **[Civitai](#civitai-models-trigger-words-and-example-settings)** (models, trigger words and example settings), **[Skills](#skills-know-how-for-the-agents)** (the know-how agents read when a task calls for it), **[Connections](#connections-ready-made-mcp-servers)** (apps and services the agents can drive) and **[X](#x-your-accounts-posted-to-with-your-approval)** (your X accounts). Discord, Signal and Reddit appear as "coming soon".
+Today there are **Telegram** (talk to your agents from your phone), **[GitHub](#github-one-key-per-agent)** (one key per agent, read only if you say so), **[Git](#git-commits-branches-and-pushes-to-github)** (commits, branches and pushes from the folders you choose), **[Hugging Face](#hugging-face-models-datasets-and-spaces)** (models, datasets and Spaces), **[Civitai](#civitai-models-trigger-words-and-example-settings)** (models, trigger words and example settings), **[Skills](#skills-know-how-for-the-agents)** (the know-how agents read when a task calls for it), **[Connections](#connections-ready-made-mcp-servers)** (apps and services the agents can drive) and **[X](#x-your-accounts-posted-to-with-your-approval)** (your X accounts). Discord, Signal and Reddit appear as "coming soon".
 
 ## Telegram: run your agents from your phone
 
@@ -538,6 +538,17 @@ When neither SearXNG nor DuckDuckGo answers, `web_search` tells the agent that t
 
 Brave, Exa, Tavily and Perplexity are services of their own, each with its free allowance and its prices: an agent that has one of them uses it whenever `web_search` is blocked.
 
+## GitHub: one key per agent
+
+With the **github** tools an agent works on GitHub's side: it reads repositories, files, issues and pull requests, searches, and opens issues or comments. What it may do is decided by a token you create on GitHub, and you can store several: **Tools → GitHub** has one row per key, named `github_key_01`, `github_key_02` and so on, and **Add key** adds the next one.
+
+- **A key is a tool you give an agent.** In the agent's tools, add `github_key_02`: the agent gets the github tools, and every call it makes goes out with that key. The row shows the account GitHub reports for the token and the agents that use the key. A profile that says only `github` (how it was written before there were several keys) uses `github_key_01`.
+- **One key per agent.** A profile that names two uses the first.
+- **Read only.** Tick it on a key and HydraOps itself refuses every write made with it (an issue, a comment, a push, any request that is not a read), whatever the token allows. The same token can be stored twice: once as it is, for the agent that writes code, and once read only, for the agent that writes the blog and only needs to know what happened. The stronger guarantee is still a token that GitHub itself limits to reading; the two together cost nothing.
+- **Numbers stay.** A key keeps its number, and the number of a key you remove is not given to another, so a profile never ends up pointing at a different account.
+
+Create each token at [github.com/settings/tokens](https://github.com/settings/tokens?type=beta): a fine-grained one, with the repositories and the permissions you want that agent to have. The tokens live only in the encrypted key store; the agents never see them. The [git tools](#git-commits-branches-and-pushes-to-github) use the same key as the agent's github tools.
+
 ## Git: commits, branches and pushes to GitHub
 
 With the **git** tools an agent uses the Git that is installed on your computer, inside the folders you choose: it sees what changed, commits, makes branches and sends the work to GitHub. They are apart from the **github** tools (GitHub's side: issues, pull requests, reading files there): an agent can have either without the other. Give an agent the three of them with one line, `git`, in its tools (**Agents → Tools**).
@@ -571,7 +582,7 @@ HydraOps' own data and key folders cannot be allowed, nor a folder that holds th
 
 ### 3. The GitHub token
 
-Committing needs no token: it happens on your computer. To push, pull or clone, HydraOps uses the token of **Tools → GitHub**, and works only with repositories on github.com.
+Committing needs no token: it happens on your computer. To push, pull or clone, HydraOps uses the agent's [GitHub key](#github-one-key-per-agent) (the one its tools name; `github_key_01` if they name none), and works only with repositories on github.com. A key marked read only pulls and clones, and does not push.
 
 Create a fine-grained token at [github.com/settings/tokens](https://github.com/settings/tokens?type=beta), choose the repositories it covers and, under *Repository permissions*, give it **Contents: Read and write** (read-only is enough to pull and clone). A classic token needs the `repo` scope.
 

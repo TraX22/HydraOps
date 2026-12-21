@@ -180,38 +180,69 @@
           </button>
         </div>
 
-        <!-- PAT -->
-        <div class="tool-field">
-          <label class="tool-label">
-            {{ 'herramientas.github.token' | translate }}
-            <span class="addon-badge" [class.key-ok]="g.tokenConfigured">
-              {{ (g.tokenConfigured ? 'herramientas.github.tokenSet' : 'herramientas.github.tokenMissing') | translate }}
-            </span>
-          </label>
-          <div class="addon-keyrow">
-            <input
-              type="password"
-              class="key-input"
-              autocomplete="off"
-              [placeholder]="'herramientas.github.tokenPlaceholder' | translate"
-              [value]="ghTokenInput()"
-              (input)="ghTokenInput.set($any($event.target).value)"
-              (focus)="onGhTokenFocus()"
-              (blur)="onGhTokenBlur()"
-              (keyup.enter)="saveGithubToken()"
-            />
-            <button class="btn-primary key-save" [disabled]="!ghTokenInput().trim() || ghTokenInput() === tokenMask" (click)="saveGithubToken()">
-              {{ 'common.save' | translate }}
-            </button>
-            @if (ghTokenSaved()) {
-              <span class="saved-msg">✓ {{ 'common.saved' | translate }}</span>
-            }
-            <a class="key-help" href="https://github.com/settings/tokens?type=beta" target="_blank" rel="noopener">
-              {{ 'herramientas.github.getToken' | translate }}
-            </a>
-          </div>
-          <p class="tool-hint">{{ 'herramientas.github.connectHint' | translate }}</p>
+        <!-- One row per key: an agent uses the key its tools profile names (github_key_01…) -->
+        <div class="gh-keys-head">
+          <p class="tool-hint">{{ 'herramientas.github.keysHint' | translate }}</p>
+          <button class="btn-secondary" data-gh="add-key" [disabled]="g.keys.length >= g.maxKeys" (click)="addGithubKey()">
+            + {{ 'herramientas.github.addKey' | translate }}
+          </button>
         </div>
+        @for (k of g.keys; track k.id) {
+          <div class="tool-field gh-key" [attr.data-gh-key]="k.id">
+            <label class="tool-label">
+              <code class="gh-key-name">{{ k.tool }}</code>
+              <span class="addon-badge" [class.key-ok]="k.configured">
+                {{ (k.configured ? 'herramientas.github.tokenSet' : 'herramientas.github.tokenMissing') | translate }}
+              </span>
+              @if (k.account) {
+                <span class="gh-key-account" data-gh="account">&#64;{{ k.account }}</span>
+              }
+              @if (k.readOnly) {
+                <span class="addon-badge gh-key-ro">{{ 'herramientas.github.readOnly' | translate }}</span>
+              }
+            </label>
+            <div class="addon-keyrow">
+              <input
+                type="password"
+                class="key-input"
+                autocomplete="off"
+                [placeholder]="'herramientas.github.tokenPlaceholder' | translate"
+                [value]="ghKeyValue(k)"
+                (input)="setGhKeyInput(k.id, $any($event.target).value)"
+                (focus)="onGhKeyFocus(k)"
+                (blur)="onGhKeyBlur(k)"
+                (keyup.enter)="saveGithubKey(k)"
+              />
+              <button class="btn-primary key-save" data-gh="save" [disabled]="!ghKeyTyped(k)" (click)="saveGithubKey(k)">
+                {{ 'common.save' | translate }}
+              </button>
+              @if (ghKeySaved() === k.id) {
+                <span class="saved-msg">✓ {{ 'common.saved' | translate }}</span>
+              }
+              <a class="key-help" href="https://github.com/settings/tokens?type=beta" target="_blank" rel="noopener">
+                {{ 'herramientas.github.getToken' | translate }}
+              </a>
+            </div>
+            @if (k.rejected || ghKeyRejected() === k.id) {
+              <p class="tool-hint folder-bad" data-gh="rejected">{{ 'herramientas.github.tokenRejected' | translate }}</p>
+            }
+            <div class="gh-key-foot">
+              <label class="gh-key-check" [title]="'herramientas.github.readOnlyHint' | translate">
+                <input type="checkbox" data-gh="read-only" [checked]="k.readOnly" (change)="toggleGithubKeyReadOnly(k)" />
+                {{ 'herramientas.github.readOnly' | translate }}
+              </label>
+              <span class="gh-key-agents" data-gh="agents">
+                {{ k.agents.length ? ('herramientas.github.usedBy' | translate: { agents: k.agents.join(', ') }) : ('herramientas.github.usedByNone' | translate) }}
+              </span>
+              @if (k.configured || $index > 1) {
+                <button class="gh-key-remove" data-gh="remove" (click)="removeGithubKey(k)" (blur)="ghKeyRemoving.set(null)">
+                  {{ (ghKeyRemoving() === k.id ? 'herramientas.github.removeConfirm' : 'herramientas.github.removeKey') | translate }}
+                </button>
+              }
+            </div>
+          </div>
+        }
+        <p class="tool-hint">{{ 'herramientas.github.connectHint' | translate }}</p>
       </div>
     }
 

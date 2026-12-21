@@ -9,7 +9,7 @@ import { WebSearchCardComponent } from './web-search-card/web-search-card.compon
 import { XCardComponent } from './x-card/x-card.component';
 import { GmailCardComponent } from './gmail-card/gmail-card.component';
 import { DriveCardComponent } from './drive-card/drive-card.component';
-import { ApiService, Agent, AppConfig, TelegramIntegration, GitHubIntegration, GitIntegration, HuggingFaceIntegration, CivitaiIntegration } from '../../services/api.service';
+import { ApiService, Agent, AppConfig, TelegramIntegration, GitHubIntegration, GitHubKey, GitIntegration, HuggingFaceIntegration, CivitaiIntegration } from '../../services/api.service';
 import { FoldCardDirective } from '../../shared/fold-card.directive';
 
 @Component({
@@ -33,8 +33,13 @@ export class HerramientasComponent implements OnInit {
   cfgSaved = signal(false);
   newAllowId = signal('');
 
-  ghTokenInput = signal('');
-  ghTokenSaved = signal(false);
+  /** What is typed in each GitHub key's box, by the key's number. */
+  ghKeyInputs = signal<Record<string, string>>({});
+  /** The key that was just saved, and the one whose token could not be saved. */
+  ghKeySaved = signal<string | null>(null);
+  ghKeyRejected = signal<string | null>(null);
+  /** The key whose removal waits for a second click. */
+  ghKeyRemoving = signal<string | null>(null);
 
   git = signal<GitIntegration | null>(null);
   /** The folders as typed, one per line. */
@@ -65,7 +70,6 @@ export class HerramientasComponent implements OnInit {
     });
     this.api.getGitHubIntegration().subscribe(g => {
       this.github.set(g);
-      if (g.tokenConfigured) this.ghTokenInput.set(this.tokenMask);
     });
     this.api.getGitIntegration().subscribe(g => {
       this.git.set(g);
@@ -94,8 +98,6 @@ export class HerramientasComponent implements OnInit {
   // if they left it empty and a token is still configured.
   onTokenFocus(): void { if (this.tokenInput() === this.tokenMask) this.tokenInput.set(''); }
   onTokenBlur(): void { if (!this.tokenInput().trim() && this.telegram()?.tokenConfigured) this.tokenInput.set(this.tokenMask); }
-  onGhTokenFocus(): void { if (this.ghTokenInput() === this.tokenMask) this.ghTokenInput.set(''); }
-  onGhTokenBlur(): void { if (!this.ghTokenInput().trim() && this.github()?.tokenConfigured) this.ghTokenInput.set(this.tokenMask); }
   onCvKeyFocus(): void { if (this.cvKeyInput() === this.tokenMask) this.cvKeyInput.set(''); }
   onCvKeyBlur(): void { if (!this.cvKeyInput().trim() && this.civitai()?.tokenConfigured) this.cvKeyInput.set(this.tokenMask); }
   onHfTokenFocus(): void { if (this.hfTokenInput() === this.tokenMask) this.hfTokenInput.set(''); }
@@ -115,15 +117,56 @@ export class HerramientasComponent implements OnInit {
     this.api.saveGitHubIntegration({ enabled }).subscribe();
   }
 
-  saveGithubToken(): void {
-    const value = this.ghTokenInput().trim();
-    if (!value || value === this.tokenMask) return; // mask = unchanged
+  // Each key is a row: its box shows dots when a token is stored and what is typed otherwise.
+  ghKeyValue(k: GitHubKey): string { return this.ghKeyInputs()[k.id] ?? (k.configured ? this.tokenMask : ''); }
+  ghKeyTyped(k: GitHubKey): string { return (this.ghKeyInputs()[k.id] ?? '').trim(); }
+  setGhKeyInput(id: string, value: string | null): void {
+    const next = { ...this.ghKeyInputs() };
+    if (value === null) delete next[id]; else next[id] = value;
+    this.ghKeyInputs.set(next);
+  }
+  onGhKeyFocus(k: GitHubKey): void { if (this.ghKeyInputs()[k.id] === undefined && k.configured) this.setGhKeyInput(k.id, ''); }
+  onGhKeyBlur(k: GitHubKey): void { if (!this.ghKeyTyped(k)) this.setGhKeyInput(k.id, null); }
+
+  private setGithubKeys(keys: GitHubKey[]): void {
+    this.patchGithub({ keys, tokenConfigured: keys.some(k => k.configured) });
+    // The Git card says whether any key is there.
+    const git = this.git();
+    if (git) this.git.set({ ...git, tokenConfigured: keys.some(k => k.configured) });
+  }
+
+  addGithubKey(): void {
+    this.api.addGitHubKey().subscribe(r => this.setGithubKeys(r.keys));
+  }
+
+  saveGithubKey(k: GitHubKey): void {
+    const token = this.ghKeyTyped(k);
+    if (!token) return;
     // Same firewall as the Telegram token: the PAT goes ONLY to the key store.
-    this.api.saveConfig({ githubToken: value } as Partial<AppConfig>).subscribe(() => {
-      this.patchGithub({ tokenConfigured: true });
-      this.ghTokenInput.set(this.tokenMask); // show dots, not an empty field
-      this.ghTokenSaved.set(true);
-      setTimeout(() => this.ghTokenSaved.set(false), 2000);
+    this.api.saveGitHubKey(k.id, { token }).subscribe({
+      next: r => {
+        this.setGithubKeys(r.keys);
+        this.setGhKeyInput(k.id, null);
+        this.ghKeyRejected.set(null);
+        this.ghKeySaved.set(k.id);
+        setTimeout(() => { if (this.ghKeySaved() === k.id) this.ghKeySaved.set(null); }, 2000);
+      },
+      error: () => this.ghKeyRejected.set(k.id),
+    });
+  }
+
+  toggleGithubKeyReadOnly(k: GitHubKey): void {
+    this.api.saveGitHubKey(k.id, { readOnly: !k.readOnly }).subscribe(r => this.setGithubKeys(r.keys));
+  }
+
+  /** Asked twice: agents that use the key are left without one. */
+  removeGithubKey(k: GitHubKey): void {
+    if (this.ghKeyRemoving() !== k.id) { this.ghKeyRemoving.set(k.id); return; }
+    this.ghKeyRemoving.set(null);
+    this.api.removeGitHubKey(k.id).subscribe(r => {
+      this.setGithubKeys(r.keys);
+      this.setGhKeyInput(k.id, null);
+      if (this.ghKeyRejected() === k.id) this.ghKeyRejected.set(null);
     });
   }
 

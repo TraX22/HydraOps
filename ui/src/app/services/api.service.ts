@@ -706,9 +706,27 @@ export interface TelegramIntegration {
   notifications?: { cron?: boolean; cronFailures?: boolean; heldActions?: boolean };
 }
 
+/** One of the user's GitHub keys: `tool` is what an agent's tools profile names to use it. */
+export interface GitHubKey {
+  id: string;
+  tool: string;
+  configured: boolean;
+  /** HydraOps itself refuses every write made with it, whatever the token allows. */
+  readOnly: boolean;
+  /** The account GitHub reports for the token. */
+  account?: string;
+  /** GitHub answered that it does not accept the token (missing a piece, expired or revoked). */
+  rejected?: boolean;
+  /** The agents whose profile points at this key. */
+  agents: string[];
+}
+
 export interface GitHubIntegration {
   enabled: boolean;
+  /** Whether any key holds a token. */
   tokenConfigured: boolean;
+  keys: GitHubKey[];
+  maxKeys: number;
 }
 
 /** A project: a folder with code, one agent and a chat of its own (the channel). */
@@ -1803,6 +1821,20 @@ export class ApiService {
 
   saveGitHubIntegration(cfg: Partial<GitHubIntegration>): Observable<void> {
     return this.http.post<void>(`${this.base}/system/integrations/github`, cfg);
+  }
+
+  /** One more GitHub key, empty. */
+  addGitHubKey(): Observable<{ id: string; keys: GitHubKey[] }> {
+    return this.http.post<{ id: string; keys: GitHubKey[] }>(`${this.base}/system/integrations/github/keys`, {});
+  }
+
+  /** A key's token (it goes to the key store and nowhere else) and whether it only reads. `tokenValid` false: GitHub did not accept it. */
+  saveGitHubKey(id: string, change: { token?: string; readOnly?: boolean }): Observable<{ tokenValid?: boolean; keys: GitHubKey[] }> {
+    return this.http.put<{ tokenValid?: boolean; keys: GitHubKey[] }>(`${this.base}/system/integrations/github/keys/${encodeURIComponent(id)}`, change);
+  }
+
+  removeGitHubKey(id: string): Observable<{ keys: GitHubKey[] }> {
+    return this.http.delete<{ keys: GitHubKey[] }>(`${this.base}/system/integrations/github/keys/${encodeURIComponent(id)}`);
   }
 
   // ── Projects ──

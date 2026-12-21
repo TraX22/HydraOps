@@ -1486,6 +1486,15 @@
       "tokenMissing": "Sem token",
       "tokenPlaceholder": "PAT fine-grained do GitHub",
       "getToken": "Criar um token",
+      "keysHint": "Cada chave é uma ferramenta que você dá a um agente no perfil dele (github_key_01, github_key_02…): uma com acesso total, outra só de leitura, ou outra conta.",
+      "addKey": "Adicionar chave",
+      "readOnly": "Somente leitura",
+      "readOnlyHint": "O HydraOps recusa toda escrita feita com esta chave (issues, comentários, push), permita o que permitir o token.",
+      "usedBy": "Usada por: {{agents}}",
+      "usedByNone": "Nenhum agente a usa",
+      "removeKey": "Remover",
+      "removeConfirm": "Remover esta chave?",
+      "tokenRejected": "O GitHub não aceitou este token. Confira se está completo e se não expirou.",
       "connectHint": "Use um token fine-grained e limite suas permissões e repositórios no GitHub. O token vive apenas no cofre de chaves cifrado; o agente nunca o vê. O que ele pode fazer é decidido pelo próprio token."
     },
     "git": {
@@ -1513,7 +1522,7 @@
         "missing": "A pasta não existe mais."
       },
       "github": "Token do GitHub",
-      "githubHint": "Push, pull e clone usam o token do cartão do GitHub acima; para fazer push ele precisa de “Contents: Read and write” no repositório. O agente nunca o vê. Um push sempre espera a sua aprovação.",
+      "githubHint": "Push, pull e clone usam a chave do GitHub do agente (o cartão do GitHub acima); para fazer push, o token precisa de “Contents: Read and write” no repositório e a chave não pode ser somente leitura. O agente nunca o vê. Um push sempre espera a sua aprovação.",
       "rejected": {
         "not_absolute": "“{{folder}}” não é um caminho completo (ex.: D:\\Projetos\\meu-jogo).",
         "not_found": "“{{folder}}” não existe.",

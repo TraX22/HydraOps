@@ -27,6 +27,7 @@ import {
   readLocalLlmEnv, scenesDir, skillsDir, resultsDir, myAddonsDir, readStore, writeStore, keystoreStatus,
   ADDON_SERVICES_REGISTRY_FILE, ADDON_SERVICE_NAME_RE, addonKeyName, addonServiceId, addonServiceRegistry, addonServiceUrl, addonServiceUrlProblem, isAddonKeyName, normalizeAddonServiceUrl, type AddonService,
   CONNECTIONS_REGISTRY_FILE, SECRET_NAME_RE, connectionBinding, connectionKeyName, connectionRegistry, connectionSecretsOf, insecureSecretUrl, isConnectionKeyName, isSecretLocal, localConnectionRegistry, secretRefsIn } from "@hydraops/config";
+import { GITHUB_KEY_MAX, addGithubKey, githubKeyIds, githubKeyOfProfile, githubKeyTool, githubKeysState, githubTokenName, isGithubKeyId, readGithubKeysMeta, writeGithubKeysMeta } from "@hydraops/config";
 import { createRequire } from "node:module";
 import { resolveLatestRelease, type LatestFailure } from "./latest-release.js";
 import { changedAppFiles, STATUS_ARGS } from "./update-check.js";
@@ -7024,7 +7025,148 @@ function integrationRoutes(slug: string, prefix: string, keyName: string, extra?
   });
 }
 
-integrationRoutes("github", "github", "GITHUB_TOKEN");
+// GitHub: several keys, each one an entry an agent's tools profile can name (github_key_01,
+// github_key_02…; see github-keys.ts in @hydraops/config). The card lists them with the
+// account GitHub reports for each, whether it only reads, and the agents that use it.
+const keyProxyBase = () => (process.env.KEY_PROXY_URL || "http://127.0.0.1:9099").replace(/\/$/, "");
+
+/** The account a key's token belongs to, asked through the key-proxy (the API never sends the token itself). */
+async function githubAccountOf(id: string): Promise<{ tokenValid?: boolean; account?: string }> {
+  try {
+    const r = await fetch(`${keyProxyBase()}/githubkey/${id}/user`, {
+      headers: { Accept: "application/vnd.github+json", "User-Agent": "HydraOps" },
+      signal: AbortSignal.timeout(6000),
+    });
+    if (r.status === 401) return { tokenValid: false };
+    if (!r.ok) return {};
+    const d: any = await r.json();
+    return { tokenValid: true, account: typeof d?.login === "string" ? d.login.slice(0, 100) : undefined };
+  } catch { return {}; }
+}
+
+/** The agents that work with each key: those whose profile gives them a GitHub or a Git tool. */
+async function agentsByGithubKey(): Promise<Record<string, string[]>> {
+  const out: Record<string, string[]> = {};
+  const dirs = await readdir(agentsDir, { withFileTypes: true }).catch(() => []);
+  for (const d of dirs) {
+    if (!d.isDirectory()) continue;
+    const declared = await readAgentRequestedTools(d.name);
+    if (!addonsRegistry.resolveAllowedToolNames(declared).some((n) => n.startsWith("github_") || n.startsWith("git_"))) continue;
+    (out[githubKeyOfProfile(declared)] ??= []).push(d.name.charAt(0).toUpperCase() + d.name.slice(1));
+  }
+  return out;
+}
+
+/** `rejected`: the keys whose token GitHub has just answered it does not accept. */
+async function githubKeysView(store: Record<string, string>, rejected: string[] = []) {
+  const meta = readGithubKeysMeta(store);
+  const agents = await agentsByGithubKey();
+  return githubKeysState(store).map((k) => ({
+    id: k.id,
+    tool: githubKeyTool(k.id),
+    configured: k.configured,
+    readOnly: k.readOnly,
+    ...(k.configured && meta.keys[k.id]?.account ? { account: meta.keys[k.id].account } : {}),
+    ...(k.configured && rejected.includes(k.id) ? { rejected: true } : {}),
+    agents: agents[k.id] ?? [],
+  }));
+}
+
+integrationRoutes("github", "github", "GITHUB_TOKEN", async (store) => {
+  // A key saved before its account was asked (the one from before there were several): asked once, and kept.
+  const meta = readGithubKeysMeta(store);
+  const unknown = githubKeysState(store).filter((k) => k.configured && !meta.keys[k.id]?.account);
+  let rejected: string[] = [];
+  if (unknown.length) {
+    const found = await Promise.all(unknown.map(async (k) => ({ id: k.id, ...(await githubAccountOf(k.id)) })));
+    rejected = found.filter((f) => f.tokenValid === false).map((f) => f.id);
+    if (found.some((f) => f.account)) {
+      const fresh = await loadKeyStore();
+      const m = readGithubKeysMeta(fresh);
+      for (const f of found) if (f.account) m.keys[f.id] = { ...(m.keys[f.id] ?? {}), account: f.account };
+      writeGithubKeysMeta(fresh, m);
+      await saveKeyStore(fresh);
+      store = fresh;
+    }
+  }
+  const keys = await githubKeysView(store, rejected);
+  return { tokenConfigured: keys.some((k) => k.configured), keys, maxKeys: GITHUB_KEY_MAX };
+});
+
+// One more key, empty: the next number.
+api.post("/system/integrations/github/keys", async (_req, res) => {
+  try {
+    const store = await loadKeyStore();
+    const id = addGithubKey(store);
+    if (!id) return res.status(400).json({ error: "too_many", max: GITHUB_KEY_MAX });
+    await saveKeyStore(store);
+    res.json({ id, keys: await githubKeysView(store) });
+  } catch (err: any) {
+    console.error("[api] POST /system/integrations/github/keys failed", err);
+    res.status(500).json({ error: "internal_error" });
+  }
+});
+
+// A key's token and whether it only reads. The token goes to the key store and nowhere else.
+api.put("/system/integrations/github/keys/:id", async (req, res) => {
+  try {
+    const id = String(req.params.id ?? "");
+    if (!isGithubKeyId(id)) return res.status(400).json({ error: "invalid_id" });
+    const store = await loadKeyStore();
+    if (!githubKeyIds(store).includes(id)) return res.status(404).json({ error: "not_found" });
+    const meta = readGithubKeysMeta(store);
+    const entry = { ...(meta.keys[id] ?? {}) };
+    let tokenChanged = false;
+    if (req.body?.token !== undefined) {
+      const token = typeof req.body.token === "string" ? req.body.token.trim() : "";
+      if (!isRealKeyValue(token) || token.length < 20 || token.length > 400 || /\s/.test(token)) return res.status(400).json({ error: "invalid_token" });
+      store[githubTokenName(id)] = token;
+      delete entry.account;
+      tokenChanged = true;
+    }
+    if (req.body?.readOnly !== undefined) {
+      if (req.body.readOnly === true) entry.readOnly = true; else delete entry.readOnly;
+    }
+    meta.keys[id] = entry;
+    writeGithubKeysMeta(store, meta);
+    await saveKeyStore(store);
+    let tokenValid: boolean | undefined;
+    if (tokenChanged) {
+      const who = await githubAccountOf(id);
+      tokenValid = who.tokenValid;
+      if (who.account) {
+        const fresh = await loadKeyStore();
+        const m = readGithubKeysMeta(fresh);
+        m.keys[id] = { ...(m.keys[id] ?? {}), account: who.account };
+        writeGithubKeysMeta(fresh, m);
+        await saveKeyStore(fresh);
+        return res.json({ tokenValid, keys: await githubKeysView(fresh) });
+      }
+    }
+    res.json({ ...(tokenValid !== undefined ? { tokenValid } : {}), keys: await githubKeysView(store, tokenValid === false ? [id] : []) });
+  } catch (err: any) {
+    console.error("[api] PUT /system/integrations/github/keys failed", err);
+    res.status(500).json({ error: "internal_error" });
+  }
+});
+
+// Takes a key's token away. The first two stay on the card, empty; another one leaves it, and its number is not used again.
+api.delete("/system/integrations/github/keys/:id", async (req, res) => {
+  try {
+    const id = String(req.params.id ?? "");
+    if (!isGithubKeyId(id)) return res.status(400).json({ error: "invalid_id" });
+    const store = await loadKeyStore();
+    const meta = readGithubKeysMeta(store);
+    delete store[githubTokenName(id)];
+    delete meta.keys[id];
+    writeGithubKeysMeta(store, meta);
+    await saveKeyStore(store);
+    res.json({ keys: await githubKeysView(store) });
+  } catch (err: any) {
+    console.error("[api] DELETE /system/integrations/github/keys failed", err);
+    res.status(500).json({ error: "internal_error" });
+  }
+});
 
 // Hugging Face: the card also shows which account the token belongs to, asked through the
 // key-proxy (the API never holds the token in a request of its own).
@@ -7090,10 +7232,10 @@ async function gitFolders(): Promise<string[]> {
 }
 // Whether Git (and Git LFS) is installed: asked once a minute at most.
 let gitInstalled: { at: number; v: { git: string | null; lfs: string | null } } | null = null;
-integrationRoutes("git", "git_", "GITHUB_TOKEN", async () => {
+integrationRoutes("git", "git_", "GITHUB_TOKEN", async (store) => {
   if (!gitInstalled || Date.now() - gitInstalled.at > 60_000) gitInstalled = { at: Date.now(), v: await gitVersions() };
   const folders = await gitFolders();
-  return { folders, folderStates: await gitFolderStates(folders), git: gitInstalled.v.git, lfs: gitInstalled.v.lfs };
+  return { tokenConfigured: githubKeysState(store).some((k) => k.configured), folders, folderStates: await gitFolderStates(folders), git: gitInstalled.v.git, lfs: gitInstalled.v.lfs };
 });
 
 api.post("/system/integrations/git/folders", async (req, res) => {

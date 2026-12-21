@@ -1486,6 +1486,15 @@
       "tokenMissing": "Nessun token",
       "tokenPlaceholder": "PAT fine-grained di GitHub",
       "getToken": "Crea un token",
+      "keysHint": "Ogni chiave è uno strumento che dai a un agente nel suo profilo (github_key_01, github_key_02…): una con accesso completo, una di sola lettura, o un altro account.",
+      "addKey": "Aggiungi chiave",
+      "readOnly": "Sola lettura",
+      "readOnlyHint": "HydraOps rifiuta ogni scrittura fatta con questa chiave (issue, commenti, push), qualunque cosa permetta il suo token.",
+      "usedBy": "Usata da: {{agents}}",
+      "usedByNone": "Nessun agente la usa",
+      "removeKey": "Rimuovi",
+      "removeConfirm": "Rimuovere questa chiave?",
+      "tokenRejected": "GitHub non ha accettato questo token. Controlla che sia completo e non sia scaduto.",
       "connectHint": "Usa un token fine-grained e limita permessi e repository su GitHub. Il token vive solo nell'archivio chiavi cifrato; l'agente non lo vede mai. Cosa può fare lo decide il token stesso."
     },
     "git": {
@@ -1513,7 +1522,7 @@
         "missing": "La cartella non esiste più."
       },
       "github": "Token di GitHub",
-      "githubHint": "Push, pull e clone usano il token della scheda GitHub qui sopra; per il push serve “Contents: Read and write” sul repository. L'agente non lo vede mai. Un push attende sempre la tua approvazione.",
+      "githubHint": "Push, pull e clone usano la chiave GitHub dell'agente (la scheda GitHub qui sopra); per il push il suo token ha bisogno di “Contents: Read and write” sul repository e la chiave non deve essere di sola lettura. L'agente non lo vede mai. Un push attende sempre la tua approvazione.",
       "rejected": {
         "not_absolute": "“{{folder}}” non è un percorso completo (es. D:\\Progetti\\il-mio-gioco).",
         "not_found": "“{{folder}}” non esiste.",

@@ -11,6 +11,7 @@ import type { ToolProgressSink } from './progress.js';
 import { createVaultTools, type TaskVault } from './vault.js';
 import { resolveTaskPathsInArgs } from './task-paths.js';
 import { hydraFor } from './hydra.js';
+import { githubKeyEntry } from '@hydraops/config';
 
 /**
  * Called once per tool invocation for usage tracking. `source` is native |
@@ -146,7 +147,9 @@ export class ToolRegistry {
    * non-empty, belong to an enabled server.
    */
   resolveAllowedToolNames(requested: string[], enabledMcpServers: string[] = []): string[] {
-    const norm = requested.map((r) => r.replace(/\s+/g, "_").toLowerCase()).filter(Boolean);
+    // `github_key_02` is one of the user's GitHub keys: it gives the github_* tools, which
+    // then work with that key (see native/github/keys.ts).
+    const norm = requested.map((r) => r.replace(/\s+/g, "_").toLowerCase()).filter(Boolean).map((c) => (githubKeyEntry(c) ? "github" : c));
     const named = (toolName: string) => norm.some((c) => toolName === c || toolName.startsWith(c + "_"));
 
     const allowed: string[] = [];
