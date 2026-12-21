@@ -283,7 +283,7 @@
         "command": "Comando",
         "env": "Variáveis",
         "writes": "Escreve em",
-        "files": {"intro": "A receita escreve estes arquivos nos volumes do serviço, ao instalar e a cada mudança. Leia-os: um script aqui é executado dentro do serviço.", "executable": "executável"},
+        "files": {"lines": "{{n}} linha(s); role para ler todas", "intro": "A receita escreve estes arquivos nos volumes do serviço, ao instalar e a cada mudança. Leia-os: um script aqui é executado dentro do serviço.", "executable": "executável"},
         "reason": "Para quê: {{reason}}",
         "image": "Imagem",
         "size": "Tamanho",

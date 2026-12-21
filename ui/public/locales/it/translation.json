@@ -283,7 +283,7 @@
         "command": "Comando",
         "env": "Variabili",
         "writes": "Scrive in",
-        "files": {"intro": "La ricetta scrive questi file nei volumi del servizio, all'installazione e a ogni modifica. Leggili: uno script qui viene eseguito dentro il servizio.", "executable": "eseguibile"},
+        "files": {"lines": "{{n}} riga/righe; scorri per leggerle tutte", "intro": "La ricetta scrive questi file nei volumi del servizio, all'installazione e a ogni modifica. Leggili: uno script qui viene eseguito dentro il servizio.", "executable": "eseguibile"},
         "reason": "Perché: {{reason}}",
         "image": "Immagine",
         "size": "Dimensione",

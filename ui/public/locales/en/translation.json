@@ -283,7 +283,7 @@
         "command": "Command",
         "env": "Variables",
         "writes": "Writes to",
-        "files": {"intro": "The recipe writes these files into the service's volumes, at install and at every change. Read them: a script here runs inside the service.", "executable": "executable"},
+        "files": {"lines": "{{n}} line(s); scroll to read them all", "intro": "The recipe writes these files into the service's volumes, at install and at every change. Read them: a script here runs inside the service.", "executable": "executable"},
         "reason": "Why: {{reason}}",
         "image": "Image",
         "size": "Size",

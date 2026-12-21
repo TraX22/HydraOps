@@ -4837,7 +4837,8 @@ api.get("/services", servicesLimiter, async (req, res) => {
       // An installed service's record carries its connection as the recipe wrote it, headers included.
       installed: forAgent ? installed.map(({ connection, ...s }) => ({ ...s, ...(connection ? { connection: { path: connection.path } } : {}) })) : installed, installing: installsInProgress(),
       // for=agent is how services_list asks: what a recipe's writer typed in its variables may be a key, and is not shown to an agent.
-      mine: (await myRecipes()).map((kept) => { const r: any = myRecipeView(kept); return forAgent && r.recipe ? { ...r, recipe: recipeForAgent(r.recipe, kept.agentFiles) } : r; }) });
+      // One recipe that cannot be shown does not take the list with it.
+      mine: (await myRecipes()).map((kept) => { try { const r: any = myRecipeView(kept); return forAgent && r.recipe ? { ...r, recipe: recipeForAgent(r.recipe, kept.agentFiles) } : r; } catch { return { id: kept.id, savedAt: kept.savedAt, by: kept.by ?? "user", recipe: null, problem: "this recipe could not be read", needsNewer: false }; } }) });
   } catch (e: any) { sendServiceError(res, e, "listing services"); }
 });
 

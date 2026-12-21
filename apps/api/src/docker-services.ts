@@ -425,12 +425,16 @@ export function parseServiceManifest(raw: unknown, folder?: string, origin: Reci
   const files: Record<string, string> = {}, inline: Record<string, InlineFile> = {};
   for (const [dest, src] of Object.entries(listed) as [string, any][]) {
     const [vol, ...rest] = dest.split("/");
-    if (!(vol in volumes) || !rest.length || rest.some((p) => !p || p === "." || p === "..") || !/^[\w.\/-]{1,200}$/.test(dest)) return { error: `files: "${dest}" must be <volume>/<path> of a declared volume` };
+    if (!Object.hasOwn(volumes, vol) || !rest.length || rest.some((p) => !p || p === "." || p === "..") || !/^[\w.\/-]{1,200}$/.test(dest)) return { error: `files: "${dest}" must be <volume>/<path> of a declared volume` };
     if (src && typeof src === "object" && !Array.isArray(src)) {
       if (Object.keys(src).some((k) => k !== "content" && k !== "executable")) return { error: `files: "${dest}" takes content and executable only` };
       if (typeof src.content !== "string" || !src.content.length || src.content.length > 24_000 || src.content.includes("\0")) return { error: `files: "${dest}" needs its text in content (24,000 characters at most)` };
       if (src.executable !== undefined && typeof src.executable !== "boolean") return { error: `files: "${dest}": executable must be true or false` };
-      inline[dest] = { content: fileText(src.content), executable: src.executable === true };
+      const text = fileText(src.content);
+      // The user approves this text by reading it: nothing in it may be invisible, change the order it is read in, or sit far off to the right.
+      if (HIDDEN_CHARS.test(text)) return { error: `files: "${dest}" has a control or invisible character (only tabs and line ends are taken)` };
+      if (/[ \t]{200,}/.test(text)) return { error: `files: "${dest}" has a run of 200 or more blanks` };
+      inline[dest] = { content: text, executable: src.executable === true };
       continue;
     }
     if (own) return { error: `files: "${dest}" must be written out, as { "content": "...", "executable": true }: only a recipe of the catalog has a folder of files` };
@@ -469,6 +473,8 @@ export interface InlineFile { content: string; executable: boolean }
 export const fileText = (text: string): string => text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
 /** What tells one text of a file from another, for knowing whether an agent wrote the one that is kept. */
 export const fileSha = (text: string): string => createHash("sha256").update(fileText(text)).digest("hex");
+/** Control characters other than tab and line end, zero-width and direction marks, and the Unicode line separators. */
+const HIDDEN_CHARS = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202F\u2060-\u206F\uFEFF\uFFF9-\uFFFB]/;
 /** Every file a recipe writes, as "<volume>/<path>". */
 const destsOf = (m: ServiceManifest): string[] => [...Object.keys(m.files), ...Object.keys(m.inline ?? {})];
 

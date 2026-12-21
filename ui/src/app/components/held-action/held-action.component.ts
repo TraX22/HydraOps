@@ -385,7 +385,7 @@ import { IconComponent } from '../icon/icon.component';
                 <div data-service="files">
                   <p class="post-extra">{{ 'chat.held.service.files.intro' | translate }}</p>
                   @for (f of m.files; track f.path) {
-                    <div class="svc-file"><code class="browser-url">{{ f.at }}</code>@if (f.executable) { <span class="svc-file-x">{{ 'chat.held.service.files.executable' | translate }}</span> }</div>
+                    <div class="svc-file"><code class="browser-url">{{ f.at }}</code>@if (f.executable) { <span class="svc-file-x">{{ 'chat.held.service.files.executable' | translate }}</span> } <span class="svc-file-x" data-service="file-lines">{{ 'chat.held.service.files.lines' | translate:{ n: lineCount(f.content) } }}</span></div>
                     <pre class="svc-file-text">{{ f.content }}</pre>
                   }
                 </div>
@@ -530,7 +530,7 @@ import { IconComponent } from '../icon/icon.component';
     .confirm-list code { overflow-wrap: anywhere; }
     .svc-file { margin: 6px 0 2px; font-size: 12px; color: var(--text-secondary); }
     .svc-file-x { margin-left: 6px; }
-    .svc-file-text { margin: 0 0 6px; padding: 8px 10px; max-height: 260px; overflow: auto; white-space: pre; font-family: var(--font-mono, monospace); font-size: 11.5px; line-height: 1.45; color: var(--text-primary); background: var(--bg-tertiary, rgba(127, 127, 127, 0.12)); border: 1px solid var(--border-color, rgba(127, 127, 127, 0.3)); border-radius: 6px; }
+    .svc-file-text { margin: 0 0 6px; padding: 8px 10px; max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono, monospace); font-size: 11.5px; line-height: 1.45; color: var(--text-primary); background: var(--bg-tertiary, rgba(127, 127, 127, 0.12)); border: 1px solid var(--border-color, rgba(127, 127, 127, 0.3)); border-radius: 6px; }
     .post-act { margin: 4px 0 2px; color: var(--text-primary); font-size: 13.5px; }
     .post-when { margin: 0; display: flex; align-items: center; gap: 6px; color: var(--text-primary); font-size: 12.5px; }
     .post-when app-icon { font-size: 14px; color: var(--accent); }
@@ -700,8 +700,11 @@ export class HeldActionComponent implements OnInit {
     return out;
   }
 
+  lineCount(text: string | undefined): number { return (text ?? '').replace(/\n$/, '').split('\n').length; }
   serviceBlocked(): boolean {
     const p = this.servicePreview();
+    // Nothing to read is nothing to approve: while the recipe's reading has not arrived, or it failed, Approve stays off.
+    if (this.serviceCall && this.action.status === 'pending' && !p) return true;
     return !!this.serviceCall && !!p && (!!p.problem || !!p.already || (!!p.engine && !p.engine.available));
   }
   /** A create_addon call: the add-on an agent proposes. The card shows it whole from the server's reading of it. */

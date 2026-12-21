@@ -283,7 +283,7 @@
         "command": "Comando",
         "env": "Variables",
         "writes": "Escribe en",
-        "files": {"intro": "La receta escribe estos archivos en los volúmenes del servicio, al instalarlo y en cada cambio. Leelos: un script de acá se ejecuta dentro del servicio.", "executable": "ejecutable"},
+        "files": {"lines": "{{n}} línea(s); desplazate para leerlas todas", "intro": "La receta escribe estos archivos en los volúmenes del servicio, al instalarlo y en cada cambio. Leelos: un script de acá se ejecuta dentro del servicio.", "executable": "ejecutable"},
         "reason": "Para qué: {{reason}}",
         "image": "Imagen",
         "size": "Tamaño",
