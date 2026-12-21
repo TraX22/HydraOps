@@ -1480,13 +1480,22 @@
     },
     "github": {
       "name": "GitHub",
-      "description": "Deja que los agentes trabajen con tus repositorios de GitHub.",
+      "description": "Dejá que los agentes trabajen con tus repositorios de GitHub.",
       "token": "Token de acceso (PAT)",
       "tokenSet": "Token configurado",
       "tokenMissing": "Sin token",
       "tokenPlaceholder": "Fine-grained PAT de GitHub",
       "getToken": "Crear un token",
-      "connectHint": "Usa un token fine-grained y acota sus permisos y repos en GitHub. El token vive solo en el almacén de claves cifrado; nunca lo ve el agente. Lo que puede hacer lo decide el propio token."
+      "keysHint": "Cada llave es una herramienta que le das a un agente en su perfil (github_key_01, github_key_02…): una con acceso total, otra de solo lectura, u otra cuenta.",
+      "addKey": "Agregar llave",
+      "readOnly": "Solo lectura",
+      "readOnlyHint": "HydraOps rechaza toda escritura hecha con esta llave (issues, comentarios, push), permita lo que permita su token.",
+      "usedBy": "La usan: {{agents}}",
+      "usedByNone": "Ningún agente la usa",
+      "removeKey": "Quitar",
+      "removeConfirm": "¿Quitar esta llave?",
+      "tokenRejected": "GitHub no aceptó este token. Revisá que esté completo y que no haya vencido.",
+      "connectHint": "Usá un token fine-grained y acotá sus permisos y repos en GitHub. El token vive solo en el almacén de claves cifrado; nunca lo ve el agente. Lo que puede hacer lo decide el propio token."
     },
     "git": {
       "name": "Git",
@@ -1513,7 +1522,7 @@
         "missing": "La carpeta ya no existe."
       },
       "github": "Token de GitHub",
-      "githubHint": "Push, pull y clone usan el token de la tarjeta de GitHub de arriba; para hacer push necesita “Contents: Read and write” sobre el repositorio. El agente nunca lo ve. Un push siempre espera tu aprobación.",
+      "githubHint": "Push, pull y clone usan la llave de GitHub del agente (la tarjeta de GitHub de arriba); para hacer push, su token necesita “Contents: Read and write” sobre el repositorio y la llave no puede ser de solo lectura. El agente nunca lo ve. Un push siempre espera tu aprobación.",
       "rejected": {
         "not_absolute": "“{{folder}}” no es una ruta completa (p. ej. D:\\Proyectos\\mi-juego).",
         "not_found": "“{{folder}}” no existe.",

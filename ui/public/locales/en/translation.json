@@ -1486,6 +1486,15 @@
       "tokenMissing": "No token",
       "tokenPlaceholder": "GitHub fine-grained PAT",
       "getToken": "Create a token",
+      "keysHint": "Each key is a tool you give an agent in its profile (github_key_01, github_key_02…): one with full access, one that only reads, or another account.",
+      "addKey": "Add key",
+      "readOnly": "Read only",
+      "readOnlyHint": "HydraOps refuses every write made with this key (issues, comments, pushes), whatever its token allows.",
+      "usedBy": "Used by: {{agents}}",
+      "usedByNone": "No agent uses it",
+      "removeKey": "Remove",
+      "removeConfirm": "Remove this key?",
+      "tokenRejected": "GitHub did not accept this token. Check that it is whole and has not expired.",
       "connectHint": "Use a fine-grained token and scope its permissions and repos on GitHub. The token lives only in the encrypted key store; the agent never sees it. What it can do is decided by the token itself."
     },
     "git": {
@@ -1513,7 +1522,7 @@
         "missing": "The folder is no longer there."
       },
       "github": "GitHub token",
-      "githubHint": "Push, pull and clone use the token of the GitHub card above; to push, it needs “Contents: Read and write” on the repository. The agent never sees it. A push always waits for your approval.",
+      "githubHint": "Push, pull and clone use the agent's GitHub key (the GitHub card above); to push, its token needs “Contents: Read and write” on the repository and the key must not be read only. The agent never sees it. A push always waits for your approval.",
       "rejected": {
         "not_absolute": "“{{folder}}” is not a full path (e.g. D:\\Projects\\my-game).",
         "not_found": "“{{folder}}” does not exist.",

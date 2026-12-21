@@ -11,6 +11,8 @@ interface ToolOption {
   name: string;
   description: string;
   group: 'addons' | 'integrations' | 'mcp';
+  /** Known, so its tag is not shown as a typo, but not offered in the list. */
+  hidden?: boolean;
 }
 import { groupModels, modelLabel } from '../../shared/model-groups';
 import { AgentsService } from '../../services/agents.service';
@@ -297,7 +299,9 @@ export class AgentsComponent implements OnInit {
   toolTags = signal<string[]>([]);
   toolsFilter = signal('');
   toolsDropdownOpen = signal(false);
-  private addonOptions = signal<ToolOption[]>([]);
+  private nativeOptions = signal<ToolOption[]>([]);
+  private githubKeyOptions = signal<ToolOption[]>([]);
+  private addonOptions = computed<ToolOption[]>(() => [...this.nativeOptions(), ...this.githubKeyOptions()]);
   private mcpOptions = signal<ToolOption[]>([]);
 
   private static readonly TOOL_GROUP_LABELS: Record<ToolOption['group'], string> = {
@@ -313,8 +317,9 @@ export class AgentsComponent implements OnInit {
         // send_to_telegram belongs with the external connectors, like GitHub
         group: a.name === 'send_to_telegram' ? 'integrations' as const : 'addons' as const,
       }));
-      // `github` is a prefix grant: one tag enables every github_* tool
-      opts.push({ name: 'github', description: 'GitHub (github_*)', group: 'integrations' });
+      // `github` is how a profile gave the github_* tools before there were several keys; it
+      // means the first key. The keys themselves are offered below (loadGithubKeys).
+      opts.push({ name: 'github', description: 'GitHub (github_*), with github_key_01', group: 'integrations', hidden: true });
       // `git` grants git_read, git_write and git_sync; it does not grant the github_* tools, nor they it.
       opts.push({ name: 'git', description: 'Git (git_*)', group: 'integrations' });
       opts.push({ name: 'huggingface', description: 'Hugging Face (huggingface_*)', group: 'integrations' });
@@ -326,7 +331,15 @@ export class AgentsComponent implements OnInit {
       opts.push({ name: 'create_addon', description: 'Create add-ons (needs your approval)', group: 'integrations' });
       // `services` grants services_list and services_install (every install waits for the user).
       opts.push({ name: 'services', description: 'Docker services (services_*; installing needs your approval)', group: 'integrations' });
-      this.addonOptions.set(opts);
+      this.nativeOptions.set(opts);
+    });
+    // One tag per GitHub key the user stored: it gives the github_* tools, working with that key.
+    this.api.getGitHubIntegration().subscribe(g => {
+      this.githubKeyOptions.set((g.keys ?? []).filter(k => k.configured).map(k => ({
+        name: k.tool,
+        description: `GitHub (github_*)${k.account ? ` · @${k.account}` : ''}${k.readOnly ? ' · read only' : ''}`,
+        group: 'integrations' as const,
+      })));
     });
     this.api.getMcpStatus().subscribe(r => {
       this.mcpOptions.set(r.servers.map(s => ({
@@ -377,6 +390,7 @@ export class AgentsComponent implements OnInit {
     const groups: { group: ToolOption['group']; options: ToolOption[] }[] = [];
     for (const group of ['addons', 'integrations', 'mcp'] as const) {
       const options = all.filter(o => o.group === group
+        && !o.hidden
         && !tags.has(this.normTool(o.name))
         && (!filter || this.normTool(o.name).includes(filter)));
       if (options.length) groups.push({ group, options });
@@ -386,6 +400,10 @@ export class AgentsComponent implements OnInit {
 
   addToolTag(name: string): void {
     if (this.isSelected(name)) return;
+    // One GitHub key per agent: a key takes the place of another one and of `github`, the way
+    // a profile named the tools before there were several keys.
+    const isKey = (t: string) => /^github_key_\d+$/.test(this.normTool(t));
+    if (isKey(name)) this.toolTags.update(t => t.filter(x => !isKey(x) && this.normTool(x) !== 'github'));
     this.toolTags.update(t => [...t, name]);
     this.toolsFilter.set('');
     // The option button just clicked is gone: keep the cursor in the filter for the next one (and for Escape)

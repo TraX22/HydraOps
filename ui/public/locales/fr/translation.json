@@ -1486,6 +1486,15 @@
       "tokenMissing": "Aucun jeton",
       "tokenPlaceholder": "PAT fine-grained de GitHub",
       "getToken": "Créer un jeton",
+      "keysHint": "Chaque clé est un outil que vous donnez à un agent dans son profil (github_key_01, github_key_02…) : une avec accès complet, une en lecture seule, ou un autre compte.",
+      "addKey": "Ajouter une clé",
+      "readOnly": "Lecture seule",
+      "readOnlyHint": "HydraOps refuse toute écriture faite avec cette clé (issues, commentaires, push), quoi que permette son jeton.",
+      "usedBy": "Utilisée par : {{agents}}",
+      "usedByNone": "Aucun agent ne l'utilise",
+      "removeKey": "Retirer",
+      "removeConfirm": "Retirer cette clé ?",
+      "tokenRejected": "GitHub n'a pas accepté ce jeton. Vérifiez qu'il est complet et qu'il n'a pas expiré.",
       "connectHint": "Utilisez un jeton fine-grained et limitez ses permissions et dépôts sur GitHub. Le jeton ne vit que dans le coffre de clés chiffré ; l'agent ne le voit jamais. Ce qu'il peut faire est décidé par le jeton lui-même."
     },
     "git": {
@@ -1513,7 +1522,7 @@
         "missing": "Le dossier n'existe plus."
       },
       "github": "Jeton GitHub",
-      "githubHint": "Push, pull et clone utilisent le jeton de la carte GitHub ci-dessus ; pour un push, il lui faut « Contents: Read and write » sur le dépôt. L'agent ne le voit jamais. Un push attend toujours votre approbation.",
+      "githubHint": "Push, pull et clone utilisent la clé GitHub de l'agent (la carte GitHub ci-dessus) ; pour un push, son jeton a besoin de « Contents: Read and write » sur le dépôt et la clé ne doit pas être en lecture seule. L'agent ne le voit jamais. Un push attend toujours votre approbation.",
       "rejected": {
         "not_absolute": "« {{folder}} » n'est pas un chemin complet (p. ex. D:\\Projets\\mon-jeu).",
         "not_found": "« {{folder}} » n'existe pas.",

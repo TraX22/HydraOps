@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { realpath, stat, readdir } from "node:fs/promises";
 import path from "node:path";
+import { proxyBase } from "../github/keys.js";
 
 // What the git tools share: running the Git that is installed on this computer, the folders
 // the user allowed, and how a GitHub remote is reached.
@@ -166,7 +167,7 @@ export async function resolveDir(repo: unknown, folders: string[], mayNotExist =
 const firstLines = (s: string, n = 12) => s.trim().split(/\r?\n/).slice(0, n).join("\n");
 
 /** Git's words with the key-proxy's address read back as GitHub's: the agent works with GitHub, not with the proxy. */
-export const asGitHub = (s: string) => s.replace(/https?:\/\/(?:127\.0\.0\.1|localhost):\d+\/githubgit\//g, "https://github.com/");
+export const asGitHub = (s: string) => s.replace(/https?:\/\/(?:127\.0\.0\.1|localhost):\d+\/githubgit(?:key\/\d{2})?\//g, "https://github.com/");
 
 /** Why a command failed, as Git said it. */
 export function gitFail(r: GitRun): string {
@@ -269,22 +270,12 @@ export function parseGithubRemote(url: string): { owner: string; repo: string } 
 
 export const githubUrl = (g: { owner: string; repo: string }) => `https://github.com/${g.owner}/${g.repo}.git`;
 
-const proxyBase = () => (process.env.KEY_PROXY_URL || "http://127.0.0.1:9099").trim().replace(/\/$/, "");
-/** Where the key-proxy answers for a GitHub repository's Git traffic. */
-export const proxyGitUrl = (g: { owner: string; repo: string }) => `${proxyBase()}/githubgit/${g.owner}/${g.repo}.git`;
+/** Where the key-proxy answers for a GitHub repository's Git traffic, with one of the user's GitHub keys. */
+export const proxyGitUrl = (g: { owner: string; repo: string }, key: string) => `${proxyBase()}/githubgitkey/${key}/${g.owner}/${g.repo}.git`;
 
-/** For one command only: `address` is reached through the key-proxy, and no other proxy is on the way. */
-export const viaProxy = (address: string, g: { owner: string; repo: string }) =>
-  ["-c", `url.${proxyGitUrl(g)}.insteadOf=${address}`, "-c", "http.proxy="];
-
-/** Whether a GitHub token is stored in HydraOps (the key-proxy tells which services have one, never the value). */
-export async function githubConnected(): Promise<boolean> {
-  try {
-    const r = await fetch(`${proxyBase()}/health`, { signal: AbortSignal.timeout(5000) });
-    const d: any = await r.json();
-    return Array.isArray(d?.configured) && d.configured.includes("github");
-  } catch { return false; }
-}
+/** For one command only: `address` is reached through the key-proxy with that key, and no other proxy is on the way. */
+export const viaProxy = (address: string, g: { owner: string; repo: string }, key: string) =>
+  ["-c", `url.${proxyGitUrl(g, key)}.insteadOf=${address}`, "-c", "http.proxy="];
 
 const REMOTE_NAME = /^[A-Za-z0-9][\w.-]*$/;
 /** An address as it may be shown: no user name or password in it. */
@@ -293,7 +284,7 @@ export const shownUrl = (u: string) => u.replace(/^([a-z]+:\/\/)[^@/\s]+@/i, "$1
 export interface RemoteTarget { remote: string; github: { owner: string; repo: string }; config: string[] }
 
 /** The GitHub repository a remote of `dir` points at, and the rewrite that reaches it through the key-proxy. */
-export async function remoteTarget(dir: string, remote: unknown): Promise<RemoteTarget | { error: string }> {
+export async function remoteTarget(dir: string, remote: unknown, githubKey: string): Promise<RemoteTarget | { error: string }> {
   const name = typeof remote === "string" && remote.trim() ? remote.trim() : "origin";
   if (!REMOTE_NAME.test(name)) return { error: `"${name}" is not a remote's name.` };
   const config: string[] = [];
@@ -309,7 +300,7 @@ export async function remoteTarget(dir: string, remote: unknown): Promise<Remote
       const g = parseGithubRemote(u);
       if (!g) return { error: `The remote "${name}" is ${shownUrl(u)}, which is not on github.com. This tool only exchanges commits with GitHub.` };
       if (!github) github = g;
-      config.push(...viaProxy(u, g));
+      config.push(...viaProxy(u, g, githubKey));
     }
   }
   return { remote: name, github: github!, config };
@@ -353,7 +344,8 @@ export async function pushPreview(args: any, folders: string[]): Promise<PushPre
   const dir = top.top;
   const branch = typeof args?.branch === "string" && args.branch.trim() ? args.branch.trim() : await currentBranch(dir);
   if (!branch || !(await validBranch(dir, branch))) return { error: "No branch to push." };
-  const target = await remoteTarget(dir, args?.remote);
+  // Nothing is sent here: the key only matters to the command that pushes.
+  const target = await remoteTarget(dir, args?.remote, "01");
   if ("error" in target) return target;
   const tracking = `refs/remotes/${target.remote}/${branch}`;
   const known = (await runGit(dir, ["rev-parse", "--verify", "-q", tracking])).code === 0;

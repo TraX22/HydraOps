@@ -1,12 +1,14 @@
 import { z } from "zod";
-import { HydraTool } from "../../types.js";
+import { HydraTool, ToolContext } from "../../types.js";
+import { githubKeyOfAgent, noToken, readOnlyKey, proxyBase, NO_AGENT } from "./keys.js";
 
 // github — work with a developer's GitHub through the official REST API.
 //
 // SECURITY: the fine-grained Personal Access Token is NEVER seen by the worker.
-// Every call goes to the local key-proxy (KEY_PROXY_URL) under the /github/…
-// prefix; the proxy injects `Authorization: Bearer <PAT>` from the key store at
-// the network boundary. What the agent can actually do is governed by the PAT's
+// Every call goes to the local key-proxy (KEY_PROXY_URL) under /githubkey/<number>/…,
+// the key the user gave this agent in its tools profile (see ./keys.ts); the proxy
+// injects `Authorization: Bearer <PAT>` from the key store at the network boundary,
+// and refuses a write for a key the user marked read only. What the agent can actually do is governed by the PAT's
 // scope on GitHub's side (read-only, specific repos, etc.), enforced by GitHub —
 // so a write with a read-only token simply returns 403. The token is connected
 // in Herramientas → GitHub. The guard additionally redacts GitHub token shapes
@@ -15,10 +17,6 @@ import { HydraTool } from "../../types.js";
 // Long outputs go whole to the task vault (see ../../vault.ts); this only stops a runaway one.
 const MAX_OUTPUT = 200_000;
 const UA = "HydraOps";
-
-function proxyBase(): string {
-  return (process.env.KEY_PROXY_URL || "http://127.0.0.1:9099").trim().replace(/\/$/, "");
-}
 
 function cap(s: string): string {
   if (s.length <= MAX_OUTPUT) return s;
@@ -32,9 +30,23 @@ interface GhResult {
   error?: string;
 }
 
-// One call to the GitHub REST API through the key-proxy. `path` starts with "/".
-async function ghRequest(method: string, path: string, body?: unknown): Promise<GhResult> {
-  const url = `${proxyBase()}/github${path.startsWith("/") ? path : "/" + path}`;
+// One call to the GitHub REST API through the key-proxy, with the calling agent's key.
+// `path` starts with "/".
+async function ghRequest(context: ToolContext | undefined, method: string, path: string, body?: unknown): Promise<GhResult> {
+  const key = await githubKeyOfAgent(context?.agentId);
+  if (!key) return { ok: false, status: 0, error: NO_AGENT };
+  const prefix = `/githubkey/${key}`;
+  let url: string;
+  try {
+    // A path is the model's text. Resolved the way fetch will resolve it, it must still be
+    // under this agent's key: "/../" would otherwise reach another key, or another service
+    // the key-proxy holds a key for.
+    const target = new URL(`${proxyBase()}${prefix}${path.startsWith("/") ? path : "/" + path}`);
+    if (!target.pathname.startsWith(`${prefix}/`) || target.origin !== new URL(proxyBase()).origin) throw new Error("outside");
+    url = target.toString();
+  } catch {
+    return { ok: false, status: 0, error: "That is not a path of the GitHub API. Give one that starts with '/', e.g. /repos/owner/name/commits." };
+  }
   try {
     const res = await fetch(url, {
       method,
@@ -49,7 +61,10 @@ async function ghRequest(method: string, path: string, body?: unknown): Promise<
     });
 
     if (res.status === 401) {
-      return { ok: false, status: 401, error: "GitHub is not connected. Add a Personal Access Token in HydraOps → Herramientas → GitHub." };
+      return { ok: false, status: 401, error: noToken(key) };
+    }
+    if (res.status === 403 && res.headers.get("x-hydra-read-only") === "1") {
+      return { ok: false, status: 403, error: readOnlyKey(key) };
     }
     if (res.status === 403 || res.status === 404) {
       // 403 is usually a scope/permission problem (or rate limit); 404 can also be
@@ -116,9 +131,9 @@ export const githubListReposTool: HydraTool = {
     sort: z.enum(["created", "updated", "pushed", "full_name"]).optional(),
     per_page: z.number().int().min(1).max(100).optional().describe("Max repos to return (default 30)."),
   }),
-  execute: async ({ owner, sort, per_page }) => {
+  execute: async ({ owner, sort, per_page }, context) => {
     const path = owner ? `/users/${owner}/repos` : "/user/repos";
-    const r = await ghRequest("GET", `${path}${qs({ sort, per_page })}`);
+    const r = await ghRequest(context, "GET", `${path}${qs({ sort, per_page })}`);
     return out(r, (d) => (Array.isArray(d) ? d.map(repoBrief) : d));
   },
 };
@@ -131,8 +146,8 @@ export const githubGetFileTool: HydraTool = {
     owner: z.string(), repo: z.string(), path: z.string().describe("File path within the repo, e.g. src/index.ts"),
     ref: z.string().optional().describe("Branch, tag or commit SHA. Defaults to the default branch."),
   }),
-  execute: async ({ owner, repo, path, ref }) => {
-    const r = await ghRequest("GET", `/repos/${owner}/${repo}/contents/${path}${qs({ ref })}`);
+  execute: async ({ owner, repo, path, ref }, context) => {
+    const r = await ghRequest(context, "GET", `/repos/${owner}/${repo}/contents/${path}${qs({ ref })}`);
     if (!r.ok) return r.error as string;
     const d = r.data;
     if (d?.type !== "file" || typeof d.content !== "string") {
@@ -154,8 +169,8 @@ export const githubListIssuesTool: HydraTool = {
     assignee: z.string().optional(),
     per_page: z.number().int().min(1).max(100).optional(),
   }),
-  execute: async ({ owner, repo, state, labels, assignee, per_page }) => {
-    const r = await ghRequest("GET", `/repos/${owner}/${repo}/issues${qs({ state, labels, assignee, per_page })}`);
+  execute: async ({ owner, repo, state, labels, assignee, per_page }, context) => {
+    const r = await ghRequest(context, "GET", `/repos/${owner}/${repo}/issues${qs({ state, labels, assignee, per_page })}`);
     return out(r, (d) => (Array.isArray(d) ? d.filter((i: any) => !i.pull_request).map(issueBrief) : d));
   },
 };
@@ -168,12 +183,12 @@ export const githubGetIssueTool: HydraTool = {
     owner: z.string(), repo: z.string(), number: z.number().int(),
     include_comments: z.boolean().optional().describe("Also fetch the comments (default false)."),
   }),
-  execute: async ({ owner, repo, number, include_comments }) => {
-    const r = await ghRequest("GET", `/repos/${owner}/${repo}/issues/${number}`);
+  execute: async ({ owner, repo, number, include_comments }, context) => {
+    const r = await ghRequest(context, "GET", `/repos/${owner}/${repo}/issues/${number}`);
     if (!r.ok) return r.error as string;
     const base: any = { ...issueBrief(r.data), body: r.data.body || "" };
     if (include_comments) {
-      const c = await ghRequest("GET", `/repos/${owner}/${repo}/issues/${number}/comments${qs({ per_page: 100 })}`);
+      const c = await ghRequest(context, "GET", `/repos/${owner}/${repo}/issues/${number}/comments${qs({ per_page: 100 })}`);
       base.comment_list = c.ok && Array.isArray(c.data)
         ? c.data.map((x: any) => ({ author: x.user?.login, body: x.body }))
         : [];
@@ -191,8 +206,8 @@ export const githubCreateIssueTool: HydraTool = {
     body: z.string().optional(),
     labels: z.array(z.string()).optional(),
   }),
-  execute: async ({ owner, repo, title, body, labels }) => {
-    const r = await ghRequest("POST", `/repos/${owner}/${repo}/issues`, { title, body, labels });
+  execute: async ({ owner, repo, title, body, labels }, context) => {
+    const r = await ghRequest(context, "POST", `/repos/${owner}/${repo}/issues`, { title, body, labels });
     return r.ok ? `Created issue #${r.data.number}: ${r.data.html_url}` : (r.error as string);
   },
 };
@@ -205,8 +220,8 @@ export const githubCommentTool: HydraTool = {
     owner: z.string(), repo: z.string(), number: z.number().int().describe("Issue or PR number."),
     body: z.string(),
   }),
-  execute: async ({ owner, repo, number, body }) => {
-    const r = await ghRequest("POST", `/repos/${owner}/${repo}/issues/${number}/comments`, { body });
+  execute: async ({ owner, repo, number, body }, context) => {
+    const r = await ghRequest(context, "POST", `/repos/${owner}/${repo}/issues/${number}/comments`, { body });
     return r.ok ? `Comment posted: ${r.data.html_url}` : (r.error as string);
   },
 };
@@ -220,8 +235,8 @@ export const githubListPullsTool: HydraTool = {
     state: z.enum(["open", "closed", "all"]).optional(),
     per_page: z.number().int().min(1).max(100).optional(),
   }),
-  execute: async ({ owner, repo, state, per_page }) => {
-    const r = await ghRequest("GET", `/repos/${owner}/${repo}/pulls${qs({ state, per_page })}`);
+  execute: async ({ owner, repo, state, per_page }, context) => {
+    const r = await ghRequest(context, "GET", `/repos/${owner}/${repo}/pulls${qs({ state, per_page })}`);
     return out(r, (d) => (Array.isArray(d) ? d.map(prBrief) : d));
   },
 };
@@ -234,12 +249,12 @@ export const githubGetPullTool: HydraTool = {
     owner: z.string(), repo: z.string(), number: z.number().int(),
     include_files: z.boolean().optional().describe("Also list changed files with additions/deletions (default false)."),
   }),
-  execute: async ({ owner, repo, number, include_files }) => {
-    const r = await ghRequest("GET", `/repos/${owner}/${repo}/pulls/${number}`);
+  execute: async ({ owner, repo, number, include_files }, context) => {
+    const r = await ghRequest(context, "GET", `/repos/${owner}/${repo}/pulls/${number}`);
     if (!r.ok) return r.error as string;
     const base: any = { ...prBrief(r.data), body: r.data.body || "", additions: r.data.additions, deletions: r.data.deletions, changed_files: r.data.changed_files };
     if (include_files) {
-      const f = await ghRequest("GET", `/repos/${owner}/${repo}/pulls/${number}/files${qs({ per_page: 100 })}`);
+      const f = await ghRequest(context, "GET", `/repos/${owner}/${repo}/pulls/${number}/files${qs({ per_page: 100 })}`);
       base.files = f.ok && Array.isArray(f.data)
         ? f.data.map((x: any) => ({ filename: x.filename, status: x.status, additions: x.additions, deletions: x.deletions }))
         : [];
@@ -257,9 +272,9 @@ export const githubSearchTool: HydraTool = {
     type: z.enum(["repositories", "code", "issues"]).optional().describe("What to search (default repositories)."),
     per_page: z.number().int().min(1).max(50).optional(),
   }),
-  execute: async ({ query, type, per_page }) => {
+  execute: async ({ query, type, per_page }, context) => {
     const kind = type || "repositories";
-    const r = await ghRequest("GET", `/search/${kind}${qs({ q: query, per_page })}`);
+    const r = await ghRequest(context, "GET", `/search/${kind}${qs({ q: query, per_page })}`);
     if (!r.ok) return r.error as string;
     const items = Array.isArray(r.data?.items) ? r.data.items : [];
     const shaped = items.map((it: any) => {
@@ -282,9 +297,9 @@ export const githubApiTool: HydraTool = {
     query: z.record(z.string(), z.union([z.string(), z.number()])).optional().describe("Optional query parameters."),
     body: z.record(z.string(), z.any()).optional().describe("Optional JSON body for POST/PATCH/PUT."),
   }),
-  execute: async ({ method, path, query, body }) => {
+  execute: async ({ method, path, query, body }, context) => {
     const q = query ? qs(query as Record<string, string | number>) : "";
-    const r = await ghRequest(method, `${path}${q}`, body);
+    const r = await ghRequest(context, method, `${path}${q}`, body);
     return r.ok ? cap(JSON.stringify(r.data, null, 2)) : (r.error as string);
   },
 };

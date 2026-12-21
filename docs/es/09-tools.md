@@ -4,7 +4,7 @@ La sección **Herramientas** de la barra lateral conecta HydraOps con servicios 
 
 Cada herramienta es una tarjeta. Las tarjetas empiezan **plegadas**, mostrando su nombre y una línea; la flecha a la derecha de una tarjeta la despliega para ver y cambiar sus ajustes, y lo que desplegás queda desplegado. El interruptor ON/OFF funciona también con la tarjeta plegada.
 
-Hoy están **Telegram** (hablar con tus agentes desde el móvil), **GitHub**, **[Git](#git-commits-ramas-y-envíos-a-github)** (commits, ramas y envíos desde las carpetas que elijas), **[Hugging Face](#hugging-face-modelos-datasets-y-spaces)** (modelos, datasets y Spaces), **[Civitai](#civitai-modelos-palabras-disparadoras-y-ajustes-de-ejemplo)** (modelos, palabras disparadoras y ajustes de ejemplo), las **[Skills](#skills-habilidades-para-los-agentes)** (las habilidades que los agentes leen cuando una tarea las necesita) y las **[Conexiones](#conexiones-servidores-mcp-listos-para-usar)** (aplicaciones y servicios que los agentes pueden manejar) y **[X](#x-tus-cuentas-publicadas-con-tu-aprobación)** (tus cuentas de X). Discord, Signal y Reddit aparecen como "próximamente".
+Hoy están **Telegram** (hablar con tus agentes desde el móvil), **[GitHub](#github-una-llave-por-agente)** (una llave por agente, de solo lectura si lo decís), **[Git](#git-commits-ramas-y-envíos-a-github)** (commits, ramas y envíos desde las carpetas que elijas), **[Hugging Face](#hugging-face-modelos-datasets-y-spaces)** (modelos, datasets y Spaces), **[Civitai](#civitai-modelos-palabras-disparadoras-y-ajustes-de-ejemplo)** (modelos, palabras disparadoras y ajustes de ejemplo), las **[Skills](#skills-habilidades-para-los-agentes)** (las habilidades que los agentes leen cuando una tarea las necesita) y las **[Conexiones](#conexiones-servidores-mcp-listos-para-usar)** (aplicaciones y servicios que los agentes pueden manejar) y **[X](#x-tus-cuentas-publicadas-con-tu-aprobación)** (tus cuentas de X). Discord, Signal y Reddit aparecen como "próximamente".
 
 ## Telegram: manejar los agentes desde el móvil
 
@@ -538,6 +538,17 @@ Cuando no responden ni SearXNG ni DuckDuckGo, `web_search` le dice al agente que
 
 Brave, Exa, Tavily y Perplexity son servicios aparte, cada uno con su cupo gratuito y sus precios: un agente que tiene alguno lo usa cada vez que `web_search` queda bloqueada.
 
+## GitHub: una llave por agente
+
+Con las herramientas **github** un agente trabaja del lado de GitHub: lee repositorios, archivos, issues y pull requests, busca, y abre issues o comenta. Lo que puede hacer lo decide un token que creás en GitHub, y podés guardar varios: **Herramientas → GitHub** tiene una fila por llave, llamadas `github_key_01`, `github_key_02` y así, y **Agregar llave** suma la siguiente.
+
+- **Una llave es una herramienta que le das a un agente.** En las herramientas del agente, agregá `github_key_02`: el agente recibe las herramientas github, y cada llamada que hace sale con esa llave. La fila muestra la cuenta que GitHub informa para el token y los agentes que usan la llave. Un perfil que dice solo `github` (como se escribía antes de que hubiera varias llaves) usa `github_key_01`.
+- **Una llave por agente.** Un perfil que nombra dos usa la primera.
+- **Solo lectura.** Marcalo en una llave y HydraOps mismo rechaza toda escritura hecha con ella (un issue, un comentario, un push, cualquier pedido que no sea una lectura), permita lo que permita el token. El mismo token se puede guardar dos veces: una tal cual, para el agente que escribe código, y otra de solo lectura, para el agente que escribe el blog y solo necesita saber qué pasó. La garantía más fuerte sigue siendo un token que GitHub mismo limite a leer; las dos juntas no cuestan nada.
+- **Los números no cambian.** Una llave conserva su número, y el número de una llave que quitás no se le da a otra, así un perfil nunca termina apuntando a otra cuenta.
+
+Creá cada token en [github.com/settings/tokens](https://github.com/settings/tokens?type=beta): uno fine-grained, con los repositorios y los permisos que querés que tenga ese agente. Los tokens viven solo en el almacén de claves cifrado; los agentes nunca los ven. Las [herramientas git](#git-commits-ramas-y-envíos-a-github) usan la misma llave que las herramientas github del agente.
+
 ## Git: commits, ramas y envíos a GitHub
 
 Con las herramientas **git** un agente usa el Git instalado en tu equipo, dentro de las carpetas que elijas: ve qué cambió, hace commits, crea ramas y envía el trabajo a GitHub. Son aparte de las herramientas **github** (el lado de GitHub: issues, pull requests, leer archivos allí): un agente puede tener unas sin las otras. Dale las tres a un agente con una línea, `git`, en sus herramientas (**Agentes → Herramientas**).
@@ -571,7 +582,7 @@ Las carpetas de datos y de claves de HydraOps no se pueden permitir, ni una carp
 
 ### 3. El token de GitHub
 
-Hacer commits no necesita token: ocurre en tu equipo. Para push, pull o clone, HydraOps usa el token de **Herramientas → GitHub**, y trabaja solo con repositorios de github.com.
+Hacer commits no necesita token: ocurre en tu equipo. Para push, pull o clone, HydraOps usa la [llave de GitHub](#github-una-llave-por-agente) del agente (la que nombran sus herramientas; `github_key_01` si no nombran ninguna), y trabaja solo con repositorios de github.com. Una llave marcada de solo lectura hace pull y clone, y no hace push.
 
 Creá un token fine-grained en [github.com/settings/tokens](https://github.com/settings/tokens?type=beta), elegí los repositorios que cubre y, en *Repository permissions*, dale **Contents: Read and write** (con solo lectura alcanza para pull y clone). Un token clásico necesita el scope `repo`.
 

@@ -7,6 +7,7 @@ export * from "./connection-secrets.js";
 export * from "./addon-services.js";
 export * from "./local-llm.js";
 export * from "./long-post.js";
+export * from "./github-keys.js";
 
 export const EnvSchema = z.object({
   DATABASE_URL: z.string().min(1),

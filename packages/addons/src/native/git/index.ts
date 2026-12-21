@@ -4,8 +4,9 @@ import { z } from "zod";
 import { HydraTool } from "../../types.js";
 import {
   NO_GIT, runGit, gitFail, resolveDir, repoTop, remoteTarget, currentBranch, validBranch, parseGithubRemote, githubUrl,
-  viaProxy, githubConnected, shownUrl, isEmptyDir, asGitHub, type GitRun,
+  viaProxy, shownUrl, isEmptyDir, asGitHub, type GitRun,
 } from "./core.js";
+import { githubKeyOfAgent, githubKeyState, noToken, readOnlyKey, NO_AGENT } from "../github/keys.js";
 
 // git_read / git_write / git_sync — the Git that is installed on this computer, for the
 // agents, inside the folders the user allowed in Tools → Git and nowhere else.
@@ -244,7 +245,7 @@ export const gitWriteTool: HydraTool = {
 
 // ── git_sync ──────────────────────────────────────────────────────────────────
 
-const NO_TOKEN = "GitHub is not connected: no token is stored in HydraOps. The user adds one in Tools → GitHub (to push it needs write access to the repository's contents).";
+const noPushToken = (key: string) => `${noToken(key)} To push, the token needs write access to the repository's contents.`;
 
 /** What went wrong with GitHub, in words the agent can pass on. Null when Git's own message is the best there is. */
 function networkProblem(r: GitRun, pushing: boolean): string | null {
@@ -288,8 +289,11 @@ export const gitSyncTool: HydraTool = {
     url: z.string().optional().describe("clone: the GitHub repository, e.g. https://github.com/owner/name"),
     into: z.string().optional().describe("clone: the new folder for it, inside an allowed folder (default: the repository's name inside the allowed folder)."),
   }),
-  execute: async ({ action, repo, remote, branch, url, into }) => {
+  execute: async ({ action, repo, remote, branch, url, into }, context) => {
     try {
+      // The GitHub key the user gave this agent (see ../github/keys.ts): what it clones, fetches and pushes with.
+      const key = await githubKeyOfAgent(context?.agentId);
+      if (!key) return NO_AGENT;
       if (action === "clone") {
         const g = parseGithubRemote(String(url ?? ""));
         if (!g) return "clone needs `url`: a repository on github.com, e.g. https://github.com/owner/name. This tool only works with GitHub.";
@@ -300,7 +304,7 @@ export const gitSyncTool: HydraTool = {
         if (!(await isEmptyDir(dest))) return `"${dest}" already exists and is not empty. Give another folder with \`into\`.`;
         const parent = path.dirname(dest);
         await mkdir(parent, { recursive: true });
-        const r = await runGit(parent, ["clone", "--end-of-options", githubUrl(g), dest], { config: viaProxy(githubUrl(g), g), timeoutMs: NETWORK_TIMEOUT });
+        const r = await runGit(parent, ["clone", "--end-of-options", githubUrl(g), dest], { config: viaProxy(githubUrl(g), g, key), timeoutMs: NETWORK_TIMEOUT });
         if (r.code !== 0) return networkProblem(r, false) ?? gitFail(r);
         return `Cloned ${g.owner}/${g.repo} into "${dest}".\n${both(r)}`;
       }
@@ -313,7 +317,7 @@ export const gitSyncTool: HydraTool = {
         if (!(await validBranch(dir, branch))) return `"${branch}" is not a branch name Git accepts.`;
         b = branch.trim();
       }
-      const target = await remoteTarget(dir, remote);
+      const target = await remoteTarget(dir, remote, key);
       if ("error" in target) return target.error;
       const where = `${target.github.owner}/${target.github.repo} (${target.remote})`;
 
@@ -331,7 +335,9 @@ export const gitSyncTool: HydraTool = {
       b ??= await currentBranch(dir);
       if (!b) return "No branch is checked out here (a detached HEAD), so there is nothing to push. Say which with `branch`.";
       if ((await runGit(dir, ["rev-parse", "--verify", "-q", `refs/heads/${b}`])).code !== 0) return `There is no branch "${b}" here (a repository with no commits has none yet).`;
-      if (!(await githubConnected())) return NO_TOKEN;
+      const state = await githubKeyState(key);
+      if (!state?.configured) return noPushToken(key);
+      if (state.readOnly) return readOnlyKey(key);
       const tracked = (await runGit(dir, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", `${b}@{upstream}`])).code === 0;
       const r = await runGit(dir, ["push", ...(tracked ? [] : ["--set-upstream"]), target.remote, `refs/heads/${b}:refs/heads/${b}`], { config: target.config, timeoutMs: NETWORK_TIMEOUT });
       if (r.code !== 0) return networkProblem(r, true) ?? gitFail(r);
