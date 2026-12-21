@@ -353,7 +353,7 @@ import { IconComponent } from '../icon/icon.component';
                 @if (ch.changes.length) {
                   <ul class="confirm-list" data-service="changes">
                     @for (c of ch.changes; track c.field) {
-                      <li><code>{{ c.field }}</code>: @if (c.before === '') { {{ 'chat.held.service.change.added' | translate }} <code class="browser-url">{{ c.after }}</code> } @else if (c.after === '') { {{ 'chat.held.service.change.removed' | translate }} <code class="browser-url">{{ c.before }}</code> } @else { <code class="browser-url">{{ c.before }}</code> → <code class="browser-url">{{ c.after }}</code> }</li>
+                      <li><code>{{ c.field }}</code>: @if (c.field.startsWith('files.')) { {{ (c.before === '' ? 'chat.held.service.change.fileAdded' : c.after === '' ? 'chat.held.service.change.fileRemoved' : 'chat.held.service.change.fileChanged') | translate }} } @else if (c.before === '') { {{ 'chat.held.service.change.added' | translate }} <code class="browser-url">{{ c.after }}</code> } @else if (c.after === '') { {{ 'chat.held.service.change.removed' | translate }} <code class="browser-url">{{ c.before }}</code> } @else { <code class="browser-url">{{ c.before }}</code> → <code class="browser-url">{{ c.after }}</code> }</li>
                     }
                   </ul>
                 } @else { <p class="post-extra">{{ 'chat.held.service.change.none' | translate }}</p> }
@@ -380,6 +380,15 @@ import { IconComponent } from '../icon/icon.component';
                 @if (m.args?.length) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.service.command' | translate }}</span><code class="browser-url" data-service="args">{{ m.args!.join(' ') }}</code></div> }
                 @if (m.env?.length) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.service.env' | translate }}</span><code class="browser-url" data-service="env" style="white-space: pre-wrap">{{ m.env!.join('\n') }}</code></div> }
                 @if (m.mounts?.length || m.tmpfs?.length) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.service.writes' | translate }}</span><code class="browser-url">{{ (m.mounts ?? []).concat(m.tmpfs ?? []).join(', ') }}</code></div> }
+              }
+              @if (m.files?.length) {
+                <div data-service="files">
+                  <p class="post-extra">{{ 'chat.held.service.files.intro' | translate }}</p>
+                  @for (f of m.files; track f.path) {
+                    <div class="svc-file"><code class="browser-url">{{ f.at }}</code>@if (f.executable) { <span class="svc-file-x">{{ 'chat.held.service.files.executable' | translate }}</span> }</div>
+                    <pre class="svc-file-text">{{ f.content }}</pre>
+                  }
+                </div>
               }
               @if (m.looser) { <p class="post-warn">{{ 'herramientas.docker.mine.looser' | translate }}</p> }
               @if (m.license || m.source) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.service.license' | translate }}</span><span>{{ m.license }}@if (m.source) { · <a [href]="m.source" target="_blank" rel="noopener noreferrer">{{ 'chat.held.service.source' | translate }}</a>}</span></div> }
@@ -519,6 +528,9 @@ import { IconComponent } from '../icon/icon.component';
     .post-extra { margin: 0; color: var(--text-secondary); font-size: 12px; }
     .confirm-list { margin: 2px 0 6px; padding-left: 18px; color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
     .confirm-list code { overflow-wrap: anywhere; }
+    .svc-file { margin: 6px 0 2px; font-size: 12px; color: var(--text-secondary); }
+    .svc-file-x { margin-left: 6px; }
+    .svc-file-text { margin: 0 0 6px; padding: 8px 10px; max-height: 260px; overflow: auto; white-space: pre; font-family: var(--font-mono, monospace); font-size: 11.5px; line-height: 1.45; color: var(--text-primary); background: var(--bg-tertiary, rgba(127, 127, 127, 0.12)); border: 1px solid var(--border-color, rgba(127, 127, 127, 0.3)); border-radius: 6px; }
     .post-act { margin: 4px 0 2px; color: var(--text-primary); font-size: 13.5px; }
     .post-when { margin: 0; display: flex; align-items: center; gap: 6px; color: var(--text-primary); font-size: 12.5px; }
     .post-when app-icon { font-size: 14px; color: var(--accent); }

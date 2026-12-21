@@ -299,6 +299,8 @@ export type RecipeOrigin = "catalog" | "user" | "agent";
 export const RECIPE_FEATURES: Record<string, { origins: RecipeOrigin[] }> = {
   gpu: { origins: ["catalog", "user", "agent"] },
   connection: { origins: ["catalog", "user", "agent"] },
+  // Files written out in the recipe itself (a recipe of the catalog names files of its folder instead).
+  files: { origins: ["catalog", "user", "agent"] },
 };
 /** The classes a connection's tools can have (the ones a connection's entry takes in toolRisk). */
 const TOOL_CLASSES = new Set(["neutral", "read", "acts", "both", "approve"]);
@@ -331,6 +333,8 @@ export interface ServiceManifest {
   writableRoot: boolean;
   capAdd: string[];
   files: Record<string, string>;
+  /** Files written out in the recipe: "<volume>/<path>" to its text. Absent when there are none, so a recipe without them reads as it always did. */
+  inline?: Record<string, InlineFile>;
   secrets: string[];
   limits: { memoryMB: number; cpus: number };
   provides: Record<string, string>;
@@ -414,14 +418,26 @@ export function parseServiceManifest(raw: unknown, folder?: string, origin: Reci
   if (m.writableRoot !== undefined && typeof m.writableRoot !== "boolean") return { error: "writableRoot must be true or false" };
   const capAdd = m.capAdd ?? [];
   if (!Array.isArray(capAdd) || capAdd.some((c: unknown) => typeof c !== "string" || !CAP_ALLOWED.has(c))) return { error: `capAdd may only name ${[...CAP_ALLOWED].join(", ")}` };
-  const files = m.files ?? {};
-  if (typeof files !== "object" || Array.isArray(files) || Object.keys(files).length > 20) return { error: "files must map volume/path to a file of the recipe" };
-  if (own && Object.keys(files).length) return { error: "files: only a recipe of the catalog has a folder of files" };
-  for (const [dest, src] of Object.entries(files)) {
+  const listed = m.files ?? {};
+  if (typeof listed !== "object" || Array.isArray(listed) || Object.keys(listed).length > 20) return { error: "files must map volume/path to a file of the recipe" };
+  // A file is either one of the recipe's folder (the catalog alone has a folder) or written out
+  // in the recipe: { "content": "...", "executable": true }.
+  const files: Record<string, string> = {}, inline: Record<string, InlineFile> = {};
+  for (const [dest, src] of Object.entries(listed) as [string, any][]) {
     const [vol, ...rest] = dest.split("/");
     if (!(vol in volumes) || !rest.length || rest.some((p) => !p || p === "." || p === "..") || !/^[\w.\/-]{1,200}$/.test(dest)) return { error: `files: "${dest}" must be <volume>/<path> of a declared volume` };
+    if (src && typeof src === "object" && !Array.isArray(src)) {
+      if (Object.keys(src).some((k) => k !== "content" && k !== "executable")) return { error: `files: "${dest}" takes content and executable only` };
+      if (typeof src.content !== "string" || !src.content.length || src.content.length > 24_000 || src.content.includes("\0")) return { error: `files: "${dest}" needs its text in content (24,000 characters at most)` };
+      if (src.executable !== undefined && typeof src.executable !== "boolean") return { error: `files: "${dest}": executable must be true or false` };
+      inline[dest] = { content: fileText(src.content), executable: src.executable === true };
+      continue;
+    }
+    if (own) return { error: `files: "${dest}" must be written out, as { "content": "...", "executable": true }: only a recipe of the catalog has a folder of files` };
     if (typeof src !== "string" || !/^[\w.-]{1,100}$/.test(src) || src === "service.json") return { error: `files: "${dest}" must name a file of the recipe's folder` };
+    files[dest] = src;
   }
+  if (Object.keys(inline).length && !requires.includes("files")) return { error: 'files: a recipe that writes files out lists "files" in requires' };
   const secrets = m.secrets ?? [];
   if (!Array.isArray(secrets) || secrets.length > 10 || secrets.some((s: unknown) => typeof s !== "string" || !ENV_NAME_RE.test(s))) return { error: "secrets must be NAMES" };
   const limits = m.limits ?? {};
@@ -440,14 +456,25 @@ export function parseServiceManifest(raw: unknown, folder?: string, origin: Reci
     manifest: {
       id, name: m.name.trim(), description: m.description.trim(), version: m.version, license: m.license.trim(), source: m.source, image: m.image,
       sizeMB: m.sizeMB, port: m.port, health: m.health, internet: m.internet, user: m.user, args, env, volumes, tmpfs,
-      writableRoot: m.writableRoot === true, capAdd, files, secrets, limits: { memoryMB, cpus }, provides, requires, gpu: m.gpu === true, ...(connection ? { connection } : {}),
+      writableRoot: m.writableRoot === true, capAdd, files, ...(Object.keys(inline).length ? { inline } : {}), secrets, limits: { memoryMB, cpus }, provides, requires, gpu: m.gpu === true, ...(connection ? { connection } : {}),
     },
   };
 }
 
 // ── What is installed ──
 
+/** A file written out in a recipe. */
+export interface InlineFile { content: string; executable: boolean }
+/** A file's text as it is written: no byte-order mark, Unix line ends. A script that starts with one or ends its lines the Windows way does not run. */
+export const fileText = (text: string): string => text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+/** What tells one text of a file from another, for knowing whether an agent wrote the one that is kept. */
+export const fileSha = (text: string): string => createHash("sha256").update(fileText(text)).digest("hex");
+/** Every file a recipe writes, as "<volume>/<path>". */
+const destsOf = (m: ServiceManifest): string[] => [...Object.keys(m.files), ...Object.keys(m.inline ?? {})];
+
 export interface InstalledService {
+  /** The files its recipe wrote, as "<volume>/<path>": one a later recipe no longer names is removed. */
+  files?: string[];
   id: string;
   version: string;
   image: string;
@@ -474,7 +501,7 @@ export interface InstalledService {
 interface ServicesState {
   services: Record<string, InstalledService & { secrets: Record<string, string> }>;
   /** The user's own recipes, as written: they are parsed again on every read, by this version's rules. */
-  recipes?: Record<string, { raw: unknown; savedAt: string; by?: string }>;
+  recipes?: Record<string, KeptRecipe>;
 }
 
 async function loadState(): Promise<ServicesState> {
@@ -523,18 +550,21 @@ const fill = (text: string, values: Record<string, string>) => text.replace(/\{\
 
 /** Writes the recipe's files into their volumes, through a throwaway container with no network. */
 async function writeFiles(m: ServiceManifest, contents: Map<string, Buffer>, values: Record<string, string>): Promise<void> {
-  const byVolume = new Map<string, { path: string; b64: string }[]>();
-  for (const [dest, src] of Object.entries(m.files)) {
+  const byVolume = new Map<string, { path: string; b64: string; mode: number }[]>();
+  const put = (dest: string, text: string, mode: number) => {
     const [vol, ...rest] = dest.split("/");
+    byVolume.set(vol, [...(byVolume.get(vol) ?? []), { path: rest.join("/"), b64: Buffer.from(fill(text, values), "utf8").toString("base64"), mode }]);
+  };
+  for (const [dest, src] of Object.entries(m.files)) {
     const body = contents.get(src);
     if (!body) throw new ServiceError("incomplete", `the recipe's file ${src} is missing`);
-    const list = byVolume.get(vol) ?? [];
-    list.push({ path: rest.join("/"), b64: Buffer.from(fill(body.toString("utf8"), values), "utf8").toString("base64") });
-    byVolume.set(vol, list);
+    put(dest, body.toString("utf8"), 0o640);
   }
+  // One written out in the recipe is read by whoever the image runs as, which the recipe may not say.
+  for (const [dest, f] of Object.entries(m.inline ?? {})) put(dest, f.content, f.executable ? 0o755 : 0o644);
   const owner = m.user ? (m.user.includes(":") ? m.user : `${m.user}:${m.user}`) : "";
   const writer = `let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{const fs=require('fs'),p=require('path');const j=JSON.parse(d);const [u,g]=(j.owner||'').split(':').map(Number);
-for(const f of j.files){const t=p.resolve('/dst',f.path);if(!t.startsWith('/dst/'))process.exit(3);fs.mkdirSync(p.dirname(t),{recursive:true});fs.writeFileSync(t,Buffer.from(f.b64,'base64'),{mode:0o640});
+for(const f of j.files){const t=p.resolve('/dst',f.path);if(!t.startsWith('/dst/'))process.exit(3);fs.mkdirSync(p.dirname(t),{recursive:true});fs.writeFileSync(t,Buffer.from(f.b64,'base64'),{mode:f.mode});fs.chmodSync(t,f.mode);
 if(j.owner){let x=t;while(x!=='/dst'){fs.chownSync(x,u,g);x=p.dirname(x);}fs.chownSync('/dst',u,g);}}});`;
   for (const [vol, files] of byVolume) {
     await must(["run", "--rm", "-i", "--network", "none", "--cap-drop", "ALL", "--cap-add", "CHOWN", "--cap-add", "DAC_OVERRIDE", "--cap-add", "FOWNER",
@@ -668,7 +698,7 @@ function installInTurn(m: ServiceManifest, contents: Map<string, Buffer>, by: st
     const volumes = Object.keys(m.volumes).map((v) => volumeOf(m.id, v));
     try {
       for (const v of volumes) await must(["volume", "create", "--label", LABEL, "--label", `org.hydraops.service=${m.id}`, v]);
-      if (Object.keys(m.files).length) await writeFiles(m, contents, values);
+      if (destsOf(m).length) await writeFiles(m, contents, values);
       await createContainers(m, image, values, hostPort, dns);
       await startContainers({ id: m.id, internet: m.internet, hostPort });
       await waitHealthy(m, hostPort);
@@ -678,7 +708,7 @@ function installInTurn(m: ServiceManifest, contents: Map<string, Buffer>, by: st
       throw e;
     }
     const provides = Object.fromEntries(Object.entries(m.provides).map(([k, v]) => [k, fill(v, values)]));
-    const rec: InstalledService = { id: m.id, version: m.version, image, name: m.name, hostPort, internet: m.internet, volumes, provides, installedAt: new Date().toISOString(), by, origin, ...(m.connection ? { connection: m.connection, ...(unreviewed ? { connectionUnreviewed: true } : {}) } : {}), ...(m.gpu ? { gpu: true } : {}), recipeSha: recipeShaOf(m) };
+    const rec: InstalledService = { id: m.id, version: m.version, image, name: m.name, hostPort, internet: m.internet, volumes, provides, installedAt: new Date().toISOString(), by, origin, ...(destsOf(m).length ? { files: destsOf(m) } : {}), ...(m.connection ? { connection: m.connection, ...(unreviewed ? { connectionUnreviewed: true } : {}) } : {}), ...(m.gpu ? { gpu: true } : {}), recipeSha: recipeShaOf(m) };
     state.services[m.id] = { ...rec, secrets };
     await saveState(state);
     note(m.id, `installed and running${hostPort !== undefined ? ` on port ${hostPort}` : ""} (${Math.round((Date.now() - t0) / 1000)} s in all)`);
@@ -732,10 +762,10 @@ export async function serviceUpdatePreview(m: ServiceManifest): Promise<ServiceU
 async function pinnedOrSame(image: string): Promise<string> { return /@sha256:[0-9a-f]{64}$/.test(image) ? image : pinnedImage(image).catch(() => image); }
 
 interface KeptFile { vol: string; path: string; b64: string | null; uid: number; gid: number; mode: number }
-/** The files a recipe is about to write, as they are now in the volumes: what a failed update puts back. */
-async function readKeptFiles(m: ServiceManifest): Promise<KeptFile[]> {
+/** The files an update is about to write or remove, as they are now in the volumes: what a failed update puts back. */
+async function readKeptFiles(m: { id: string }, dests: string[]): Promise<KeptFile[]> {
   const byVolume = new Map<string, string[]>();
-  for (const dest of Object.keys(m.files)) { const [vol, ...rest] = dest.split("/"); byVolume.set(vol, [...(byVolume.get(vol) ?? []), rest.join("/")]); }
+  for (const dest of dests) { const [vol, ...rest] = dest.split("/"); byVolume.set(vol, [...(byVolume.get(vol) ?? []), rest.join("/")]); }
   const reader = `let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{const fs=require('fs'),p=require('path');const out=[];
 for(const f of JSON.parse(d)){const t=p.resolve('/src',f);if(!t.startsWith('/src/'))process.exit(3);try{const st=fs.statSync(t);out.push({path:f,b64:fs.readFileSync(t).toString('base64'),uid:st.uid,gid:st.gid,mode:st.mode&0o7777});}catch{out.push({path:f,b64:null,uid:0,gid:0,mode:0});}}
 process.stdout.write(JSON.stringify(out));});`;
@@ -808,7 +838,10 @@ export function updateService(m: ServiceManifest, contents: Map<string, Buffer>,
     for (const [k, v] of Object.entries(secrets)) values[`secret:${k}`] = v;
     const volumes = [...new Set([...old.volumes, ...Object.keys(m.volumes).map((v) => volumeOf(m.id, v))])];
     const added = volumes.filter((v) => !old.volumes.includes(v));
-    const kept = Object.keys(m.files).length ? await readKeptFiles(m) : [];
+    // A file the installed recipe wrote and this one no longer names is removed (its volume stays).
+    const dests = destsOf(m);
+    const removed = (old.files ?? []).filter((d) => !dests.includes(d) && volumes.includes(volumeOf(m.id, d.split("/")[0])));
+    const kept = dests.length || removed.length ? await readKeptFiles(m, [...dests, ...removed]) : [];
     const before = await Promise.all(names.map((n) => inspect(n, "container")));
     const wasRunning = before[0]?.State?.Running === true;
     const setAside: string[] = [];
@@ -820,7 +853,8 @@ export function updateService(m: ServiceManifest, contents: Map<string, Buffer>,
         setAside.push(name);
       }
       for (const v of volumes) await must(["volume", "create", "--label", LABEL, "--label", `org.hydraops.service=${m.id}`, v]);
-      if (Object.keys(m.files).length) await writeFiles(m, contents, values);
+      if (dests.length) await writeFiles(m, contents, values);
+      if (removed.length) await restoreKeptFiles(m.id, removed.map((d) => { const [vol, ...rest] = d.split("/"); return { vol, path: rest.join("/"), b64: null, uid: 0, gid: 0, mode: 0 }; }));
       await createContainers(m, image, values, hostPort, dns);
       await startContainers({ id: m.id, internet: m.internet, hostPort });
       await waitHealthy(m, hostPort);
@@ -844,8 +878,8 @@ export function updateService(m: ServiceManifest, contents: Map<string, Buffer>,
     // The image it ran before, when nothing else uses it: the engine refuses to remove one that is in use.
     if (old.image !== image) await engine(["image", "rm", old.image], { timeoutMs: 60_000 });
     const provides = Object.fromEntries(Object.entries(m.provides).map(([k, v]) => [k, fill(v, values)]));
-    const { connection: _c, connectionUnreviewed: _u, gpu: _g, secrets: _s, ...rest } = old;
-    const rec: InstalledService = { ...rest, version: m.version, image, name: m.name, hostPort, internet: m.internet, volumes, provides, updatedAt: new Date().toISOString(), origin, recipeSha: recipeShaOf(m),
+    const { connection: _c, connectionUnreviewed: _u, gpu: _g, secrets: _s, files: _f, ...rest } = old;
+    const rec: InstalledService = { ...rest, version: m.version, image, name: m.name, hostPort, internet: m.internet, volumes, provides, updatedAt: new Date().toISOString(), origin, recipeSha: recipeShaOf(m), ...(dests.length ? { files: dests } : {}),
       ...(m.connection ? { connection: m.connection, ...(unreviewed ? { connectionUnreviewed: true } : {}) } : {}), ...(m.gpu ? { gpu: true } : {}) };
     state.services[m.id] = { ...rec, secrets };
     await saveState(state);
@@ -864,14 +898,28 @@ export async function myRecipeFor(id: string): Promise<{ manifest: ServiceManife
 // nobody at HydraOps read it, and every place that shows one says so.
 
 const MAX_MY_RECIPES = 50;
-export interface MyRecipe { id: string; savedAt: string; /** "agent:<id>" when an agent wrote it and the user approved it. */ by?: string; raw?: unknown; manifest?: ServiceManifest; problem?: string; newer?: string[] }
+/** A recipe as it is kept. `agentFiles` holds, for each file an agent wrote and the user approved on a card, what tells its text: that text an agent may read again; any other is the user's. */
+export interface KeptRecipe { raw: unknown; savedAt: string; by?: string; agentFiles?: Record<string, string> }
+/** The files written out in a recipe as an agent sent it, each with what tells its text. `previous` is the recipe it replaces: a file left as it was stays whose it was. */
+function agentFilesOf(raw: unknown, previous?: KeptRecipe): Record<string, string> {
+  const out: Record<string, string> = {};
+  const now = placeOf(raw, "files") ?? {}, old = placeOf(previous?.raw, "files") ?? {};
+  for (const [dest, f] of Object.entries(now) as [string, any][]) {
+    if (typeof f?.content !== "string") continue;
+    const sha = fileSha(f.content);
+    const same = typeof (old[dest] as any)?.content === "string" && fileSha((old[dest] as any).content) === sha;
+    if (!same || previous?.agentFiles?.[dest] === sha) out[dest] = sha;
+  }
+  return out;
+}
+export interface MyRecipe { id: string; savedAt: string; /** "agent:<id>" when an agent wrote it and the user approved it. */ by?: string; agentFiles?: Record<string, string>; raw?: unknown; manifest?: ServiceManifest; problem?: string; newer?: string[] }
 
 /** The user's recipes, each parsed by this version's rules: one that no longer passes is listed with why. */
 export async function myRecipes(): Promise<MyRecipe[]> {
   const recipes = (await loadState()).recipes ?? {};
   return Object.entries(recipes).map(([id, r]) => {
     const parsed = parseServiceManifest(structuredClone(r.raw), id, "user");
-    const own = { id, savedAt: r.savedAt, raw: r.raw, ...(r.by ? { by: r.by } : {}) };
+    const own = { id, savedAt: r.savedAt, raw: r.raw, ...(r.by ? { by: r.by } : {}), ...(r.agentFiles ? { agentFiles: r.agentFiles } : {}) };
     return "error" in parsed ? { ...own, problem: parsed.error, ...(parsed.newer ? { newer: parsed.newer } : {}) } : { ...own, manifest: parsed.manifest };
   }).sort((a, b) => a.id.localeCompare(b.id));
 }
@@ -889,7 +937,8 @@ export function saveMyRecipe(raw: unknown): Promise<ServiceManifest> {
     const held = state.services[id];
     if (held && ((held.origin !== "user" && held.origin !== "agent") || !recipes[id])) throw new ServiceError("installed", `Another service with the id ${id} is installed: give this recipe another id.`);
     if (!recipes[id] && Object.keys(recipes).length >= MAX_MY_RECIPES) throw new ServiceError("too_many", `There are already ${MAX_MY_RECIPES} recipes: delete one first.`);
-    recipes[id] = { raw, savedAt: new Date().toISOString() };
+    // What an agent wrote stays marked as such: a file the user changed here no longer matches its mark.
+    recipes[id] = { raw, savedAt: new Date().toISOString(), ...(recipes[id]?.agentFiles ? { agentFiles: recipes[id].agentFiles } : {}) };
     await saveState(state);
     return parsed.manifest;
   });
@@ -929,7 +978,7 @@ export async function installAgentRecipe(raw: unknown, by: string): Promise<Inst
   const rec = await installService(parsed.manifest, new Map(), by, "agent");
   await inTurn(async () => {
     const state = await loadState();
-    (state.recipes ??= {})[id] = { raw, savedAt: new Date().toISOString(), by };
+    (state.recipes ??= {})[id] = { raw, savedAt: new Date().toISOString(), by, agentFiles: agentFilesOf(raw) };
     await saveState(state);
   });
   return rec;
@@ -948,7 +997,9 @@ export function recipeChanges(before: ServiceManifest, after: ServiceManifest): 
     const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
     for (const [k, v] of Object.entries(m as unknown as Record<string, unknown>)) {
       if (v === undefined || v === null) continue;
-      if (typeof v === "object" && !Array.isArray(v)) { for (const [k2, v2] of Object.entries(v as Record<string, unknown>)) if (v2 !== undefined && v2 !== null) out.set(`${k}.${k2}`, show(v2)); }
+      // A file written out in the recipe is shown as its text, under the name the recipe gives it.
+      if (k === "inline") { for (const [dest, f] of Object.entries(v as Record<string, InlineFile>)) out.set(`files.${dest}`, `${f.executable ? "(executable)\n" : ""}${f.content}`); }
+      else if (typeof v === "object" && !Array.isArray(v)) { for (const [k2, v2] of Object.entries(v as Record<string, unknown>)) if (v2 !== undefined && v2 !== null) out.set(`${k}.${k2}`, show(v2)); }
       else if (!(Array.isArray(v) && !v.length)) out.set(k, show(v));
     }
     return out;
@@ -972,9 +1023,12 @@ const placeOf = (raw: any, place: string): Record<string, unknown> | null => { c
  * connection's headers is replaced by {{keep}} (the format has no other place for a key of the
  * user's own, so one may be there). withKept puts them back in what the agent proposes.
  */
-export function recipeForAgent(raw: unknown): unknown {
+export function recipeForAgent(raw: unknown, agentFiles: Record<string, string> = {}): unknown {
   const copy: any = structuredClone(raw);
   for (const place of KEY_PLACES) { const o = placeOf(copy, place); if (o) for (const k of Object.keys(o)) if (hasLiteral(o[k])) o[k] = KEEP; }
+  // A file's text is shown when an agent wrote it and the user approved it; one the user wrote or changed is theirs.
+  const files = placeOf(copy, "files");
+  if (files) for (const [dest, f] of Object.entries(files) as [string, any][]) if (typeof f?.content === "string" && agentFiles[dest] !== fileSha(f.content)) f.content = KEEP;
   return copy;
 }
 /** `raw` with each {{keep}} replaced by the kept recipe's value for that same key; or the key that has nothing to keep. */
@@ -984,6 +1038,8 @@ export function withKept(raw: unknown, kept: unknown): { raw: unknown } | { miss
     const o = placeOf(copy, place), old = placeOf(kept, place) ?? {};
     if (o) for (const k of Object.keys(o)) if (o[k] === KEEP) { if (!(k in old)) return { missing: `${place}.${k}` }; o[k] = old[k]; }
   }
+  const files = placeOf(copy, "files"), oldFiles = placeOf(kept, "files") ?? {};
+  if (files) for (const [dest, f] of Object.entries(files) as [string, any][]) if (f?.content === KEEP) { const was = (oldFiles[dest] as any)?.content; if (typeof was !== "string") return { missing: `files.${dest}` }; f.content = was; }
   return { raw: copy };
 }
 
@@ -1001,7 +1057,7 @@ export async function changeServiceRecipe(raw: unknown, by: string): Promise<Ins
     const state = await loadState();
     const held = state.services[id], kept = state.recipes?.[id];
     if (!held || !kept || (held.origin !== "user" && held.origin !== "agent")) throw new ServiceError("not_changeable", `${id} is not a service installed from a recipe kept in My services.`);
-    state.recipes![id] = { raw, savedAt: new Date().toISOString(), by };
+    state.recipes![id] = { raw, savedAt: new Date().toISOString(), by, agentFiles: agentFilesOf(raw, kept) };
     await saveState(state);
     return kept;
   });

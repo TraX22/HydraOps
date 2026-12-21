@@ -477,11 +477,18 @@ A recipe is a JSON object. The smallest one:
 | `tmpfs` | Paths it may write to in memory (`["/tmp"]`). |
 | `limits` | `{ "memoryMB": 512, "cpus": 1 }`, the default; up to 32768 MB and 16 CPUs. |
 | `user`, `writableRoot`, `capAdd` | For an image that does not start under the defaults: a numeric user, a writable system, or some of the privileges every container is stripped of (`CHOWN`, `SETUID`, `SETGID`, `DAC_OVERRIDE`, `FOWNER`, `NET_BIND_SERVICE`, `KILL`). The card warns when a recipe asks for them. |
-| `requires`, `gpu`, `connection` | See below. |
+| `requires`, `gpu`, `connection`, `files` | See below. |
 
 Anything else is refused: there is no field for a privilege beyond those, a folder of yours, Docker's socket, the host's network or your local network. If a program needs one of those, run it yourself with Docker and give HydraOps its address where a setting takes one (for example the search engine's in **Tools → Web search**).
 
 **A connection for your agents.** When the program is an MCP server, the recipe can offer it as a connection: `"requires": ["connection"]` and `"connection": { "path": "/mcp", "headers": { "Authorization": "Bearer {{secret:API_TOKEN}}" }, "toolRisk": { "read_page": "read" } }`. `path` is where the server answers on the service's port; add `"transport": "sse"` for a server that only speaks the older MCP transport. A header may name one of the recipe's `secrets`; `toolRisk` classifies its tools as a connection's does, and a tool left out is treated as unknown, the strictest way. Installing the service adds it to **Tools → Connections** under the service's name, pointed at its port on this computer, and removing the service takes the connection away. Agents do not get it by themselves: add its name to the tools of the ones that should use it. A recipe an agent wrote can offer a connection too, but not classify its tools: nobody reviewed that server, so the connection is marked *its tools ask every time*, and every call of one waits for your approval until you classify it yourself with `toolRisk` in the connection's configuration.
+
+**Files the program needs.** A settings file, or a script the image runs when it starts, goes in the recipe itself: `"requires": ["files"]` and `"files": { "config/app.conf": { "content": "port=8080\nkey={{secret:API_TOKEN}}\n" }, "init/10-setup": { "content": "#!/bin/sh\necho ready\n", "executable": true } }`. Each name is a volume of the recipe followed by the path inside it. Up to 20 text files of 24,000 characters each, with the whole recipe under 32 KB.
+
+- HydraOps writes them when the service is installed and again at every update, before the container starts, with Unix line ends and no byte-order mark, owned by the recipe's `user` (root when it names none). `{{secret:NAME}}` and `{{port}}` work inside.
+- A file a later version of the recipe no longer names is removed from its volume. If an update does not start, the files come back as they were, with the service.
+- Before you install, the recipe's list names each file and where it goes. When an agent proposes the recipe, its card shows every file whole: read them, because a script there runs inside the service.
+- An agent can read back a file an agent wrote and you approved on a card. One you wrote or changed is not shown to it: it can leave it as it is or replace it.
 
 **The graphics card.** A recipe that needs it says both `"requires": ["gpu"]` and `"gpu": true`:
 
