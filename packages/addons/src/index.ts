@@ -143,7 +143,7 @@ export {
   listServers, stopServer, serverLog, stopAllServers, stopLeftoverServers, stopServersOnExit, secretCandidates, secretsPlan, type ServerState,
 } from './native/project/index.js';
 export { isSensitivePath } from './guard.js';
-export { agentFilesPrompt } from './agent-files.js';
+export { agentFilesPrompt, agentMemoryPrompt } from './agent-files.js';
 export * from './progress.js';
 export * from './plan.js';
 export * from './vault.js';

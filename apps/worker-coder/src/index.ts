@@ -15,7 +15,7 @@ import { connectNats, ensureEventsStream, getJs, publishJson, subjectForType, cr
 import { eq, and, desc, ne } from "drizzle-orm";
 import { generateText as llmGenerateText, resolveLLMConfig, resolveMaxSteps, buildUserMessage } from "@hydraops/llm";
 import { syncOwnAddons } from "@hydraops/addons";
-import { createResultFiles, createResultViews, taskFilesContext, conversationFiles, conversationFilesPrompt, type ConversationFile, createRegistry, createSourceCollector, historyAssistantText, sourcesNoteRow, withoutSourcesNote, createTaskSecurity, resolveSecurityMode, executeApprovedCall, continuationPrompt, carriedSkillsPrompt, noteSkillsOpened, filterMcpConfigForTools, EXTERNAL_CONTENT_RULE, skillsPromptSection, isValidSkillName, listInstalledSkills, createProgressTracker, createTaskVault, vaultBudgetChars, stepToolImages, planModePrompt, planFromProposal, planFromText, createPlanTools, type Plan, setupToolsOnDemand, systemPromptOf, harvestMediaFiles, connectionOrigins, openProject, projectPrompt, pendingChanges, agentFilesPrompt, readProjectEvents, commandsInfo, stopLeftoverServers, stopServersOnExit } from "@hydraops/addons";
+import { createResultFiles, createResultViews, taskFilesContext, conversationFiles, conversationFilesPrompt, type ConversationFile, createRegistry, createSourceCollector, historyAssistantText, sourcesNoteRow, withoutSourcesNote, createTaskSecurity, resolveSecurityMode, executeApprovedCall, continuationPrompt, carriedSkillsPrompt, noteSkillsOpened, filterMcpConfigForTools, EXTERNAL_CONTENT_RULE, skillsPromptSection, isValidSkillName, listInstalledSkills, createProgressTracker, createTaskVault, vaultBudgetChars, stepToolImages, planModePrompt, planFromProposal, planFromText, createPlanTools, type Plan, setupToolsOnDemand, systemPromptOf, harvestMediaFiles, connectionOrigins, openProject, projectPrompt, pendingChanges, agentFilesPrompt, agentMemoryPrompt, readProjectEvents, commandsInfo, stopLeftoverServers, stopServersOnExit } from "@hydraops/addons";
 
 const env = loadEnv({ ...process.env, SERVICE_NAME: process.env.SERVICE_NAME ?? "worker-coder" });
 const consumerName = env.SERVICE_NAME;
@@ -484,6 +484,8 @@ for await (const m of sub) {
     // Loading agent's 6 configuration files
     const fileTypes = ['agent', 'soul', 'skill', 'tools', 'memory', 'heartbeat'];
     let agentPersonalityContext = "";
+    // The agent's notes: with what changes between tasks, not among its other files (see agentMemoryPrompt).
+    let memorySection = "";
     let fileContents: string[] = [];
     
     console.log(`[worker-coder] Loading personality files for ${agentId}...`);
@@ -508,7 +510,8 @@ for await (const m of sub) {
 
       // In a project's chat the notes are the project's; the agent's own memory comes
       // along only when the project says so.
-      agentPersonalityContext = agentFilesPrompt(fileTypes, fileContents, { skip: project && !project.agentMemory ? ['memory'] : [] });
+      agentPersonalityContext = agentFilesPrompt(fileTypes, fileContents, { skip: ['memory'] });
+      memorySection = project && !project.agentMemory ? "" : agentMemoryPrompt(fileTypes, fileContents);
 
     } catch (e) {
       console.warn(`[worker-coder] Error loading complete configuration for ${agentId}`);
@@ -739,7 +742,7 @@ ${EXTERNAL_CONTENT_RULE}
       llmGenerateText(
         llmConfig,
         [...finalMessages, ...extra],
-        systemPromptOf([systemPrompt, projectSection, skillsSection], [agenda, planSection, cronDedup, vault.promptSection(), conversationFilesSection], onDemand?.promptSection ?? ""),
+        systemPromptOf([systemPrompt, projectSection, skillsSection], [memorySection, agenda, planSection, cronDedup, vault.promptSection(), conversationFilesSection], onDemand?.promptSection ?? ""),
         modelTools,
         planTools ? [...rawTools, ...planTools.raw] : rawTools,
         { abortSignal: controller.signal, prepareStep: (step: any) => vault.prepareStep(step), stepImages: stepToolImages, maxSteps: resolveMaxSteps(cfgRows[0]?.maxSteps), roundTimeoutMs: ROUND_TIMEOUT_MS(llmConfig.provider, getGlobalConfig), ...(onDemand ? onDemand.llmOptionsFor(modelTools) : {}), onBreakdown: (b: any[]) => { stepBreakdown = b; } }

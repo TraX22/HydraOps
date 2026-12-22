@@ -15,3 +15,15 @@ export function agentFilesPrompt(types: readonly string[], contents: readonly st
     .map((f) => `\n--- AGENT ${f.type.toUpperCase()} ---\n${f.content}`)
     .join("\n");
 }
+
+/**
+ * The agent's memory (the notes it saves with `remember`) as a block of its own, for the part
+ * of the system prompt that changes between tasks. Among the files that never change, one new
+ * note made the next task pay the whole prompt and the whole conversation again: a provider
+ * that caches a prompt by its start reads nothing back once that start differs. The other
+ * files go with `agentFilesPrompt(types, contents, { skip: ["memory"] })`.
+ */
+export function agentMemoryPrompt(types: readonly string[], contents: readonly string[]): string {
+  const memory = contents[types.indexOf("memory")] ?? "";
+  return memory.trim() ? `\n\n--- AGENT MEMORY (your own notes, saved with remember) ---\n${memory.trim()}\n` : "";
+}

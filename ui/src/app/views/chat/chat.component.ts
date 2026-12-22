@@ -543,7 +543,32 @@ export class ChatComponent implements OnInit, OnDestroy {
     if (input != null) parts.push(`↑ ${input}`);
     if (output != null) parts.push(`↓ ${output}`);
     parts.push(`Σ ${this.tokensUsed(msg)}`);
+    const cached = this.cachedTokens(msg);
+    if (cached) parts.push(this.translate.instant('chat.tokensTipCached', { n: cached }));
+    const rounds = this.roundsOf(msg);
+    if (rounds > 1) parts.push(this.translate.instant('chat.tokensTipRounds', { n: rounds }));
     return parts.join(' · ');
+  }
+
+  // A task sends its whole prompt again on every round of the model, and the count adds them
+  // all up: most of a large number is the same text read back from the provider's cache, at a
+  // fraction of the price. The footer says how much, so the count is not read as the cost.
+  private cachedTokens(msg: ChatMessage): number {
+    const u = this.usageOf(msg) as Record<string, unknown> | undefined;
+    const details = u?.['inputTokenDetails'] as Record<string, number> | undefined;
+    const n = details?.['cacheReadTokens'] ?? (u?.['cachedInputTokens'] as number | undefined) ?? 0;
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  }
+  private roundsOf(msg: ChatMessage): number {
+    const steps = (msg.resultMeta as Record<string, unknown> | undefined)?.['steps'];
+    return Array.isArray(steps) ? steps.length : 0;
+  }
+  /** The share of the input that came from the cache, in whole percent; 0 when none did. */
+  cacheShare(msg: ChatMessage): number {
+    const u = this.usageOf(msg);
+    const input = u?.['inputTokens'] ?? u?.['promptTokens'] ?? 0;
+    const cached = this.cachedTokens(msg);
+    return input > 0 && cached > 0 ? Math.min(100, Math.round((cached / input) * 100)) : 0;
   }
 
   // ── What the agent is doing (working row) ──

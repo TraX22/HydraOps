@@ -88,6 +88,9 @@
     "downloadVideo": "Download video",
     "imageHint": "Click to view full size",
     "chatgptPlan": "ChatGPT plan · no per-token cost",
+    "cacheShare": "{{pct}}% from cache",
+    "tokensTipCached": "{{n}} read from the cache",
+    "tokensTipRounds": "{{n}} rounds of the model",
     "power": {
       "title": {
         "shutdown": "Shut down HydraOps",
