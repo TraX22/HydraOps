@@ -205,8 +205,18 @@ async function searchSearxng(base: string, query: string): Promise<SearxngAnswer
   }
 }
 
+/**
+ * `!dh name` is SearXNG's shortcut for its Docker Hub engine: container images by name, from
+ * Docker Hub itself. Any other search engine reads it as words (or, DuckDuckGo, as a jump to
+ * another site), so without SearXNG it is not sent anywhere.
+ */
+export const dockerHubWords = (query: string): string | null => /^\s*!dh\s+(\S.*)$/s.exec(query)?.[1].trim() ?? null;
+const DOCKER_HUB_NEEDS_SEARXNG = (words: string, why: string) =>
+  `NOT SEARCHED: "!dh" looks in Docker Hub through the user's SearXNG, and ${why}. Search for the image with ordinary words instead (for example "${words.slice(0, 80)} docker image"), or tell the user that SearXNG is installed from Tools → Docker.`;
+
 async function searchWeb(query: string) {
   console.log(`[Tool: WebSearch] Searching for: ${query}`);
+  const dockerHub = dockerHubWords(query);
   // The user's SearXNG first. When it fails the search still happens, on DuckDuckGo, and the
   // answer says so: the user set SearXNG up and should hear that it is not the one answering.
   let note = "";
@@ -224,11 +234,13 @@ async function searchWeb(query: string) {
       return `No results found for "${query}". The search did run; of the user's SearXNG engines, ${silent.join(", ")} did not answer and the others found nothing. Try other words, or the same search without operators such as site:.`;
     }
     if (answer.kind !== "failed") return `No results found for "${query}". Try other words.`;
+    if (dockerHub) return DOCKER_HUB_NEEDS_SEARXNG(dockerHub, `it did not answer (${answer.why})`);
     console.warn(`[Tool: WebSearch] SearXNG at ${base} failed (${answer.why}); using ${ENGINE}`);
     note = `Note: the user's SearXNG (${base}) was not used: ${answer.why}. This search went to ${ENGINE} instead; tell the user if they ask about the search engine.
 
 `;
   }
+  if (dockerHub) return DOCKER_HUB_NEEDS_SEARXNG(dockerHub, "none is installed");
   let status: number, html: string;
   try {
     const request = searchRequest(query);
@@ -249,9 +261,9 @@ export const webSearchTool: HydraTool = {
   risk: { readsExternal: true },
   title: "Web Search",
   description:
-    "Search for updated information on the internet when you do not have the answer or need recent data. If it answers SEARCH BLOCKED or SEARCH FAILED, nothing was searched: go on with another search tool if you have one, or else say so; do not treat it as no results.",
+    "Search for updated information on the internet when you do not have the answer or need recent data. If it answers SEARCH BLOCKED or SEARCH FAILED, nothing was searched: go on with another search tool if you have one, or else say so; do not treat it as no results. \"!dh name\" searches Docker Hub for container images.",
   schema: z.object({
-    query: z.string().describe("The search term or phrase"),
+    query: z.string().describe("The search term or phrase. \"!dh name\" looks for container images in Docker Hub (with the user's SearXNG)."),
   }),
   execute: async ({ query }) => await searchWeb(query),
 };

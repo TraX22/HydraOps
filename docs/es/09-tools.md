@@ -522,6 +522,8 @@ Docker tiene que poder entregar la placa: Docker Desktop en Windows con una plac
 
 Cuando SearXNG no responde (está parado, o ninguno de sus buscadores contestó), la búsqueda va a DuckDuckGo y al agente se le avisa. La tarjeta muestra cuál está en uso. Para los agentes no cambia nada: la herramienta es el mismo `web_search`.
 
+SearXNG también conoce Docker Hub. Una búsqueda que empieza con `!dh` (`!dh blender`) busca ahí imágenes de contenedores por nombre, que es lo que necesita un agente cuando escribe la receta de un [servicio](#docker-servicios-en-contenedores). Los agentes conocen el atajo; vos también podés usarlo cuando pidas una imagen. Funciona solo a través de SearXNG: sin uno, al agente se le dice que busque con palabras comunes.
+
 ### Cuando la búsqueda web está bloqueada
 
 Cuando no responden ni SearXNG ni DuckDuckGo, `web_search` le dice al agente que la búsqueda fue **bloqueada**, no que no se encontró nada. Lo que el agente hace después depende de sus herramientas:

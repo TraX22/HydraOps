@@ -522,6 +522,8 @@ Docker must be able to hand the card over: Docker Desktop on Windows with an NVI
 
 When SearXNG does not answer (it is stopped, or none of its engines replied), the search goes to DuckDuckGo instead and the agent is told so. The card shows which one is in use. Nothing changes for the agents: the tool is the same `web_search`.
 
+SearXNG also knows Docker Hub. A search that starts with `!dh` (`!dh blender`) looks for container images there by name, which is what an agent needs when it writes the recipe of a [service](#docker-services-in-containers). The agents know the shortcut; you can use it too when you ask for an image. It works only through SearXNG: without one, the agent is told to search with ordinary words instead.
+
 ### When web search is blocked
 
 When neither SearXNG nor DuckDuckGo answers, `web_search` tells the agent that the search was **blocked**, not that nothing was found. What the agent does next depends on its tools:
