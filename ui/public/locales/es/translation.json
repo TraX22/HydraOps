@@ -88,6 +88,9 @@
     "downloadVideo": "Descargar video",
     "imageHint": "Click para ver a tamaño completo",
     "chatgptPlan": "plan ChatGPT · sin costo por token",
+    "cacheShare": "{{pct}}% de caché",
+    "tokensTipCached": "{{n}} leídos de la caché",
+    "tokensTipRounds": "{{n}} vueltas del modelo",
     "power": {
       "title": {
         "shutdown": "Apagar HydraOps",

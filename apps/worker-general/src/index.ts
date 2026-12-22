@@ -17,7 +17,7 @@ import { connectNats, ensureEventsStream, getJs, publishJson, subjectForType, cr
 import { eq, and, desc, ne } from "drizzle-orm";
 import { generateText as llmGenerateText, resolveLLMConfig, resolveMaxSteps, buildUserMessage } from "@hydraops/llm";
 import { syncOwnAddons } from "@hydraops/addons";
-import { createResultFiles, createResultViews, taskFilesContext, conversationFiles, conversationFilesPrompt, type ConversationFile, createRegistry, createSourceCollector, historyAssistantText, sourcesNoteRow, withoutSourcesNote, createTaskSecurity, resolveSecurityMode, executeApprovedCall, continuationPrompt, carriedSkillsPrompt, noteSkillsOpened, filterMcpConfigForTools, EXTERNAL_CONTENT_RULE, skillsPromptSection, isValidSkillName, listInstalledSkills, createProgressTracker, createTaskVault, vaultBudgetChars, stepToolImages, planModePrompt, planFromProposal, planFromText, createPlanTools, type Plan, setupToolsOnDemand, systemPromptOf, harvestMediaFiles, connectionOrigins, agentFilesPrompt } from "@hydraops/addons";
+import { createResultFiles, createResultViews, taskFilesContext, conversationFiles, conversationFilesPrompt, type ConversationFile, createRegistry, createSourceCollector, historyAssistantText, sourcesNoteRow, withoutSourcesNote, createTaskSecurity, resolveSecurityMode, executeApprovedCall, continuationPrompt, carriedSkillsPrompt, noteSkillsOpened, filterMcpConfigForTools, EXTERNAL_CONTENT_RULE, skillsPromptSection, isValidSkillName, listInstalledSkills, createProgressTracker, createTaskVault, vaultBudgetChars, stepToolImages, planModePrompt, planFromProposal, planFromText, createPlanTools, type Plan, setupToolsOnDemand, systemPromptOf, harvestMediaFiles, connectionOrigins, agentFilesPrompt, agentMemoryPrompt } from "@hydraops/addons";
 import { AckPolicy } from "nats";
 
 const WORKER_TYPE = "general";
@@ -147,7 +147,7 @@ async function writeLocalResult(taskId: string, payload: unknown) {
   return `results/${taskId}/result.json`;
 }
 
-async function loadPersonality(agentId: string): Promise<{ context: string; files: string[] }> {
+async function loadPersonality(agentId: string): Promise<{ context: string; memory: string; files: string[] }> {
   const fileTypes = ["agent", "soul", "skill", "tools", "memory", "heartbeat"];
   const files = await Promise.all(
     fileTypes.map(async (type) => {
@@ -158,8 +158,9 @@ async function loadPersonality(agentId: string): Promise<{ context: string; file
       }
     })
   );
-  const context = agentFilesPrompt(fileTypes, files);
-  return { context, files };
+  // The agent's notes go with what changes between tasks (see agentMemoryPrompt).
+  const context = agentFilesPrompt(fileTypes, files, { skip: ["memory"] });
+  return { context, memory: agentMemoryPrompt(fileTypes, files), files };
 }
 
 // [CRAFT] — el oficio del tipo de worker (craft/<tipo>.md): la teoría del rol,
@@ -410,7 +411,7 @@ for await (const m of sub) {
       llmConfig = resolveLLMConfig(process.env.DEFAULT_MODEL || "", getGlobalConfig);
     }
 
-    const { context: personality, files: personalityFiles } = await loadPersonality(agentId);
+    const { context: personality, memory: memorySection, files: personalityFiles } = await loadPersonality(agentId);
     const craft = await loadCraft();
     const userProfile = await loadUserProfile();
     // The calendar's next days change on their own: they go with what changes (see systemPromptOf).
@@ -582,7 +583,7 @@ ${EXTERNAL_CONTENT_RULE}
     let stepBreakdown: any[] = [];
     const modelTools = { ...(planTools ? { ...aiTools, ...planTools.ai } : aiTools), ...(onDemand?.tools ?? {}) };
     const runModel = (extra: any[] = []) => withTimeout(
-      llmGenerateText(llmConfig, [...history, userMessage, ...extra], systemPromptOf([systemPrompt, skillsSection], [agenda, planSection, cronDedup, vault.promptSection(), conversationFilesSection], onDemand?.promptSection ?? ""), modelTools, planTools ? [...rawTools, ...planTools.raw] : rawTools, { abortSignal: controller.signal, prepareStep: (step: any) => vault.prepareStep(step), stepImages: stepToolImages, maxSteps: resolveMaxSteps(cfgRows[0]?.maxSteps), roundTimeoutMs: ROUND_TIMEOUT_MS(llmConfig.provider, getGlobalConfig), ...(onDemand ? onDemand.llmOptionsFor(modelTools) : {}), onBreakdown: (b: any[]) => { stepBreakdown = b; } }),
+      llmGenerateText(llmConfig, [...history, userMessage, ...extra], systemPromptOf([systemPrompt, skillsSection], [memorySection, agenda, planSection, cronDedup, vault.promptSection(), conversationFilesSection], onDemand?.promptSection ?? ""), modelTools, planTools ? [...rawTools, ...planTools.raw] : rawTools, { abortSignal: controller.signal, prepareStep: (step: any) => vault.prepareStep(step), stepImages: stepToolImages, maxSteps: resolveMaxSteps(cfgRows[0]?.maxSteps), roundTimeoutMs: ROUND_TIMEOUT_MS(llmConfig.provider, getGlobalConfig), ...(onDemand ? onDemand.llmOptionsFor(modelTools) : {}), onBreakdown: (b: any[]) => { stepBreakdown = b; } }),
       LLM_TIMEOUT_MS(),
       `LLM call`,
       () => controller.abort(new Error("LLM call timed out")),
