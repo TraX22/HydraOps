@@ -2721,7 +2721,7 @@ api.get("/tasks", async (req, res) => {
         messages.push({
           id: `${row.id}-a`,
           role: "assistant",
-          content: meta.text || meta.preview || meta.raw || (meta.error ? `⚠️ ${meta.error}` : (row.status === "failed" ? "⚠️ Task failed." : "")),
+          content: meta.text || meta.preview || meta.raw || (meta.error ? (String(meta.error).startsWith("⚠️") ? String(meta.error) : `⚠️ ${meta.error}`) : (row.status === "failed" ? "⚠️ Task failed." : "")),
           agentId,
           agentName,
           avatarUrl: hasAvatar ? `/avatars/${agentId}/avatar.png` : null,

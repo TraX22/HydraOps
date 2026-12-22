@@ -497,6 +497,9 @@ export function adaptResponsesBody(body: any): any {
   return out;
 }
 
+/** The code OpenAI gives when the user reached the cap of what their plan shares with an app. */
+export const PLAN_LIMIT_CODE = "subscription_sharing_usage_limit_exceeded";
+
 /**
  * Parses an SSE stream of Responses events into the final response object.
  *
@@ -522,6 +525,15 @@ export async function collectResponsesStream(body: ReadableStream<Uint8Array>): 
     }
     return out;
   };
+  // A failure arrives inside a stream that began with HTTP 200, as an `error` event (its reason
+  // under `error`) and then `response.failed`. The reason is passed on as it came. The plan's own
+  // cap is answered as 403, a status no caller tries again: asking again spends nothing and
+  // changes nothing until the cap resets.
+  const failed = (e: any): { status: number; json: any } => {
+    const code = typeof e?.code === "string" ? e.code : undefined;
+    const message = typeof e?.message === "string" && e.message.trim() ? e.message.slice(0, 600) : "The response failed.";
+    return { status: code === PLAN_LIMIT_CODE ? 403 : 500, json: { error: { ...(code ? { code } : {}), ...(typeof e?.type === "string" && e.type !== "error" ? { type: e.type } : {}), message } } };
+  };
   const handle = (data: string) => {
     if (!data || data === "[DONE]") return;
     let ev: any;
@@ -529,8 +541,8 @@ export async function collectResponsesStream(body: ReadableStream<Uint8Array>): 
     if (ev?.type === "response.output_item.done" && ev.item && typeof ev.item === "object") items.set(Number(ev.output_index ?? items.size), ev.item);
     else if (ev?.type === "response.output_text.delta" && typeof ev.delta === "string") text += ev.delta;
     else if (ev?.type === "response.completed" || ev?.type === "response.incomplete") result ??= { status: 200, json: finish(ev.response) };
-    else if (ev?.type === "response.failed") result ??= { status: 500, json: { error: ev.response?.error ?? { message: "The response failed." } } };
-    else if (ev?.type === "error") result ??= { status: 500, json: { error: { code: ev.code, message: ev.message ?? "The response failed." } } };
+    else if (ev?.type === "response.failed") result ??= failed(ev.response?.error);
+    else if (ev?.type === "error") result ??= failed(ev.error ?? ev);
   };
   try {
     for (;;) {
