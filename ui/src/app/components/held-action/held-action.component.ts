@@ -1,5 +1,6 @@
 import { Component, EventEmitter, Input, OnInit, Output, inject, signal } from '@angular/core';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
+import { timeout } from 'rxjs';
 import { ApiService, GitPushPreview, HeldAction, HeldPreview, ServiceUpdateMore, XAccount } from '../../services/api.service';
 
 /** A file of a proposed add-on, as the card lists it. */
@@ -97,7 +98,7 @@ import { IconComponent } from '../icon/icon.component';
               }
             </ul>
           } @else if (tidyFailed()) {
-            <p class="post-warn">{{ 'chat.held.gmail.tidy.failed' | translate }}</p>
+            <p class="post-warn">{{ 'chat.held.gmail.tidy.failed' | translate }} <button class="held-retry" data-held="retry" [disabled]="busy()" (click)="retryPreview()">{{ 'chat.held.retry' | translate }}</button></p>
             <p class="post-extra mail-ids">{{ t.ids.join(', ') }}</p>
           } @else if (action.status === 'pending') {
             <p class="post-extra">{{ 'chat.held.gmail.tidy.loading' | translate }}</p>
@@ -127,7 +128,7 @@ import { IconComponent } from '../icon/icon.component';
               </ul>
             }
           } @else if (driveFailed()) {
-            <p class="post-warn">{{ 'chat.held.drive.failed' | translate }}</p>
+            <p class="post-warn">{{ 'chat.held.drive.failed' | translate }} <button class="held-retry" data-held="retry" [disabled]="busy()" (click)="retryPreview()">{{ 'chat.held.retry' | translate }}</button></p>
             @if (d.ids.length) { <p class="post-extra mail-ids">{{ d.ids.join(', ') }}</p> }
           } @else if (action.status === 'pending') {
             <p class="post-extra">{{ 'chat.held.drive.loading' | translate }}</p>
@@ -199,7 +200,7 @@ import { IconComponent } from '../icon/icon.component';
           } @else {
             <p class="post-act"><app-icon name="git" /> {{ 'chat.held.git.pushPlain' | translate:{ branch: g.branch || ('chat.held.git.currentBranch' | translate), remote: g.remote } }}</p>
             @if (g.repo) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.git.folder' | translate }}</span><code class="browser-url">{{ g.repo }}</code></div> }
-            @if (pushProblem()) { <p class="post-warn">{{ pushProblem() }}</p> }
+            @if (pushProblem()) { <p class="post-warn">{{ pushProblem() }} <button class="held-retry" data-held="retry" [disabled]="busy()" (click)="retryPreview()">{{ 'chat.held.retry' | translate }}</button></p> }
             @else if (action.status === 'pending') { <p class="post-extra">{{ 'chat.held.git.loading' | translate }}</p> }
           }
           <p class="post-cost">{{ 'chat.held.git.note' | translate }}</p>
@@ -240,6 +241,10 @@ import { IconComponent } from '../icon/icon.component';
             @if (c.verb === 'update' && calendarNewWhen(); as w) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.calendar.becomes' | translate }}</span><b>{{ w }}</b></div> }
           } @else if (calendarProblem(); as p) {
             <p class="post-warn">{{ 'chat.held.calendar.problem.' + p | translate:{ id: c.id } }}</p>
+          } @else if (calendarFailed()) {
+            <p class="post-warn">{{ 'chat.held.calendar.failed' | translate }} <button class="held-retry" data-held="retry" [disabled]="busy()" (click)="retryPreview()">{{ 'chat.held.retry' | translate }}</button></p>
+          } @else if (reading()) {
+            <p class="post-extra">{{ 'chat.held.calendar.loading' | translate }}</p>
           }
           @if (c.when && !calendarEntry()) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.calendar.when' | translate }}</span>{{ c.when }}</div> }
           @if (c.agent) { <div class="cal-row"><span class="cal-label">{{ 'chat.held.calendar.agent' | translate }}</span>{{ c.agent }}</div> }
@@ -432,11 +437,11 @@ import { IconComponent } from '../icon/icon.component';
         </div>
       } @else if (action.status === 'pending') {
         <div class="held-actions">
-          <button class="held-approve" [disabled]="busy() || addonBlocked() || serviceBlocked() || !!calendarProblem() || !!drivePreview()?.problem" (click)="decide('approve')">
+          <button class="held-approve" [disabled]="busy() || reading() || addonBlocked() || serviceBlocked() || !!calendarProblem() || !!drivePreview()?.problem" (click)="decide('approve')">
             <app-icon name="check" /> {{ 'chat.held.approve' | translate }}
           </button>
           @if (!post && !gitPush && !driveCall && !projectRun && !projectServer && !addonCall && !serviceCall && action.toolName !== 'x_dm' && action.toolName !== 'gmail_send' && gmailTidy?.action !== 'trash') {
-            <button class="held-approve held-approve-task" [disabled]="busy() || !!calendarProblem()" (click)="decide('approveTask')" [title]="'chat.held.approveTaskHint' | translate">
+            <button class="held-approve held-approve-task" [disabled]="busy() || reading() || !!calendarProblem()" (click)="decide('approveTask')" [title]="'chat.held.approveTaskHint' | translate">
               <app-icon name="check" /> {{ 'chat.held.approveTask' | translate }}
             </button>
           }
@@ -494,6 +499,8 @@ import { IconComponent } from '../icon/icon.component';
     .held-actions button:disabled { opacity: .5; cursor: default; }
     .held-actions button app-icon svg { width: 12px; height: 12px; }
     .held-approve { border-color: #22c55e !important; color: #16a34a !important; }
+    .held-retry { margin-left: 8px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+    .held-retry:disabled { opacity: .5; cursor: default; }
     .held-approve:hover:not(:disabled) { background: rgba(34,197,94,.12); }
     .held-reject:hover:not(:disabled) { background: rgba(239,68,68,.12); }
     .asks { margin-top: 10px; padding: 10px 12px; border: 1px solid #f59e0b; border-radius: 8px; display: flex; flex-direction: column; gap: 6px; }
@@ -584,6 +591,15 @@ export class HeldActionComponent implements OnInit {
   /** For a change or a removal of a calendar entry: the entry as it stands now, or why the id names none. */
   calendarEntry = signal<NonNullable<HeldPreview['entry']> | null>(null);
   calendarProblem = signal('');
+  calendarFailed = signal(false);
+
+  /**
+   * The card is asking the server what the call would touch (the files, the commits, the
+   * messages, the entry). Approve waits for it: what is not on the card yet cannot have been
+   * read. When the reading fails the card says so, offers to try again, and Approve comes back,
+   * so a service that does not answer never leaves a card that can only be rejected.
+   */
+  reading = signal(false);
 
   /** For create_addon: the add-on the call would install, read by the server from the call's arguments; null until it arrives. */
   addonPreview = signal<HeldPreview | null>(null);
@@ -594,43 +610,7 @@ export class HeldActionComponent implements OnInit {
   serviceFailed = signal(false);
 
   ngOnInit(): void {
-    // What the call would touch is only worth reading while it can still be decided.
-    if (this.calendar && this.calendar.verb !== 'add' && this.action.status === 'pending') {
-      this.api.getHeldPreview(this.action.id).subscribe({
-        next: p => { if (p.kind !== 'calendar') return; if (p.problem) this.calendarProblem.set(p.problem); else if (p.entry) this.calendarEntry.set(p.entry); },
-        error: () => { /* the card still shows what the agent asked */ },
-      });
-    }
-    if (this.serviceCall && this.action.status === 'pending') {
-      this.api.getHeldPreview(this.action.id).subscribe({
-        next: p => { if (p.kind === 'service') this.servicePreview.set(p); else this.serviceFailed.set(true); },
-        error: () => this.serviceFailed.set(true),
-      });
-    }
-    if (this.addonCall && this.action.status === 'pending') {
-      this.api.getHeldPreview(this.action.id).subscribe({
-        next: p => { if (p.kind === 'addon') this.addonPreview.set(p); else this.addonFailed.set(true); },
-        error: () => this.addonFailed.set(true),
-      });
-    }
-    if (this.gmailTidy && this.action.status === 'pending') {
-      this.api.getHeldPreview(this.action.id).subscribe({
-        next: p => { if (p.kind === 'gmail_messages' && p.items?.length) this.tidyItems.set(p.items); else this.tidyFailed.set(true); },
-        error: () => this.tidyFailed.set(true),
-      });
-    }
-    if (this.driveCall && this.action.status === 'pending') {
-      this.api.getHeldPreview(this.action.id).subscribe({
-        next: p => { if (p.kind === 'drive' && p.drive) this.drivePreview.set(p.drive); else this.driveFailed.set(true); },
-        error: () => this.driveFailed.set(true),
-      });
-    }
-    if (this.gitPush && this.action.status === 'pending') {
-      this.api.getHeldPreview(this.action.id).subscribe({
-        next: p => { if (p.kind === 'git_push' && p.push) this.pushPreview.set(p.push); else this.pushProblem.set(p.problem || this.translate.instant('chat.held.git.failed')); },
-        error: () => this.pushProblem.set(this.translate.instant('chat.held.git.failed')),
-      });
-    }
+    this.readPreview();
     const handle = this.post?.account ?? this.xAct?.account;
     if (!handle) return;
     this.api.getXIntegration().subscribe({
@@ -641,6 +621,43 @@ export class HeldActionComponent implements OnInit {
       },
       error: () => this.xChecked.set(true),
     });
+  }
+
+  /** How long the card waits for the reading before it says it could not be done. */
+  private static readonly PREVIEW_WAIT_MS = 30_000;
+
+  /** Ask the server what the call would touch. Only worth reading while it can still be decided. */
+  private readPreview(): void {
+    if (this.action.status !== 'pending') return;
+    const read = (next: (p: HeldPreview) => void, failed: () => void) => {
+      this.reading.set(true);
+      this.api.getHeldPreview(this.action.id).pipe(timeout(HeldActionComponent.PREVIEW_WAIT_MS)).subscribe({
+        next: p => { this.reading.set(false); next(p); },
+        error: () => { this.reading.set(false); failed(); },
+      });
+    };
+    if (this.calendar && this.calendar.verb !== 'add') {
+      read(p => { if (p.kind !== 'calendar') this.calendarFailed.set(true); else if (p.problem) this.calendarProblem.set(p.problem); else if (p.entry) this.calendarEntry.set(p.entry); else this.calendarFailed.set(true); },
+        () => this.calendarFailed.set(true));
+    } else if (this.serviceCall) {
+      read(p => { if (p.kind === 'service') this.servicePreview.set(p); else this.serviceFailed.set(true); }, () => this.serviceFailed.set(true));
+    } else if (this.addonCall) {
+      read(p => { if (p.kind === 'addon') this.addonPreview.set(p); else this.addonFailed.set(true); }, () => this.addonFailed.set(true));
+    } else if (this.gmailTidy) {
+      read(p => { if (p.kind === 'gmail_messages' && p.items?.length) this.tidyItems.set(p.items); else this.tidyFailed.set(true); }, () => this.tidyFailed.set(true));
+    } else if (this.driveCall) {
+      read(p => { if (p.kind === 'drive' && p.drive) this.drivePreview.set(p.drive); else this.driveFailed.set(true); }, () => this.driveFailed.set(true));
+    } else if (this.gitPush) {
+      read(p => { if (p.kind === 'git_push' && p.push) this.pushPreview.set(p.push); else this.pushProblem.set(p.problem || this.translate.instant('chat.held.git.failed')); },
+        () => this.pushProblem.set(this.translate.instant('chat.held.git.failed')));
+    }
+  }
+
+  /** The reading failed and the user asks for it again. */
+  retryPreview(): void {
+    if (this.reading()) return;
+    this.tidyFailed.set(false); this.driveFailed.set(false); this.pushProblem.set(''); this.calendarFailed.set(false);
+    this.readPreview();
   }
 
   /** X's length rule for this account: 280 weighted characters, or 25,000 on a Premium account. */
