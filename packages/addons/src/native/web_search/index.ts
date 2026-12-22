@@ -261,7 +261,7 @@ export const webSearchTool: HydraTool = {
   risk: { readsExternal: true },
   title: "Web Search",
   description:
-    "Search for updated information on the internet when you do not have the answer or need recent data. If it answers SEARCH BLOCKED or SEARCH FAILED, nothing was searched: go on with another search tool if you have one, or else say so; do not treat it as no results. To find a container image, a query that starts with !dh looks in Docker Hub by name (\"!dh blender\"); it needs the user's SearXNG and says so when there is none.",
+    "Search for updated information on the internet when you do not have the answer or need recent data. If it answers SEARCH BLOCKED or SEARCH FAILED, nothing was searched: go on with another search tool if you have one, or else say so; do not treat it as no results. \"!dh name\" searches Docker Hub for container images.",
   schema: z.object({
     query: z.string().describe("The search term or phrase. \"!dh name\" looks for container images in Docker Hub (with the user's SearXNG)."),
   }),
