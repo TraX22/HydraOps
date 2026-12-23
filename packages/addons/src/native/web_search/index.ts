@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { HydraTool } from "../../types.js";
+import { loadHtml, MarkupTooDeepError } from "../../markup-depth.js";
 
 const ENGINE = "DuckDuckGo";
 const MAX_RESULTS = 5;
@@ -44,8 +45,9 @@ export async function readSearchPage(status: number, html: string): Promise<Sear
   if (status === 202 || status === 403 || status === 429 || challenged) return { kind: "blocked", status };
   if (status < 200 || status >= 300) return { kind: "http_error", status };
 
-  const cheerio = await import("cheerio");
-  const $ = cheerio.load(html);
+  // A page nested too deep to read safely is one we could not read.
+  const $ = await loadHtml(html).catch((e) => { if (e instanceof MarkupTooDeepError) return null; throw e; });
+  if (!$) return { kind: "unreadable" };
   const results: { title: string; link: string; snippet: string }[] = [];
   $(".result__body").each((i, el) => {
     if (results.length >= MAX_RESULTS) return;
