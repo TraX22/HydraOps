@@ -5,6 +5,8 @@
 // refused before anything walks it. 512 is the depth at which Chromium's own HTML parser
 // stops nesting.
 
+import { Parser } from "htmlparser2";
+
 export const MAX_MARKUP_DEPTH = 512;
 
 export class MarkupTooDeepError extends Error {
@@ -31,37 +33,31 @@ export function treeDeeperThan(root: TreeNode, limit = MAX_MARKUP_DEPTH): boolea
   return false;
 }
 
-const isNameStart = (c: number) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 58 || c > 127;
+const OVER = Symbol("too deep");
 
 /**
- * Whether XML text nests deeper than `limit`, read from the text itself: parsing XML that
- * deep is already slow. Comments and CDATA sections are skipped (a feed's CDATA often holds
- * HTML with tags left open), and so are declarations and self-closing tags.
+ * Whether XML text nests deeper than `limit`. It is counted by the parser cheerio builds the
+ * tree with (htmlparser2, in XML mode), so what counts as an opening or a closing tag is what
+ * will count when the tree is built; a reading of our own could be told one thing and the
+ * parser another. The count stops at the first tag over the limit, before any tree exists:
+ * building a tree that deep is already slow.
  */
 export function xmlDeeperThan(xml: string, limit = MAX_MARKUP_DEPTH): boolean {
   let depth = 0;
-  let i = 0;
-  for (;;) {
-    const lt = xml.indexOf("<", i);
-    if (lt < 0) return false;
-    if (xml.startsWith("<!--", lt)) {
-      const end = xml.indexOf("-->", lt + 4);
-      if (end < 0) return false;
-      i = end + 3;
-      continue;
-    }
-    if (xml.startsWith("<![CDATA[", lt)) {
-      const end = xml.indexOf("]]>", lt + 9);
-      if (end < 0) return false;
-      i = end + 3;
-      continue;
-    }
-    const gt = xml.indexOf(">", lt + 1);
-    if (gt < 0) return false;
-    const c = xml.charCodeAt(lt + 1);
-    if (c === 47) { if (depth > 0) depth--; }
-    else if (isNameStart(c) && xml.charCodeAt(gt - 1) !== 47 && ++depth > limit) return true;
-    i = gt + 1;
+  const parser = new Parser(
+    {
+      onopentag() { if (++depth > limit) throw OVER; },
+      onclosetag() { depth--; },
+    },
+    { xmlMode: true },
+  );
+  try {
+    parser.write(xml);
+    parser.end();
+    return false;
+  } catch (e) {
+    if (e === OVER) return true;
+    throw e;
   }
 }
 
@@ -77,5 +73,8 @@ export async function loadHtml(html: string) {
 export async function loadXml(xml: string) {
   if (xmlDeeperThan(xml)) throw new MarkupTooDeepError();
   const cheerio = await import("cheerio");
-  return cheerio.load(xml, { xmlMode: true });
+  const $ = cheerio.load(xml, { xmlMode: true });
+  // The same limit on the tree that was built, should the two ever disagree.
+  if (treeDeeperThan($.root()[0] as TreeNode)) throw new MarkupTooDeepError();
+  return $;
 }
