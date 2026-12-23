@@ -790,7 +790,7 @@
       "normal": "Normal (7 días, 10 intercambios)",
       "long": "Larga (30 días, 20 intercambios) — predeterminada"
     },
-    "maxStepsHint": "Cuántas rondas de herramientas puede usar el agente en una tarea. Más pasos permiten trabajos más largos, pero cada paso reenvía toda la conversación: una tarea de 45 pasos puede costar varias veces lo que una de 15."
+    "maxStepsHint": "Cuántas rondas de herramientas puede usar el agente en una tarea. Más pasos permiten trabajos más largos, pero cada paso reenvía toda la conversación: una tarea de 80 pasos puede costar varias veces lo que una de 20."
   },
   "system": {
     "title": "Sistema",

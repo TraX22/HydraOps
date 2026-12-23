@@ -95,8 +95,9 @@ export class AgentsComponent implements OnInit {
   // Prompt-injection defense: ask (hold sensitive calls after outside content) | trusted.
   securityMode = signal<'ask' | 'trusted'>('ask');
   // Tool rounds per task: fixed options (the first one is the default).
-  readonly stepLimits = [15, 30, 45];
-  maxSteps = signal<number>(15);
+  // The first one is the default (see STEP_LIMIT_OPTIONS in @hydraops/llm).
+  readonly stepLimits = [20, 40, 60, 80];
+  maxSteps = signal<number>(20);
   // Past conversation per chat task: none | short | normal | long (the last one is the default).
   readonly historyLevels = ['none', 'short', 'normal', 'long'] as const;
   historyLevel = signal<string>('long');
@@ -491,7 +492,7 @@ export class AgentsComponent implements OnInit {
         this.engine.set((cfg['graphicEngine'] as string) || 'auto');
         this.resolution.set((cfg['resolution'] as string) || 'auto');
         this.securityMode.set(cfg['securityMode'] === 'trusted' ? 'trusted' : 'ask');
-        this.maxSteps.set(this.stepLimits.includes(Number(cfg['maxSteps'])) ? Number(cfg['maxSteps']) : 15);
+        this.maxSteps.set(this.stepLimits.includes(Number(cfg['maxSteps'])) ? Number(cfg['maxSteps']) : this.stepLimits[0]);
         this.historyLevel.set((this.historyLevels as readonly string[]).includes(String(cfg['historyLevel'])) ? String(cfg['historyLevel']) : 'long');
       }
     });

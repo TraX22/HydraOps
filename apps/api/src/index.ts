@@ -1193,7 +1193,8 @@ api.get("/agents/:id/config", async (req, res) => {
   try {
     const rows = await (db as any).select().from(agentConfigs).where(eq(agentConfigs.agentId, id)).limit(1);
     if (rows.length > 0) {
-      return res.json(rows[0]);
+      // A limit saved under the earlier options is told as the one it counts as today.
+      return res.json({ ...rows[0], maxSteps: normalizeStepLimit(rows[0].maxSteps) });
     }
     
     // Fallback: extract from file if not in DB
@@ -1230,7 +1231,7 @@ api.post("/agents/:id/config", async (req, res) => {
     if (securityMode === "ask" || securityMode === "trusted") updatePayload.securityMode = securityMode;
     // One of the fixed options, or null for the default. Anything else is ignored.
     if (req.body.maxSteps === null) updatePayload.maxSteps = null;
-    else if ((STEP_LIMIT_OPTIONS as readonly number[]).includes(Number(req.body.maxSteps))) updatePayload.maxSteps = Number(req.body.maxSteps);
+    else if ((STEP_LIMIT_OPTIONS as readonly number[]).includes(Number(req.body.maxSteps))) updatePayload.maxSteps = normalizeStepLimit(req.body.maxSteps);
     // How much past conversation its chat tasks get: one of the levels, or null for the default (long).
     if (req.body.historyLevel === null) updatePayload.historyLevel = null;
     else if (isHistoryLevel(req.body.historyLevel)) updatePayload.historyLevel = req.body.historyLevel;
@@ -1585,6 +1586,7 @@ import {
   resolveLLMConfig,
   buildUserMessage,
   STEP_LIMIT_OPTIONS,
+  normalizeStepLimit,
   modelKind,
   MODEL_KIND_EMOJI,
 } from "@hydraops/llm";
