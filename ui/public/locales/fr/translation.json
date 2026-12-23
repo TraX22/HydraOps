@@ -790,7 +790,7 @@
       "normal": "Normale (7 jours, 10 échanges)",
       "long": "Longue (30 jours, 20 échanges) — par défaut"
     },
-    "maxStepsHint": "Le nombre de tours d'outils que l'agent peut utiliser dans une tâche. Plus d'étapes permettent des travaux plus longs, mais chaque étape renvoie toute la conversation : une tâche de 45 étapes peut coûter plusieurs fois le prix d'une tâche de 15."
+    "maxStepsHint": "Le nombre de tours d'outils que l'agent peut utiliser dans une tâche. Plus d'étapes permettent des travaux plus longs, mais chaque étape renvoie toute la conversation : une tâche de 80 étapes peut coûter plusieurs fois le prix d'une tâche de 20."
   },
   "system": {
     "title": "Système",

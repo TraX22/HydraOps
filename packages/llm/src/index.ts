@@ -1092,19 +1092,33 @@ export function sumUsage(total: any, step: any): any {
 // model through 30+ calls; when the cap is hit, the answer is synthesized from everything
 // gathered (see the silent-after-tools recovery below) instead of being lost.
 // HYDRA_LLM_MAX_STEPS overrides it (tests force the cap with a small value).
-const MAX_TOOL_STEPS = Math.max(1, Number(process.env.HYDRA_LLM_MAX_STEPS) || 15);
+const MAX_TOOL_STEPS = Math.max(1, Number(process.env.HYDRA_LLM_MAX_STEPS) || 20);
 
 /**
  * The step limits an agent can be given (Agents view). Fixed options, not a free number:
  * every round sends the whole conversation again, so the cost of a task grows with its
  * rounds, and a limit typed by hand invites a very large one "just in case".
  */
-export const STEP_LIMIT_OPTIONS = [15, 30, 45] as const;
+export const STEP_LIMIT_OPTIONS = [20, 40, 60, 80] as const;
 
-/** The limit for a task: the agent's own when it is one of the options, else the default. */
-export function resolveMaxSteps(agentValue: unknown): number {
+// The options were 15 (the default), 30 and 45. An agent saved with one of those keeps at
+// least what it had: the old default becomes the new one, and the others move up.
+const EARLIER_STEP_LIMITS: Record<number, number | null> = { 15: null, 30: 40, 45: 60 };
+
+/**
+ * An agent's saved limit as one of today's options, or null for the default. The first
+ * option is the default, and is saved as null like "never chosen".
+ */
+export function normalizeStepLimit(agentValue: unknown): number | null {
+  if (agentValue === null || agentValue === undefined || agentValue === '') return null;
   const n = Number(agentValue);
-  return (STEP_LIMIT_OPTIONS as readonly number[]).includes(n) ? n : MAX_TOOL_STEPS;
+  const now = n in EARLIER_STEP_LIMITS ? EARLIER_STEP_LIMITS[n] : n;
+  return now !== null && now !== STEP_LIMIT_OPTIONS[0] && (STEP_LIMIT_OPTIONS as readonly number[]).includes(now) ? now : null;
+}
+
+/** The limit for a task: the agent's own when it chose one, else the default. */
+export function resolveMaxSteps(agentValue: unknown): number {
+  return normalizeStepLimit(agentValue) ?? MAX_TOOL_STEPS;
 }
 
 // What a task says when its tools ran but the answer about them is missing. English is the

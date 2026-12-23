@@ -790,7 +790,7 @@
       "normal": "Normal (7 days, 10 exchanges)",
       "long": "Long (30 days, 20 exchanges) — default"
     },
-    "maxStepsHint": "How many tool rounds the agent may use in one task. More steps allow longer jobs, but every step sends the whole conversation again: a 45-step task can cost several times what a 15-step one does."
+    "maxStepsHint": "How many tool rounds the agent may use in one task. More steps allow longer jobs, but every step sends the whole conversation again: an 80-step task can cost several times what a 20-step one does."
   },
   "system": {
     "title": "System",

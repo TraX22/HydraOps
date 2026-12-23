@@ -790,7 +790,7 @@
       "normal": "Normal (7 dias, 10 trocas)",
       "long": "Longa (30 dias, 20 trocas) — padrão"
     },
-    "maxStepsHint": "Quantas rodadas de ferramentas o agente pode usar em uma tarefa. Mais passos permitem trabalhos mais longos, mas cada passo reenvia toda a conversa: uma tarefa de 45 passos pode custar várias vezes o que custa uma de 15."
+    "maxStepsHint": "Quantas rodadas de ferramentas o agente pode usar em uma tarefa. Mais passos permitem trabalhos mais longos, mas cada passo reenvia toda a conversa: uma tarefa de 80 passos pode custar várias vezes o que custa uma de 20."
   },
   "system": {
     "title": "Sistema",
