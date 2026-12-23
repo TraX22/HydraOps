@@ -3,6 +3,7 @@ import { Agent } from "undici";
 import { z } from "zod";
 import { HydraTool } from "../../types.js";
 import { assertPublicUrl } from "../../guard.js";
+import { loadHtml, loadXml } from "../../markup-depth.js";
 
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36";
@@ -127,8 +128,7 @@ function looksLikeFeed(body: string, contentType: string): boolean {
 
 // RSS 2.0 (<item>) and Atom (<entry>) → markdown list with title, date, link, summary.
 async function feedToMarkdown(xml: string): Promise<string | null> {
-  const cheerio = await import("cheerio");
-  const $ = cheerio.load(xml, { xmlMode: true });
+  const $ = await loadXml(xml);
   const items = $("item, entry").toArray().slice(0, 12);
   if (items.length === 0) return null;
   const feedTitle = $("channel > title, feed > title").first().text().trim();
@@ -197,7 +197,6 @@ async function tryFeeds(candidates: string[]): Promise<string | null> {
 
 async function scrapeWeb(url: string) {
   try {
-    const cheerio = await import("cheerio");
     const TurndownService = (await import("turndown")).default;
     console.log(`[Tool: FetchURL] Reading: ${url}`);
     let response = await fetchText(url, 20000);
@@ -215,7 +214,8 @@ async function scrapeWeb(url: string) {
       // candidates (/feed, /rss.xml, …).
       if ([401, 403, 429, 503].includes(response.status)) {
         console.log(`[Tool: FetchURL] Got ${response.status} (bot protection?). Trying feeds...`);
-        const $blocked = cheerio.load(response.body || "");
+        // A refusal page too deep to read still leaves the common feed addresses to try.
+        const $blocked = await loadHtml(response.body || "").catch(() => loadHtml(""));
         const feedMd = await tryFeeds(feedCandidates($blocked, url));
         if (feedMd) {
           return (
@@ -234,7 +234,7 @@ async function scrapeWeb(url: string) {
     }
 
     const html = response.body;
-    const $ = cheerio.load(html);
+    const $ = await loadHtml(html);
     const candidates = feedCandidates($, url);
 
     $("script, style, nav, footer, header, ads, iframe, .ads, .sidebar").remove();
