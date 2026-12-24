@@ -4,6 +4,7 @@ import { z } from "zod";
 import { HydraTool } from "../../types.js";
 import { assertPublicUrl } from "../../guard.js";
 import { loadHtml, loadXml } from "../../markup-depth.js";
+import { BodyTooLargeError, readTextCapped } from "../../capped-body.js";
 
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36";
@@ -11,6 +12,10 @@ const UA =
 // The registry's vault keeps the whole page and digests it for the model (see
 // ../../vault.ts); this only stops a runaway page from being read to the end.
 const MAX_OUTPUT = 200_000;
+
+// What is downloaded of one address. A page of text is far below it; past it the download is
+// cancelled, whatever size the server declared.
+const MAX_DOWNLOAD_BYTES = 10 * 1024 * 1024;
 
 const MAX_HOPS = 10;
 
@@ -113,7 +118,7 @@ async function fetchText(url: string, timeoutMs: number) {
         current = new URL(location, current).href;
         continue;
       }
-      const body = await response.text();
+      const body = await readTextCapped(response, MAX_DOWNLOAD_BYTES);
       return { ok: response.ok, status: response.status, body, contentType: response.headers.get("content-type") ?? "" };
     }
     throw new Error(`Too many redirects (more than ${MAX_HOPS})`);
@@ -264,6 +269,7 @@ async function scrapeWeb(url: string) {
 
     return markdown.slice(0, MAX_OUTPUT);
   } catch (e: any) {
+    if (e instanceof BodyTooLargeError) return `Error reading URL: ${e.message}. It is probably a file to download, not a page to read.`;
     return `Error reading URL: ${e.message}`;
   }
 }
