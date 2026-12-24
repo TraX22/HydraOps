@@ -1173,7 +1173,7 @@
         "delete": "Supprimer",
         "hint": "Une recette à vous, pour une image que le catalogue n'a pas. Elle tourne avec les mêmes limites qu'un service du catalogue ; personne chez HydraOps ne l'a relue.",
         "format": "Le format de la recette",
-        "yours": "votre recette",
+        "recipeYours": "Votre recette", "recipeOf": "Recette de {{agent}}",
         "writtenBy": "écrite par {{agent}}",
         "provides": "Une fois installé, HydraOps l'utilise pour : {{settings}}.",
         "connection": "Une fois installé, il est ajouté aux Connexions sous le nom « {{name}} », avec la clé que HydraOps lui génère. Donnez-la aux agents qui doivent s'en servir.",

@@ -108,6 +108,16 @@ export class DockerCardComponent implements OnInit, OnDestroy {
     return s.origin === 'user' || s.origin === 'agent' ? (this.overview()?.mine ?? []).find(r => r.id === s.id) ?? null : null;
   }
 
+  /**
+   * Who wrote the recipe of an installed service, for the mark on its row: an agent's name,
+   * or none for the user's own. Null for a service of the catalog, which gets no mark.
+   */
+  recipeAuthor(s: InstalledService): { agent: string } | null {
+    if (s.origin !== 'user' && s.origin !== 'agent') return null;
+    const by = this.recipeOf(s)?.by ?? (s.origin === 'agent' ? s.by : '');
+    return { agent: by?.startsWith('agent:') ? by.slice(6) : '' };
+  }
+
   editRecipe(r?: MyServiceRecipe): void {
     this.draftError.set('');
     this.draft.set(r ? JSON.stringify(r.recipe, null, 2) : '');

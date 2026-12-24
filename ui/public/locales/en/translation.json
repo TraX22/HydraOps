@@ -1173,7 +1173,7 @@
         "delete": "Delete",
         "hint": "A recipe of your own, for an image the catalog does not have. It runs with the same limits as a catalog service; nobody at HydraOps has reviewed it.",
         "format": "The recipe's format",
-        "yours": "your recipe",
+        "recipeYours": "Your recipe", "recipeOf": "Recipe by {{agent}}",
         "writtenBy": "written by {{agent}}",
         "provides": "Once installed, HydraOps uses it for: {{settings}}.",
         "connection": "Once installed, it is added to Connections as “{{name}}”, with the key HydraOps generates for it. Give it to the agents that should use it.",
