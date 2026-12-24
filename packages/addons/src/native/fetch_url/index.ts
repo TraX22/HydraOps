@@ -5,6 +5,7 @@ import { HydraTool } from "../../types.js";
 import { assertPublicUrl } from "../../guard.js";
 import { loadHtml, loadXml } from "../../markup-depth.js";
 import { BodyTooLargeError, readTextCapped } from "../../capped-body.js";
+import { markdownInPieces } from "../../markdown-pieces.js";
 
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36";
@@ -245,7 +246,12 @@ async function scrapeWeb(url: string) {
     $("script, style, nav, footer, header, ads, iframe, .ads, .sidebar").remove();
 
     const turndown = new TurndownService();
-    const markdown = turndown.turndown($.html());
+    // A piece at a time, and no further than what is returned: see ../../markdown-pieces.ts.
+    const markdown = markdownInPieces(
+      $.root()[0] as any,
+      { serialize: (nodes) => $.html($(nodes as any)), convert: (piece) => turndown.turndown(piece) },
+      MAX_OUTPUT,
+    );
 
     // HTML enorme pero casi sin texto extraíble → página renderizada con JavaScript;
     // el HTML estático puede mostrar contenido viejo pre-renderizado. Buscar un feed.
