@@ -34,10 +34,11 @@
         <div class="svc-main">
           <span class="svc-name">{{ s.name }}</span>
           <span class="svc-state" [class.running]="s.state === 'running'">{{ stateLabel(s.state) }}</span>
+          @if (recipeAuthor(s); as a) { <span class="svc-state" data-svc="recipe-origin">{{ (a.agent ? 'herramientas.docker.mine.recipeOf' : 'herramientas.docker.mine.recipeYours') | translate:{ agent: a.agent } }}</span> }
           @if (s.noWeb) { <span class="svc-state" [title]="'herramientas.docker.noWebHelp' | translate">{{ 'herramientas.docker.noWeb' | translate }}</span> }
           @if (s.update; as u) { <span class="svc-state new">{{ (s.origin === 'user' || s.origin === 'agent' ? 'herramientas.docker.update.changed' : 'herramientas.docker.update.new') | translate:{ v: u.version } }}</span> }
           @if (s.url) { <code class="svc-url">{{ s.url }}</code> }
-          <span class="svc-meta">{{ s.version }} · {{ (s.internet === 'web' ? 'herramientas.docker.web' : 'herramientas.docker.offline') | translate }}@if (s.gpu) { · {{ 'herramientas.docker.mine.gpu' | translate }}} · {{ installedBy(s) }}@if (s.origin === 'user') { · {{ 'herramientas.docker.mine.yours' | translate }}}@if (s.origin === 'agent') { · {{ 'herramientas.docker.mine.writtenBy' | translate:{ agent: s.by.slice(6) } }}}</span>
+          <span class="svc-meta">{{ s.version }} · {{ (s.internet === 'web' ? 'herramientas.docker.web' : 'herramientas.docker.offline') | translate }}@if (s.gpu) { · {{ 'herramientas.docker.mine.gpu' | translate }}} · {{ installedBy(s) }}</span>
         </div>
         <div class="svc-actions">
           @if (s.state === 'running') {

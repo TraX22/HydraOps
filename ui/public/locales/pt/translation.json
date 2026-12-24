@@ -1173,7 +1173,7 @@
         "delete": "Apagar",
         "hint": "Uma receita sua, para uma imagem que o catálogo não tem. Ela roda com os mesmos limites de um serviço do catálogo; ninguém da HydraOps a revisou.",
         "format": "O formato da receita",
-        "yours": "receita sua",
+        "recipeYours": "Receita sua", "recipeOf": "Receita de {{agent}}",
         "writtenBy": "escrita por {{agent}}",
         "provides": "Depois de instalado, o HydraOps o usa para: {{settings}}.",
         "connection": "Depois de instalado, é adicionado às Conexões como “{{name}}”, com a chave que o HydraOps gera para ele. Dê a conexão aos agentes que devem usá-la.",
