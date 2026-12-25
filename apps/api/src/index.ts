@@ -8468,6 +8468,26 @@ async function loadPlanTask(id: string): Promise<{ row: any; plan: Plan } | null
   return { row, plan: row.plan as Plan };
 }
 
+/**
+ * The outside content that reached a planning task: what it inherited and what it read. The task
+ * that carries the plan out, or plans again, starts with the documents and the notes of this one
+ * and with a plan written from them, so it starts with their origins too, as a task that
+ * continues after an approval does.
+ */
+export function planOrigins(row: any): { tool: string; ref?: string }[] {
+  const out: { tool: string; ref?: string }[] = [];
+  const seen = new Set<string>();
+  for (const o of [...(Array.isArray(row?.inheritedTaint) ? row.inheritedTaint : []), ...(Array.isArray(row?.resultMeta?.security?.origins) ? row.resultMeta.security.origins : [])]) {
+    if (!o || typeof o.tool !== "string" || !o.tool) continue;
+    const ref = typeof o.ref === "string" && o.ref ? o.ref : undefined;
+    const key = `${o.tool}|${ref ?? ""}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ tool: o.tool, ...(ref ? { ref } : {}) });
+  }
+  return out;
+}
+
 async function savePlan(id: string, plan: Plan): Promise<void> {
   await (db as any).update(tasks).set({ plan, updatedAt: new Date() }).where(eq(tasks.id, id)).run();
 }
@@ -8490,6 +8510,7 @@ api.post("/plans/:id/approve", plansLimiter, async (req, res) => {
       channel: found.row.channel,
       isRead: !answerStartsUnread(found.row.channel),
       planOf: found.row.id,
+      inheritedTaint: planOrigins(found.row),
     });
     const plan: Plan = { ...found.plan, status: "approved", executionTaskId, decidedAt: new Date().toISOString(), ...(edited ? { approvedText: edited } : {}) };
     await savePlan(found.row.id, plan);
@@ -8524,7 +8545,7 @@ api.post("/plans/:id/revise", plansLimiter, async (req, res) => {
     const notes = String(req.body?.text ?? "").trim().slice(0, 20_000);
     if (!notes) return res.status(400).json({ error: "text_required" });
     const seed: Plan = { version: found.plan.version + 1, status: "pending", goal: "", steps: [], questions: [], request: found.plan.request, parentTaskId: found.row.id };
-    const taskId = await insertTask({ prompt: notes, channel: found.row.channel, isRead: !answerStartsUnread(found.row.channel), mode: "plan", plan: seed });
+    const taskId = await insertTask({ prompt: notes, channel: found.row.channel, isRead: !answerStartsUnread(found.row.channel), mode: "plan", plan: seed, inheritedTaint: planOrigins(found.row) });
     await savePlan(found.row.id, { ...found.plan, status: "superseded", decidedAt: new Date().toISOString() });
     res.status(201).json({ taskId, version: seed.version });
   } catch (err: any) {
