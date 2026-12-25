@@ -8473,6 +8473,8 @@ async function loadPlanTask(id: string): Promise<{ row: any; plan: Plan } | null
  * that carries the plan out, or plans again, starts with the documents and the notes of this one
  * and with a plan written from them, so it starts with their origins too, as a task that
  * continues after an approval does.
+ * A planning task records what it read when it completes. One that failed, was cancelled or is
+ * still running has no such record, and may have read anything: it counts as outside content.
  */
 export function planOrigins(row: any): { tool: string; ref?: string }[] {
   const out: { tool: string; ref?: string }[] = [];
@@ -8485,6 +8487,7 @@ export function planOrigins(row: any): { tool: string; ref?: string }[] {
     seen.add(key);
     out.push({ tool: o.tool, ...(ref ? { ref } : {}) });
   }
+  if (row?.status !== "completed" && !out.length) out.push({ tool: "plan", ref: "a planning task that did not finish" });
   return out;
 }
 
