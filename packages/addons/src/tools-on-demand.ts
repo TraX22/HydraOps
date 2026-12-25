@@ -9,8 +9,9 @@
  * tool map stays complete, so execution, approvals and the guard do not change.
  *
  * What is active from the start: `load_tools`, `remember` (see ALWAYS_LOADED), what the same
- * chat used in its previous task, the calls a continuation carries, and any connection or
- * tool named in the user's message. A tool the model calls stays active for the rest of the task.
+ * chat's previous task ended with (see CARRY_MAX), the calls a continuation carries, and any
+ * connection or tool named in the user's message. A tool the model calls stays active for the
+ * rest of the task, and for the tasks of the chat that follow.
  */
 import { z } from "zod";
 import { tool } from "ai";
@@ -21,6 +22,17 @@ export const LOAD_TOOL_NAME = "load_tools";
 export const ON_DEMAND_MIN_TOOLS = 12;
 /** A connection is loaded whole (named in the message, or asked for by `group`) only up to this many tools; past it, the model picks. */
 export const PRELOAD_GROUP_MAX = 15;
+/**
+ * How many tools a task hands on to the next task of its chat: what it ended with, the most
+ * recently used first. A chat that starts every task with what the one before had called
+ * changes its tool list on nearly every message (a question answered without tools empties
+ * it): the list is at the start of the request, so no provider reads the conversation from
+ * its cache, and the model spends a whole round on `load_tools` to get back a tool it had two
+ * messages ago. Past this many the ones not used for longest are left behind. A local model
+ * has a small window and pays every definition in time: it hands on fewer.
+ */
+export const CARRY_MAX = 12;
+export const CARRY_MAX_LOCAL = 6;
 const SUMMARY_MAX = 90;
 /**
  * Loaded in every task that has them. `remember`: the moment to save something is the turn the
@@ -144,10 +156,11 @@ export interface ToolLoader {
   promptSection(): string;
   /** The `load_tools` tool for the AI SDK. */
   aiTool(): any;
-  summary(): { total: number; preloaded: string[]; loaded: string[]; steps: number };
+  /** `carry`: what the next task of the chat starts with (see CARRY_MAX). */
+  summary(): { total: number; preloaded: string[]; loaded: string[]; steps: number; carry: string[] };
 }
 
-export function createToolLoader(index: ToolIndexEntry[], preload: string[] = []): ToolLoader {
+export function createToolLoader(index: ToolIndexEntry[], preload: string[] = [], opts: { carry?: { max: number; except?: string[] } } = {}): ToolLoader {
   const known = new Map(index.map((e) => [e.name, e]));
   const preloaded = [...new Set(preload.filter((n) => known.has(n)))];
   // Active tool → the step it was last loaded or called at.
@@ -197,7 +210,8 @@ export function createToolLoader(index: ToolIndexEntry[], preload: string[] = []
       const groups = new Map<string, ToolIndexEntry[]>();
       for (const e of index) groups.set(e.group, [...(groups.get(e.group) ?? []), e]);
       const lines = [...groups.entries()].map(([g, es]) => `${g} (${es.length}): ${es.map((e) => `${e.name} — ${e.summary}`).join(" · ")}`);
-      const loaded = [...active.keys()];
+      // In one order whatever order they were loaded in: the same tools are the same line.
+      const loaded = [...active.keys()].sort();
       return [
         "",
         "",
@@ -228,7 +242,13 @@ export function createToolLoader(index: ToolIndexEntry[], preload: string[] = []
         return parts.join(" ");
       },
     }),
-    summary: () => ({ total: index.length, preloaded, loaded: [...loadedByModel], steps: step }),
+    summary: () => {
+      // What the next task of the chat starts with: the tools called or loaded in this task
+      // first (the latest first), then the ones it only carried, in the order it got them.
+      const except = new Set(opts.carry?.except ?? []);
+      const carry = [...active.entries()].filter(([n]) => !except.has(n)).sort((a, b) => b[1] - a[1]).map(([n]) => n).slice(0, opts.carry?.max ?? CARRY_MAX);
+      return { total: index.length, preloaded, loaded: [...loadedByModel], steps: step, carry };
+    },
   };
 }
 
@@ -260,8 +280,10 @@ export function setupToolsOnDemand(opts: {
   preload?: string[];
   /** Tools every task of this chat starts with (a project's own): loaded like `preload`, and part of the list that never changes. */
   stablePreload?: string[];
-  /** The tools the chat's previous task used: preloaded unless the message names a connection they are not from. */
+  /** What the chat's previous task handed on (its `carry`, or the tools it called): preloaded unless the message names a connection they are not from. */
   previousTask?: string[];
+  /** How many tools this task takes from the previous one and hands on (CARRY_MAX; fewer for a local model). */
+  carryMax?: number;
   minTools?: number;
 }): OnDemandSetup | null {
   const min = opts.minTools ?? ON_DEMAND_MIN_TOOLS;
@@ -271,8 +293,10 @@ export function setupToolsOnDemand(opts: {
   const groupOf = new Map(index.map((e) => [e.name, e.group]));
   const named = new Set(namedGroups(index, opts.text ?? ""));
   // "Mirá el modelo en Blender" after a ComfyUI task: the ComfyUI tools stay out.
-  const previous = (opts.previousTask ?? []).filter((n) => !named.size || named.has(groupOf.get(n) ?? ""));
-  const loader = createToolLoader(index, [...ALWAYS_LOADED, ...(opts.stablePreload ?? []), ...(opts.preload ?? []), ...previous, ...preloadFromText(index, opts.text ?? "")]);
+  const carryMax = Math.max(0, opts.carryMax ?? CARRY_MAX);
+  const previous = (opts.previousTask ?? []).filter((n) => !named.size || named.has(groupOf.get(n) ?? "")).slice(0, carryMax);
+  const loader = createToolLoader(index, [...ALWAYS_LOADED, ...(opts.stablePreload ?? []), ...(opts.preload ?? []), ...previous, ...preloadFromText(index, opts.text ?? "")],
+    { carry: { max: carryMax, except: [...ALWAYS_LOADED, ...(opts.stablePreload ?? [])] } });
   // What every task of this agent in this chat starts with, whatever came before or is asked.
   const stable = [LOAD_TOOL_NAME, ...ALWAYS_LOADED, ...(opts.stablePreload ?? [])];
   const inIndex = new Set(index.map((e) => e.name));

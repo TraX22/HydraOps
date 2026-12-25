@@ -46,12 +46,18 @@ export async function isTaskCancelled(db: any, taskId: string): Promise<boolean>
   return rows[0]?.status === "cancelled";
 }
 
-/** The tools the latest completed task of a chat called (preloaded for the next task of that chat). */
+/**
+ * What the latest completed task of a chat hands on to the next one: the tools it ended with
+ * loaded, the most recently used first (its `toolsOnDemand.carry`), or, for a task that kept
+ * no such list, the tools it called.
+ */
 export async function lastTaskToolNames(db: any, channel: string): Promise<string[]> {
-  const [last] = await db.select({ id: schema.tasks.id }).from(schema.tasks)
+  const [last] = await db.select({ id: schema.tasks.id, resultMeta: schema.tasks.resultMeta }).from(schema.tasks)
     .where(and(eq(schema.tasks.channel, channel), eq(schema.tasks.status, "completed")))
     .orderBy(desc(schema.tasks.createdAt)).limit(1);
   if (!last) return [];
+  const carry = (last.resultMeta as any)?.toolsOnDemand?.carry;
+  if (Array.isArray(carry)) return [...new Set(carry.filter((n: unknown) => typeof n === "string" && n).map(String))].slice(0, 50);
   const rows = await db.select({ toolName: schema.toolUsage.toolName }).from(schema.toolUsage).where(eq(schema.toolUsage.taskId, last.id));
   return [...new Set(rows.map((r: any) => String(r.toolName)))];
 }
