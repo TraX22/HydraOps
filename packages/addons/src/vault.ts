@@ -81,17 +81,17 @@ export interface TaskVault {
   isExternal(n?: number): boolean;
   read(n: number, opts?: { section?: string; from?: number; item?: number; itemsFrom?: number }): Promise<string>;
   find(query: string, n?: number): Promise<string>;
-  /** A finding worth keeping (vault_note): persisted, and repeated to the model on every step. */
+  /** A finding worth keeping (vault_note): persisted; it stays in the conversation as the agent's call, and a task that continues this one starts with it. */
   note(text: string): Promise<string>;
   notes(): string[];
   /** Brings in another task's vault (the plan this task carries out): its documents keep their numbers. */
   importFrom(dir: string): Promise<number>;
-  /** For the system prompt: the documents already in the vault and the notes so far ('' when empty). */
+  /** For the system prompt: the documents and the notes the task brought with it ('' when none). The same text for the whole task. */
   promptSection(): string;
   /**
    * The AI SDK `prepareStep` hook: before each model call, tool results older than the last
-   * rounds are replaced by a stub once they exceed the budget (they stay in the vault), and
-   * the notes ride along in the system prompt.
+   * rounds are replaced by a stub once they exceed the budget (they stay in the vault). The
+   * system prompt is left as the task started it.
    */
   prepareStep(step: StepMessages): StepOverrides | undefined;
   list(): VaultEntry[];
@@ -277,6 +277,8 @@ export function createTaskVault(options: TaskVaultOptions): TaskVault {
   let imported = 0;
   // The documents this task was handed when it started (a plan's, or the task's before an approval).
   const importedNs = new Set<number>();
+  // How many of the notes came with the task (the first ones): the rest were written during it.
+  let importedNotes = 0;
   // The section as the worker last took it for the system prompt (promptSection), to find it there again.
   let given: string | null = null;
   let ready: Promise<void> | null = null;
@@ -344,7 +346,9 @@ export function createTaskVault(options: TaskVaultOptions): TaskVault {
         `Any plan step that says to open, fetch or read these pages is already done: do not fetch them again, use vault_read(n=…) or vault_find on them.`,
       );
     }
-    if (notes.length) parts.push(`Your notes so far (vault_note):\n${notes.map((n, i) => `${i + 1}. ${n}`).join('\n')}`);
+    // The notes the task brought with it, for the same reason. One written during the task is
+    // in the conversation as the agent's own call, which is never removed from it.
+    if (importedNotes) parts.push(`Your notes so far (vault_note):\n${notes.slice(0, importedNotes).map((n, i) => `${i + 1}. ${n}`).join('\n')}`);
     return parts.length ? `\n\n## Task vault\n${parts.join('\n\n')}` : '';
   };
 
@@ -392,13 +396,14 @@ export function createTaskVault(options: TaskVaultOptions): TaskVault {
       notes.push(clean);
       try { await ensureDir(); await saveNotes(); } catch { /* the note still lives in memory for this task */ }
       changed();
-      return `Noted (#${notes.length}). Your notes are shown to you on every step.`;
+      return `Noted (#${notes.length}). It stays in this conversation, and goes with a task that continues this one.`;
     },
     notes: () => [...notes],
 
     async importFrom(dir) {
-      let index: { entries?: VaultEntry[] };
-      try { index = JSON.parse(await readFile(path.join(dir, 'index.json'), 'utf-8')); } catch { return 0; }
+      // A task that only wrote notes has no index: its notes are still brought.
+      let index: { entries?: VaultEntry[] } = {};
+      try { index = JSON.parse(await readFile(path.join(dir, 'index.json'), 'utf-8')); } catch { /* no documents there */ }
       let count = 0;
       for (const e of index.entries ?? []) {
         if (!e || typeof e.n !== 'number' || entries.some((x) => x.n === e.n)) continue;
@@ -416,12 +421,14 @@ export function createTaskVault(options: TaskVaultOptions): TaskVault {
         const md = await readFile(path.join(dir, 'notes.md'), 'utf-8');
         for (const line of md.split('\n')) { const m = /^\d+\.\s+(.+)$/.exec(line); if (m && notes.length < MAX_NOTES) notes.push(m[1]); }
       } catch { /* no notes there */ }
+      importedNotes = notes.length;
+      // Kept here too, so that a task that continues this one finds them.
+      if (importedNotes) { try { await ensureDir(); await saveNotes(); } catch { /* they still live in memory for this task */ } }
       if (count) {
         entries.sort((a, b) => a.n - b.n);
         nextN = Math.max(nextN, ...entries.map((e) => e.n + 1));
         imported += count;
         saveIndex();
-        if (notes.length) saveNotes();
         changed();
       }
       return count;
@@ -562,7 +569,7 @@ export function createVaultTools(vault: TaskVault): HydraTool[] {
       risk: { readsExternal: false, sensitive: false },
       description:
         'Writes down a finding worth keeping while you work: a figure, a quote, a conclusion, with the document number it comes from (e.g. "Cookie Clicker: released 8 Aug 2013 (#1, Reception)"). ' +
-        'Long tool results may be removed from this conversation as it grows; your notes are shown to you on every step and survive, so note what you will need for the final answer.',
+        'Long tool results may be removed from this conversation as it grows; a note is never removed, and it goes with a task that continues this one, so note what you will need for the final answer.',
       schema: z.object({
         text: z.string().min(1).max(600).describe('One or two sentences; include the [vault #n] the fact comes from'),
       }),
