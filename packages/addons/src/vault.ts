@@ -275,6 +275,10 @@ export function createTaskVault(options: TaskVaultOptions): TaskVault {
   // call, so the same result is stubbed again every step; it counts (and logs) once.
   const compacted = new Set<number>();
   let imported = 0;
+  // The documents this task was handed when it started (a plan's, or the task's before an approval).
+  const importedNs = new Set<number>();
+  // The section as the worker last took it for the system prompt (promptSection), to find it there again.
+  let given: string | null = null;
   let ready: Promise<void> | null = null;
   const ensureDir = () => (ready ??= mkdir(options.dir, { recursive: true }).then(() => undefined));
   const file = (n: number) => path.join(options.dir, `${n}.txt`);
@@ -331,7 +335,10 @@ export function createTaskVault(options: TaskVaultOptions): TaskVault {
   const promptSectionOf = (): string => {
     const parts: string[] = [];
     if (imported) {
-      const docs = entries.map((e) => `#${e.n} ${e.tool}${e.ref ? ` (${e.ref})` : ''}, ${kb(e.chars)}${e.items ? `, a list of ${e.items} items` : ''}${e.sections.length ? `, sections: ${e.sections.slice(0, 8).map((s) => `"${s}"`).join(', ')}` : ''}`);
+      // Only what the task brought with it. A document stored during the task is already in the
+      // conversation, with its number; listing it here too would change the system prompt
+      // half-way through the task, and a provider reads nothing of the prompt from its cache then.
+      const docs = entries.filter((e) => importedNs.has(e.n)).map((e) => `#${e.n} ${e.tool}${e.ref ? ` (${e.ref})` : ''}, ${kb(e.chars)}${e.items ? `, a list of ${e.items} items` : ''}${e.sections.length ? `, sections: ${e.sections.slice(0, 8).map((s) => `"${s}"`).join(', ')}` : ''}`);
       parts.push(
         `Documents already in this task's vault, read earlier (while planning, or before an approval):\n${docs.map((d) => `- ${d}`).join('\n')}\n` +
         `Any plan step that says to open, fetch or read these pages is already done: do not fetch them again, use vault_read(n=…) or vault_find on them.`,
@@ -400,6 +407,7 @@ export function createTaskVault(options: TaskVaultOptions): TaskVault {
           await ensureDir();
           await writeFile(file(e.n), text, 'utf-8');
           entries.push({ ...e, sections: [...(e.sections ?? [])] });
+          importedNs.add(e.n);
           cache.set(e.n, text);
           count++;
         } catch { /* a missing file is skipped */ }
@@ -419,7 +427,7 @@ export function createTaskVault(options: TaskVaultOptions): TaskVault {
       return count;
     },
 
-    promptSection: () => promptSectionOf(),
+    promptSection: () => (given = promptSectionOf()),
 
     prepareStep(step) {
       const budget = options.budgetChars ?? vaultBudgetChars();
@@ -434,7 +442,13 @@ export function createTaskVault(options: TaskVaultOptions): TaskVault {
       const base = typeof step.initialInstructions === 'string' ? step.initialInstructions : undefined;
       const out: StepOverrides = {};
       if (now.length) out.messages = messages;
-      if (section && base !== undefined) out.system = base + section;
+      // The system prompt changes only when the section did (a note was added): it is put where
+      // the worker placed it, not added a second time after it.
+      if (base !== undefined && section.trim() !== (given ?? '').trim()) {
+        const was = (given ?? '').trim();
+        const at = was ? base.lastIndexOf(was) : -1;
+        out.system = at >= 0 ? base.slice(0, at) + section.trim() + base.slice(at + was.length) : base + section;
+      }
       return out.messages || out.system ? out : undefined;
     },
 
