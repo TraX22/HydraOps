@@ -872,8 +872,8 @@ const MEMORY_END = 6_000;
  * What a task in a project's chat is told, in two parts. `steady` is the same from one task
  * to the next: where the agent works and how, and the user's instructions for the project
  * (only the content they accepted). `changing` is what moves while the project is worked on:
- * the changes waiting for the user, what they did in the tab, and the project's notes, whose
- * outside-content mark is new in every task. The first goes with the part of the system
+ * the changes waiting for the user, what they did in the tab, and the project's notes, which
+ * grow as the agents add to them. The first goes with the part of the system
  * prompt a provider can read from its cache; one changed character there and the whole
  * prompt is paid again on every message.
  */

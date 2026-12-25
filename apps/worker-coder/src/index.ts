@@ -710,7 +710,7 @@ ${EXTERNAL_CONTENT_RULE}
         const [lastTurn] = await db.select({ at: tasks.updatedAt }).from(tasks).where(and(eq(tasks.channel, channel), eq(tasks.status, "completed"), ne(tasks.id, taskId))).orderBy(desc(tasks.updatedAt)).limit(1);
         const lastReplyAt = lastTurn?.at ? new Date(lastTurn.at).getTime() : null;
         const shell = space.repos.length ? await commandsInfo().catch(() => null) : null;
-        const told = await projectPrompt(space, { acceptedHash: project.instructionsHash, pending, ...(shell ? { commands: { described: shell.described, syntax: shell.shell } } : {}), events: await readProjectEvents(projectRef).catch(() => []), lastReplyAt, asOutside: (text) => taskSecurity.external("project_memory", "ProjectMemory.md", text) });
+        const told = await projectPrompt(space, { acceptedHash: project.instructionsHash, pending, ...(shell ? { commands: { described: shell.described, syntax: shell.shell } } : {}), events: await readProjectEvents(projectRef).catch(() => []), lastReplyAt, asOutside: (text) => taskSecurity.external("project_memory", "ProjectMemory.md", text, { steadyMark: true }) });
         projectSection = told.steady;
         projectNow = told.changing;
       } catch (e: any) {
