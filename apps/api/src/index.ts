@@ -4707,8 +4707,12 @@ let portCheckRunning = false;
 async function checkServicePorts(): Promise<void> {
   if (portCheckRunning) return;
   portCheckRunning = true;
-  try { for (const m of await healServicePorts()) await linkServiceConnection(m.id); }
+  try { await healServicePorts(); }
   catch (e: any) { console.warn("[api] services: the ports' check failed:", e?.message ?? e); }
+  // Every time, not only after a move: a connection left at an address its service is gone
+  // from would send the service's secrets to whatever answers there now.
+  try { await repointServiceConnections(); }
+  catch (e: any) { console.warn("[api] services: the connections' addresses could not be checked:", e?.message ?? e); }
   finally { portCheckRunning = false; }
 }
 for (const ms of [20_000, 2 * 60_000, 10 * 60_000]) setTimeout(checkServicePorts, ms).unref();
@@ -4940,6 +4944,41 @@ async function linkServiceConnection(id: string): Promise<{ server: string } | {
     return { problem: "failed" };
   }
 }
+/**
+ * The connection of each installed service, set to the address the service answers on now. It
+ * differs after the service's port moved (healServicePorts). Only the address changes: an entry
+ * the user switched off or whose tools they classified stays as they left it, and one they
+ * removed is not added again. The secrets are stored again under the new address, as the key
+ * store binds them to it. An entry that cannot be corrected is switched off: its secrets must
+ * not go to a port the service has left, where another program may be listening.
+ */
+async function repointServiceConnections(): Promise<void> {
+  const config = await readMcpConfig();
+  for (const name of Object.keys(config.mcpServers)) {
+    const entry = config.mcpServers[name];
+    const id = serviceMarkerOf(entry);
+    if (!id) continue;
+    let wanted: string | null = null;
+    try {
+      const c = await serviceConnection(id);
+      if (!c || entry.url === c.url) continue;
+      wanted = c.url;
+      const next = { ...entry, url: c.url };
+      await oneConfigChangeAtATime(async () => {
+        const store = await loadKeyStore();
+        for (const [secret, value] of Object.entries(c.secrets)) if (value) store[connectionKeyName(name, connectionBinding(next), secret)] = value;
+        await saveKeyStore(store);
+      });
+      config.mcpServers[name] = next;
+      await writeMcpConfig(config);
+      console.log(`[api] service ${id}: its connection points at its new address`);
+    } catch (e: any) {
+      console.error(`[api] service ${id}: its connection could not be pointed at ${wanted ?? "its address"}; it is switched off:`, e?.message ?? e);
+      try { config.mcpServers[name] = { ...entry, switch: "off" }; await writeMcpConfig(config); }
+      catch (e2: any) { console.error(`[api] service ${id}: its connection could not be switched off either:`, e2?.message ?? e2); }
+    }
+  }
+}
 async function unlinkServiceConnection(id: string): Promise<void> {
   const config = await readMcpConfig();
   const names = Object.keys(config.mcpServers).filter((k) => serviceMarkerOf(config.mcpServers[k]) === id);
@@ -5095,7 +5134,7 @@ api.post("/services/:id/:action(start|stop)", servicesLimiter, async (req, res) 
   if (!SERVICE_ID_RE.test(id)) return res.status(400).json({ error: "invalid_id" });
   try {
     const moved = await serviceStartStop(id, req.params.action as "start" | "stop");
-    if (moved) await linkServiceConnection(id);
+    if (moved) await repointServiceConnections();
     res.json({ success: true, ...(moved ? { port: { from: moved.from, to: moved.to } } : {}) });
   }
   catch (e: any) { sendServiceError(res, e, `${req.params.action} service ${id}`); }
