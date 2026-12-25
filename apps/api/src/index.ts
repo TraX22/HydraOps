@@ -4707,11 +4707,12 @@ let portCheckRunning = false;
 async function checkServicePorts(): Promise<void> {
   if (portCheckRunning) return;
   portCheckRunning = true;
-  try { await healServicePorts(); }
+  let closed: string[] = [];
+  try { closed = (await healServicePorts()).closed; }
   catch (e: any) { console.warn("[api] services: the ports' check failed:", e?.message ?? e); }
   // Every time, not only after a move: a connection left at an address its service is gone
   // from would send the service's secrets to whatever answers there now.
-  try { await repointServiceConnections(); }
+  try { await repointServiceConnections(closed); }
   catch (e: any) { console.warn("[api] services: the connections' addresses could not be checked:", e?.message ?? e); }
   finally { portCheckRunning = false; }
 }
@@ -4945,36 +4946,59 @@ async function linkServiceConnection(id: string): Promise<{ server: string } | {
   }
 }
 /**
- * The connection of each installed service, set to the address the service answers on now. It
+ * The connection of each installed service, kept at the address the service answers on now. It
  * differs after the service's port moved (healServicePorts). Only the address changes: an entry
  * the user switched off or whose tools they classified stays as they left it, and one they
  * removed is not added again. The secrets are stored again under the new address, as the key
- * store binds them to it. An entry that cannot be corrected is switched off: its secrets must
- * not go to a port the service has left, where another program may be listening.
+ * store binds them to it.
+ * An entry is switched off when its secrets could reach something that is not its service: the
+ * service is no longer installed, its port could not be opened (`closed`), or the entry could
+ * not be corrected. One switched off for a closed port is marked, and switched on again once
+ * the service answers; one the user switched off is never switched on.
+ * Each change reads the configuration again and writes it at once, and gives up if the entry
+ * changed meanwhile: a change the user makes at the same moment is not undone.
  */
-async function repointServiceConnections(): Promise<void> {
-  const config = await readMcpConfig();
-  for (const name of Object.keys(config.mcpServers)) {
-    const entry = config.mcpServers[name];
+async function repointServiceConnections(closed: string[] = []): Promise<void> {
+  /** Changes one entry as it stands now; false when it is gone, another service's, or no longer at `at`. */
+  const change = async (name: string, id: string, at: unknown, to: (entry: any) => any): Promise<boolean> => {
+    const fresh = await readMcpConfig();
+    const e = fresh.mcpServers[name];
+    if (!e || serviceMarkerOf(e) !== id || e.url !== at) return false;
+    fresh.mcpServers[name] = to(e);
+    await writeMcpConfig(fresh);
+    return true;
+  };
+  const off = (e: any, held: boolean) => ({ ...e, switch: "off", ...(held && e.switch !== "off" ? { service: { ...e.service, heldOff: true } } : {}) });
+  const on = (e: any) => { const { heldOff, ...service } = e.service ?? {}; return { ...e, ...(heldOff ? { switch: "on" } : {}), service }; };
+  const seen = await readMcpConfig();
+  for (const name of Object.keys(seen.mcpServers)) {
+    const entry = seen.mcpServers[name];
     const id = serviceMarkerOf(entry);
     if (!id) continue;
-    let wanted: string | null = null;
     try {
       const c = await serviceConnection(id);
-      if (!c || entry.url === c.url) continue;
-      wanted = c.url;
+      if (!c) {
+        if (entry.switch !== "off" && await change(name, id, entry.url, (e) => off(e, false))) console.warn(`[api] service ${id}: it is not installed with a connection any more; its connection is switched off`);
+        continue;
+      }
+      if (closed.includes(id)) {
+        if (entry.switch !== "off" && await change(name, id, entry.url, (e) => off(e, true))) console.warn(`[api] service ${id}: no port could be opened for it; its connection is switched off until one can`);
+        continue;
+      }
+      if (entry.url === c.url) {
+        if (entry.service?.heldOff && await change(name, id, entry.url, on)) console.log(`[api] service ${id}: it answers again; its connection is switched on`);
+        continue;
+      }
       const next = { ...entry, url: c.url };
       await oneConfigChangeAtATime(async () => {
         const store = await loadKeyStore();
         for (const [secret, value] of Object.entries(c.secrets)) if (value) store[connectionKeyName(name, connectionBinding(next), secret)] = value;
         await saveKeyStore(store);
       });
-      config.mcpServers[name] = next;
-      await writeMcpConfig(config);
-      console.log(`[api] service ${id}: its connection points at its new address`);
+      if (await change(name, id, entry.url, (e) => on({ ...e, url: c.url }))) console.log(`[api] service ${id}: its connection points at its new address`);
     } catch (e: any) {
-      console.error(`[api] service ${id}: its connection could not be pointed at ${wanted ?? "its address"}; it is switched off:`, e?.message ?? e);
-      try { config.mcpServers[name] = { ...entry, switch: "off" }; await writeMcpConfig(config); }
+      console.error(`[api] service ${id}: its connection could not be corrected; it is switched off:`, e?.message ?? e);
+      try { await change(name, id, entry.url, (x) => off(x, false)); }
       catch (e2: any) { console.error(`[api] service ${id}: its connection could not be switched off either:`, e2?.message ?? e2); }
     }
   }

@@ -765,17 +765,21 @@ async function healPort(state: ServicesState, id: string): Promise<PortMoved | n
   throw new ServiceError("no_port", `${s.name} runs, but no port of this computer could be opened for it: ${last.slice(0, 240)}`);
 }
 
-/** Every installed service that runs with its port closed gets another one (see healPort). The ones that moved. */
-export function healServicePorts(): Promise<PortMoved[]> {
+/**
+ * Every installed service that runs with its port closed gets another one (see healPort).
+ * Says which moved, and which are left with no port that could be opened (`closed`): nothing
+ * of HydraOps may be sent to their address, where another program may be listening.
+ */
+export function healServicePorts(): Promise<{ moved: PortMoved[]; closed: string[] }> {
   return inTurn(async () => {
     const state = await loadState();
-    if (!portsOf(state).length || !(await engineStatus()).available) return [];
-    const moved: PortMoved[] = [];
+    const moved: PortMoved[] = [], closed: string[] = [];
+    if (!portsOf(state).length || !(await engineStatus()).available) return { moved, closed };
     for (const id of Object.keys(state.services)) {
       try { const m = await healPort(state, id); if (m) moved.push(m); }
-      catch (e) { failed(id, "opening its port", e); }
+      catch (e) { closed.push(id); failed(id, "opening its port", e); }
     }
-    return moved;
+    return { moved, closed };
   });
 }
 
