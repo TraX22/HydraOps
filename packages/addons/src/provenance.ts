@@ -16,7 +16,7 @@
  * and only records it; 'off' records nothing. The guarantee never depends on the
  * model resisting an injected order — only on that order not being executed.
  */
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import type { HydraTool } from './types.js';
 import { redactSecrets } from './guard.js';
 
@@ -131,6 +131,19 @@ export function wrapExternalContent(result: unknown, toolName: string, id: strin
   return `<<<${OPEN} id=${id} source=${toolName}>>>\n${body}\n<<<${CLOSE} id=${id}>>>`;
 }
 
+// Made once per process and never shown: what steadyMarkId is keyed with.
+const MARK_KEY = randomBytes(32);
+
+/**
+ * The id for text that is put in every prompt of a conversation (a project's notes), where
+ * a new id per task would make the same text different each time and no provider could read
+ * the prompt, or what follows it, from its cache. It is the same while the text is, and it
+ * cannot be worked out from the text: whoever wrote the text does not know the key.
+ */
+export function steadyMarkId(toolName: string, content: string): string {
+  return createHmac('sha256', MARK_KEY).update(toolName).update('\0').update(content).digest('hex').slice(0, 12);
+}
+
 function safeStringify(value: unknown): string {
   try { return JSON.stringify(value) ?? ''; } catch { return String(value); }
 }
@@ -186,8 +199,9 @@ export interface TaskSecurity {
    *  content (ask mode). */
   shouldHold(toolName: string, risk: ToolRisk): HoldReason | null;
   /** Third-party text that reached the task by another road than a tool result (a recalled
-   *  conversation that had read some): marks the task and returns the text wrapped as data. */
-  external(toolName: string, ref: string | undefined, content: string): string;
+   *  conversation that had read some): marks the task and returns the text wrapped as data.
+   *  `steadyMark` is for text that enters every prompt of a conversation (see steadyMarkId). */
+  external(toolName: string, ref: string | undefined, content: string, opts?: { steadyMark?: boolean }): string;
   /** Where the outside content came from so far (empty while the task is clean). */
   origins(): TaintOrigin[];
   /** Stores the call for approval and returns the text the model gets instead of a result.
@@ -293,8 +307,10 @@ export function createTaskSecurity(options: TaskSecurityOptions = {}): TaskSecur
       if (alwaysHold.has(toolName)) return 'outside';
       return mode === 'ask' && !neverHold.has(toolName) ? 'outside' : null;
     },
-    external(toolName, ref, content) {
-      return this.afterCall(toolName, { readsExternal: true }, ref ? { query: ref } : {}, content) as string;
+    external(toolName, ref, content, opts) {
+      const wrapped = this.afterCall(toolName, { readsExternal: true }, ref ? { query: ref } : {}, content) as string;
+      // Not wrapped (the mode is off, or there is nothing in it): it stays as it came.
+      return opts?.steadyMark && wrapped !== content ? wrapExternalContent(content, toolName, steadyMarkId(toolName, content)) : wrapped;
     },
     origins: () => [...origins],
     async hold(toolName, args, reason = 'outside') {
