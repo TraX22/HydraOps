@@ -1101,6 +1101,8 @@
       "state": {"running": "andando", "exited": "parado", "created": "creado", "restarting": "reiniciándose", "paused": "en pausa"},
       "noWeb": "sin salida a la web",
       "noWebHelp": "El filtro web de HydraOps no está corriendo, así que este servicio no llega a nada en internet. HydraOps intenta arrancarlo solo; si sigue así, pará el servicio y arrancalo de nuevo.",
+      "noAddress": "sin dirección",
+      "noAddressHelp": "Este servicio corre, pero su puerto en esta computadora no se pudo abrir (el sistema lo reservó, u otro programa lo tomó), así que nada llega a él. HydraOps le da otro puerto solo en un momento; si sigue así, pará el servicio y volvé a arrancarlo.",
       "description": "Servicios que HydraOps corre para vos en contenedores",
       "not_installed": "No instalado",
       "not_running": "No está corriendo",

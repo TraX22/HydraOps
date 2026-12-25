@@ -32,7 +32,7 @@ import { createRequire } from "node:module";
 import { resolveLatestRelease, type LatestFailure } from "./latest-release.js";
 import { changedAppFiles, STATUS_ARGS } from "./update-check.js";
 import { LmStudioError, lmStudioBase, listLmStudioModels, switchLmStudioModel, parseLmStudioContext } from "./lmstudio.js";
-import { healEgressNames, hasWebServices, engineStatus, managedContainers, installedServices, serviceSecrets, recipeChanges, changeServiceRecipe, recipeForAgent, withKept, providedSettings, installService, updateService, serviceUpdatePreview, myRecipeFor, recipeShaOf, myRecipes, saveMyRecipe, deleteMyRecipe, installMyRecipe, installAgentRecipe, serviceConnection, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus, installsInProgress } from "./docker-services.js";
+import { healEgressNames, healServicePorts, hasWebServices, engineStatus, managedContainers, installedServices, serviceSecrets, recipeChanges, changeServiceRecipe, recipeForAgent, withKept, providedSettings, installService, updateService, serviceUpdatePreview, myRecipeFor, recipeShaOf, myRecipes, saveMyRecipe, deleteMyRecipe, installMyRecipe, installAgentRecipe, serviceConnection, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus, installsInProgress } from "./docker-services.js";
 import { mountDrive } from "./drive.js";
 // Copies of the installation and their restore requests: one module shared with both
 // supervisors (tools/serve.mjs and the desktop's main.js), plain CommonJS so the packaged
@@ -4698,6 +4698,25 @@ async function checkEgressNames(): Promise<void> {
   finally { egressCheckRunning = false; }
 }
 for (const ms of [30_000, 3 * 60_000, 10 * 60_000]) setTimeout(checkEgressNames, ms).unref();
+
+// A service can come up with its port on this computer closed: the system set the port aside
+// at this start, or another program took it. It is then given another port (healServicePorts),
+// and its connection, when it has one, is pointed at it. Looked at soon after start, as the
+// engine may still be coming up, and whenever the services' list shows one without its address.
+let portCheckRunning = false;
+async function checkServicePorts(): Promise<void> {
+  if (portCheckRunning) return;
+  portCheckRunning = true;
+  let closed: string[] = [];
+  try { closed = (await healServicePorts()).closed; }
+  catch (e: any) { console.warn("[api] services: the ports' check failed:", e?.message ?? e); }
+  // Every time, not only after a move: a connection left at an address its service is gone
+  // from would send the service's secrets to whatever answers there now.
+  try { await repointServiceConnections(closed); }
+  catch (e: any) { console.warn("[api] services: the connections' addresses could not be checked:", e?.message ?? e); }
+  finally { portCheckRunning = false; }
+}
+for (const ms of [20_000, 2 * 60_000, 10 * 60_000]) setTimeout(checkServicePorts, ms).unref();
 setInterval(checkEgressNames, 30 * 60_000).unref();
 
 async function loadServicesCatalog(refresh = false): Promise<CatalogService[]> {
@@ -4829,6 +4848,7 @@ api.get("/services", servicesLimiter, async (req, res) => {
     let catalog: CatalogService[] = [], catalogError: string | null = null;
     try { catalog = await loadServicesCatalog(req.query.refresh === "1"); } catch (e: any) { catalogError = String(e?.message ?? e).slice(0, 200); }
     const running = engine.available ? await installedServices() : [];
+    if (running.some((s) => s.noAddress)) void checkServicePorts();
     // A newer recipe where the service came from: the catalog's by its version, one of the
     // user's when it changed since it was installed.
     const installed = await Promise.all(running.map(async (s) => {
@@ -4923,6 +4943,60 @@ async function linkServiceConnection(id: string): Promise<{ server: string } | {
   } catch (e: any) {
     console.error(`[api] service ${id}: its connection could not be added:`, e?.message ?? e);
     return { problem: "failed" };
+  }
+}
+/**
+ * The connection of each installed service, kept at the address the service answers on now. It
+ * differs after the service's port moved (healServicePorts). Only the address changes: an entry
+ * the user switched off or whose tools they classified stays as they left it, and one they
+ * removed is not added again. The secrets are stored again under the new address, as the key
+ * store binds them to it.
+ * An entry is switched off when its secrets could reach something that is not its service: the
+ * service is no longer installed, its port could not be opened (`closed`), or the entry could
+ * not be corrected. Nothing here ever switches a connection on: that is the user's to do,
+ * in Tools → Connections, once the service answers again.
+ * Each change reads the configuration again and writes it at once, and gives up if the entry
+ * changed meanwhile: a change the user makes at the same moment is not undone.
+ */
+async function repointServiceConnections(closed: string[]): Promise<void> {
+  /** Changes one entry as it stands now; false when it is gone, another service's, or no longer at `at`. */
+  const change = async (name: string, id: string, at: unknown, to: (entry: any) => any): Promise<boolean> => {
+    const fresh = await readMcpConfig();
+    const e = fresh.mcpServers[name];
+    if (!e || serviceMarkerOf(e) !== id || e.url !== at) return false;
+    fresh.mcpServers[name] = to(e);
+    await writeMcpConfig(fresh);
+    return true;
+  };
+  const off = (e: any) => ({ ...e, switch: "off" });
+  const seen = await readMcpConfig();
+  for (const name of Object.keys(seen.mcpServers)) {
+    const entry = seen.mcpServers[name];
+    const id = serviceMarkerOf(entry);
+    if (!id) continue;
+    try {
+      const c = await serviceConnection(id);
+      if (!c) {
+        if (entry.switch !== "off" && await change(name, id, entry.url, off)) console.warn(`[api] service ${id}: it is not installed with a connection any more; its connection is switched off`);
+        continue;
+      }
+      if (closed.includes(id)) {
+        if (entry.switch !== "off" && await change(name, id, entry.url, off)) console.warn(`[api] service ${id}: no port could be opened for it; its connection is switched off`);
+        continue;
+      }
+      if (entry.url === c.url) continue;
+      const next = { ...entry, url: c.url };
+      await oneConfigChangeAtATime(async () => {
+        const store = await loadKeyStore();
+        for (const [secret, value] of Object.entries(c.secrets)) if (value) store[connectionKeyName(name, connectionBinding(next), secret)] = value;
+        await saveKeyStore(store);
+      });
+      if (await change(name, id, entry.url, (e) => ({ ...e, url: c.url }))) console.log(`[api] service ${id}: its connection points at its new address`);
+    } catch (e: any) {
+      console.error(`[api] service ${id}: its connection could not be corrected; it is switched off:`, e?.message ?? e);
+      try { await change(name, id, entry.url, off); }
+      catch (e2: any) { console.error(`[api] service ${id}: its connection could not be switched off either:`, e2?.message ?? e2); }
+    }
   }
 }
 async function unlinkServiceConnection(id: string): Promise<void> {
@@ -5078,7 +5152,11 @@ api.post("/services/:id/update", servicesLimiter, async (req, res) => {
 api.post("/services/:id/:action(start|stop)", servicesLimiter, async (req, res) => {
   const id = String(req.params.id ?? "");
   if (!SERVICE_ID_RE.test(id)) return res.status(400).json({ error: "invalid_id" });
-  try { await serviceStartStop(id, req.params.action as "start" | "stop"); res.json({ success: true }); }
+  try {
+    const moved = await serviceStartStop(id, req.params.action as "start" | "stop");
+    if (moved) await repointServiceConnections([]);
+    res.json({ success: true, ...(moved ? { port: { from: moved.from, to: moved.to } } : {}) });
+  }
   catch (e: any) { sendServiceError(res, e, `${req.params.action} service ${id}`); }
 });
 

@@ -448,6 +448,8 @@ Una receta no tiene ningún campo para pedir más: ni un privilegio, ni una carp
 
 Los servicios vuelven a arrancar con Docker (después de reiniciar la computadora, una vez que Docker Desktop está andando), salvo que los hayas parado.
 
+El puerto de un servicio en esta computadora puede dejar de estar disponible: después de un reinicio Windows puede reservarlo para sí, u otro programa puede tomarlo. El servicio queda corriendo sin que nada pueda llegar a él, y su fila dice **sin dirección**. HydraOps le da otro puerto solo, al poco de arrancar o cuando abrís la tarjeta, y apunta a la dirección nueva lo que usaba la anterior (la búsqueda web, la conexión del servicio). El servicio y sus datos no se tocan. Si la fila sigue así, pará el servicio y volvé a arrancarlo. Mientras no se pueda abrir ningún puerto para un servicio, HydraOps apaga su conexión, para que nada se envíe a una dirección donde el servicio no está; volvé a encenderla en **Herramientas → Conexiones** cuando el servicio responda.
+
 ### 4. Mis servicios: una receta tuya
 
 El catálogo es corto a propósito. Para una imagen que no tiene, escribí vos la receta: **Herramientas → Docker → Mis servicios → Nueva receta**, pegala y tocá **Revisar y guardar**. HydraOps la revisa y la guarda en esta computadora; después **Instalar** muestra qué pide (su imagen, si sale a la web, su puerto, la placa de video) y la instala como un servicio del catálogo. A una receta tuya y a su imagen no las revisó nadie de HydraOps, y la tarjeta lo dice. Cuando **editás** la receta de un servicio que está instalado, el servicio sigue andando como estaba; su fila dice **tu receta cambió**, y **Actualizar** la aplica igual que una actualización del catálogo.

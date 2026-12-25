@@ -1101,6 +1101,8 @@
       "state": {"running": "running", "exited": "stopped", "created": "created", "restarting": "restarting", "paused": "paused"},
       "noWeb": "no way out to the web",
       "noWebHelp": "HydraOps' web filter is not running, so this service reaches nothing on the internet. HydraOps tries to start it by itself; if this stays, stop the service and start it again.",
+      "noAddress": "no address",
+      "noAddressHelp": "This service runs, but its port on this computer could not be opened (the system set it aside, or another program took it), so nothing reaches it. HydraOps gives it another port by itself in a moment; if this stays, stop the service and start it again.",
       "description": "Services HydraOps runs for you in containers",
       "not_installed": "Not installed",
       "not_running": "Not running",

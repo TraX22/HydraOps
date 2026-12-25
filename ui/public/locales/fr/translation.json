@@ -1101,6 +1101,8 @@
       "state": {"running": "en marche", "exited": "arrêté", "created": "créé", "restarting": "redémarrage", "paused": "en pause"},
       "noWeb": "sans accès au web",
       "noWebHelp": "Le filtre web de HydraOps ne tourne pas, donc ce service n'atteint rien sur internet. HydraOps essaie de le démarrer tout seul ; si cela persiste, arrêtez le service et redémarrez-le.",
+      "noAddress": "sans adresse",
+      "noAddressHelp": "Ce service tourne, mais son port sur cet ordinateur n'a pas pu être ouvert (le système l'a réservé, ou un autre programme l'a pris), donc rien ne l'atteint. HydraOps lui donne un autre port tout seul dans un instant ; si cela persiste, arrêtez le service et redémarrez-le.",
       "description": "Des services que HydraOps fait tourner pour vous dans des conteneurs",
       "not_installed": "Non installé",
       "not_running": "Arrêté",
