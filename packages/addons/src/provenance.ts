@@ -292,6 +292,20 @@ export function createTaskSecurity(options: TaskSecurityOptions = {}): TaskSecur
     record({ type: 'tainted', toolName: first.tool, detail: first.ref ? `the task started from this: ${first.ref}` : 'the task started from outside content' });
   }
 
+  /** The task has read outside content: marked once, and where it came from is kept. */
+  const taint = (toolName: string, ref: string | undefined) => {
+    if (!tainted) {
+      tainted = true;
+      record({ type: 'tainted', toolName, detail: ref ?? '' });
+    }
+    // The same thing named twice is one origin: a task started by a new e-mail already carries
+    // "message <id> from <sender>", and reading that message adds nothing to the list.
+    const known = (o: TaintOrigin) => o.tool === toolName && (o.ref === ref || (!!ref && !!o.ref && o.ref.startsWith(`${ref} `)));
+    if (origins.length < MAX_ORIGINS && !origins.some(known)) {
+      origins.push({ tool: toolName, ...(ref ? { ref } : {}) });
+    }
+  };
+
   return {
     id,
     get tainted() { return tainted; },
@@ -308,9 +322,11 @@ export function createTaskSecurity(options: TaskSecurityOptions = {}): TaskSecur
       return mode === 'ask' && !neverHold.has(toolName) ? 'outside' : null;
     },
     external(toolName, ref, content, opts) {
-      const wrapped = this.afterCall(toolName, { readsExternal: true }, ref ? { query: ref } : {}, content) as string;
-      // Not wrapped (the mode is off, or there is nothing in it): it stays as it came.
-      return opts?.steadyMark && wrapped !== content ? wrapExternalContent(content, toolName, steadyMarkId(toolName, content)) : wrapped;
+      // This text never comes from the guard, so a text that begins like the guard's refusal
+      // is third-party text like any other: only the mode and an empty text leave it unmarked.
+      if (mode === 'off' || content == null || content === '') return content;
+      taint(toolName, originRef({ query: ref }));
+      return wrapExternalContent(content, toolName, opts?.steadyMark ? steadyMarkId(toolName, content) : id);
     },
     origins: () => [...origins],
     async hold(toolName, args, reason = 'outside') {
@@ -326,17 +342,7 @@ export function createTaskSecurity(options: TaskSecurityOptions = {}): TaskSecur
     },
     afterCall(toolName, risk, args, result) {
       if (mode === 'off' || !risk.readsExternal || isEmptyOrBlocked(result)) return result;
-      const ref = originRef(args);
-      if (!tainted) {
-        tainted = true;
-        record({ type: 'tainted', toolName, detail: ref ?? '' });
-      }
-      // The same thing named twice is one origin: a task started by a new e-mail already carries
-      // "message <id> from <sender>", and reading that message adds nothing to the list.
-      const known = (o: TaintOrigin) => o.tool === toolName && (o.ref === ref || (!!ref && !!o.ref && o.ref.startsWith(`${ref} `)));
-      if (origins.length < MAX_ORIGINS && !origins.some(known)) {
-        origins.push({ tool: toolName, ...(ref ? { ref } : {}) });
-      }
+      taint(toolName, originRef(args));
       return wrapExternalContent(result, toolName, id);
     },
     events: () => [...log],
