@@ -448,7 +448,7 @@ A recipe has no field to ask for more: not a privilege, not a folder of yours, n
 
 Services start again with Docker (after a restart of the computer, once Docker Desktop is up) unless you stopped them.
 
-A service's port on this computer can stop being available: after a restart Windows may set it aside for itself, or another program may take it. The service then runs with nothing able to reach it, and its row says **no address**. HydraOps gives it another port by itself, shortly after it starts or when you open the card, and points at the new address whatever used the old one (web search, the service's connection). The service and its data are not touched. If the row stays that way, stop the service and start it again.
+A service's port on this computer can stop being available: after a restart Windows may set it aside for itself, or another program may take it. The service then runs with nothing able to reach it, and its row says **no address**. HydraOps gives it another port by itself, shortly after it starts or when you open the card, and points at the new address whatever used the old one (web search, the service's connection). The service and its data are not touched. If the row stays that way, stop the service and start it again. While no port can be opened for a service, HydraOps switches its connection off, so that nothing is sent to an address the service is not at; switch it on again in **Tools → Connections** once the service answers.
 
 ### 4. My services: a recipe of your own
 

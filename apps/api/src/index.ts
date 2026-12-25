@@ -4953,12 +4953,12 @@ async function linkServiceConnection(id: string): Promise<{ server: string } | {
  * store binds them to it.
  * An entry is switched off when its secrets could reach something that is not its service: the
  * service is no longer installed, its port could not be opened (`closed`), or the entry could
- * not be corrected. One switched off for a closed port is marked, and switched on again once
- * the service answers; one the user switched off is never switched on.
+ * not be corrected. Nothing here ever switches a connection on: that is the user's to do,
+ * in Tools → Connections, once the service answers again.
  * Each change reads the configuration again and writes it at once, and gives up if the entry
  * changed meanwhile: a change the user makes at the same moment is not undone.
  */
-async function repointServiceConnections(closed: string[] = []): Promise<void> {
+async function repointServiceConnections(closed: string[]): Promise<void> {
   /** Changes one entry as it stands now; false when it is gone, another service's, or no longer at `at`. */
   const change = async (name: string, id: string, at: unknown, to: (entry: any) => any): Promise<boolean> => {
     const fresh = await readMcpConfig();
@@ -4968,8 +4968,7 @@ async function repointServiceConnections(closed: string[] = []): Promise<void> {
     await writeMcpConfig(fresh);
     return true;
   };
-  const off = (e: any, held: boolean) => ({ ...e, switch: "off", ...(held && e.switch !== "off" ? { service: { ...e.service, heldOff: true } } : {}) });
-  const on = (e: any) => { const { heldOff, ...service } = e.service ?? {}; return { ...e, ...(heldOff ? { switch: "on" } : {}), service }; };
+  const off = (e: any) => ({ ...e, switch: "off" });
   const seen = await readMcpConfig();
   for (const name of Object.keys(seen.mcpServers)) {
     const entry = seen.mcpServers[name];
@@ -4978,27 +4977,24 @@ async function repointServiceConnections(closed: string[] = []): Promise<void> {
     try {
       const c = await serviceConnection(id);
       if (!c) {
-        if (entry.switch !== "off" && await change(name, id, entry.url, (e) => off(e, false))) console.warn(`[api] service ${id}: it is not installed with a connection any more; its connection is switched off`);
+        if (entry.switch !== "off" && await change(name, id, entry.url, off)) console.warn(`[api] service ${id}: it is not installed with a connection any more; its connection is switched off`);
         continue;
       }
       if (closed.includes(id)) {
-        if (entry.switch !== "off" && await change(name, id, entry.url, (e) => off(e, true))) console.warn(`[api] service ${id}: no port could be opened for it; its connection is switched off until one can`);
+        if (entry.switch !== "off" && await change(name, id, entry.url, off)) console.warn(`[api] service ${id}: no port could be opened for it; its connection is switched off`);
         continue;
       }
-      if (entry.url === c.url) {
-        if (entry.service?.heldOff && await change(name, id, entry.url, on)) console.log(`[api] service ${id}: it answers again; its connection is switched on`);
-        continue;
-      }
+      if (entry.url === c.url) continue;
       const next = { ...entry, url: c.url };
       await oneConfigChangeAtATime(async () => {
         const store = await loadKeyStore();
         for (const [secret, value] of Object.entries(c.secrets)) if (value) store[connectionKeyName(name, connectionBinding(next), secret)] = value;
         await saveKeyStore(store);
       });
-      if (await change(name, id, entry.url, (e) => on({ ...e, url: c.url }))) console.log(`[api] service ${id}: its connection points at its new address`);
+      if (await change(name, id, entry.url, (e) => ({ ...e, url: c.url }))) console.log(`[api] service ${id}: its connection points at its new address`);
     } catch (e: any) {
       console.error(`[api] service ${id}: its connection could not be corrected; it is switched off:`, e?.message ?? e);
-      try { await change(name, id, entry.url, (x) => off(x, false)); }
+      try { await change(name, id, entry.url, off); }
       catch (e2: any) { console.error(`[api] service ${id}: its connection could not be switched off either:`, e2?.message ?? e2); }
     }
   }
@@ -5158,7 +5154,7 @@ api.post("/services/:id/:action(start|stop)", servicesLimiter, async (req, res) 
   if (!SERVICE_ID_RE.test(id)) return res.status(400).json({ error: "invalid_id" });
   try {
     const moved = await serviceStartStop(id, req.params.action as "start" | "stop");
-    if (moved) await repointServiceConnections();
+    if (moved) await repointServiceConnections([]);
     res.json({ success: true, ...(moved ? { port: { from: moved.from, to: moved.to } } : {}) });
   }
   catch (e: any) { sendServiceError(res, e, `${req.params.action} service ${id}`); }

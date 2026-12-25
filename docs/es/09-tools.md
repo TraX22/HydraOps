@@ -448,7 +448,7 @@ Una receta no tiene ningún campo para pedir más: ni un privilegio, ni una carp
 
 Los servicios vuelven a arrancar con Docker (después de reiniciar la computadora, una vez que Docker Desktop está andando), salvo que los hayas parado.
 
-El puerto de un servicio en esta computadora puede dejar de estar disponible: después de un reinicio Windows puede reservarlo para sí, u otro programa puede tomarlo. El servicio queda corriendo sin que nada pueda llegar a él, y su fila dice **sin dirección**. HydraOps le da otro puerto solo, al poco de arrancar o cuando abrís la tarjeta, y apunta a la dirección nueva lo que usaba la anterior (la búsqueda web, la conexión del servicio). El servicio y sus datos no se tocan. Si la fila sigue así, pará el servicio y volvé a arrancarlo.
+El puerto de un servicio en esta computadora puede dejar de estar disponible: después de un reinicio Windows puede reservarlo para sí, u otro programa puede tomarlo. El servicio queda corriendo sin que nada pueda llegar a él, y su fila dice **sin dirección**. HydraOps le da otro puerto solo, al poco de arrancar o cuando abrís la tarjeta, y apunta a la dirección nueva lo que usaba la anterior (la búsqueda web, la conexión del servicio). El servicio y sus datos no se tocan. Si la fila sigue así, pará el servicio y volvé a arrancarlo. Mientras no se pueda abrir ningún puerto para un servicio, HydraOps apaga su conexión, para que nada se envíe a una dirección donde el servicio no está; volvé a encenderla en **Herramientas → Conexiones** cuando el servicio responda.
 
 ### 4. Mis servicios: una receta tuya
 
