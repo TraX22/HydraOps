@@ -697,6 +697,8 @@ ${EXTERNAL_CONTENT_RULE}
     // The project's part of the prompt: where the agent works, the instructions the user
     // accepted and the project's notes. Working copies with nothing pending follow the user's branch.
     let projectSection = "";
+    // What of it changes from one task to the next (see projectPrompt): it goes with what changes.
+    let projectNow = "";
     if (project && projectRef) {
       try {
         const space = await openProject(projectRef, { sync: true });
@@ -708,7 +710,9 @@ ${EXTERNAL_CONTENT_RULE}
         const [lastTurn] = await db.select({ at: tasks.updatedAt }).from(tasks).where(and(eq(tasks.channel, channel), eq(tasks.status, "completed"), ne(tasks.id, taskId))).orderBy(desc(tasks.updatedAt)).limit(1);
         const lastReplyAt = lastTurn?.at ? new Date(lastTurn.at).getTime() : null;
         const shell = space.repos.length ? await commandsInfo().catch(() => null) : null;
-        projectSection = await projectPrompt(space, { acceptedHash: project.instructionsHash, pending, ...(shell ? { commands: { described: shell.described, syntax: shell.shell } } : {}), events: await readProjectEvents(projectRef).catch(() => []), lastReplyAt, asOutside: (text) => taskSecurity.external("project_memory", "ProjectMemory.md", text) });
+        const told = await projectPrompt(space, { acceptedHash: project.instructionsHash, pending, ...(shell ? { commands: { described: shell.described, syntax: shell.shell } } : {}), events: await readProjectEvents(projectRef).catch(() => []), lastReplyAt, asOutside: (text) => taskSecurity.external("project_memory", "ProjectMemory.md", text) });
+        projectSection = told.steady;
+        projectNow = told.changing;
       } catch (e: any) {
         console.warn(`[worker-coder] project ${project.id} could not be opened: ${e?.message ?? e}`);
         projectSection = `\n\n[PROJECT — this chat belongs to the project "${project.name}"] Its files could not be opened right now (${String(e?.message ?? e).slice(0, 200)}). Tell the user.`;
@@ -742,7 +746,7 @@ ${EXTERNAL_CONTENT_RULE}
       llmGenerateText(
         llmConfig,
         [...finalMessages, ...extra],
-        systemPromptOf([systemPrompt, projectSection, skillsSection], [memorySection, agenda, planSection, cronDedup, vault.promptSection(), conversationFilesSection], onDemand?.promptSection ?? ""),
+        systemPromptOf([systemPrompt, projectSection, skillsSection], [projectNow, memorySection, agenda, planSection, cronDedup, vault.promptSection(), conversationFilesSection], onDemand?.promptSection ?? ""),
         modelTools,
         planTools ? [...rawTools, ...planTools.raw] : rawTools,
         { abortSignal: controller.signal, prepareStep: (step: any) => vault.prepareStep(step), stepImages: stepToolImages, maxSteps: resolveMaxSteps(cfgRows[0]?.maxSteps), roundTimeoutMs: ROUND_TIMEOUT_MS(llmConfig.provider, getGlobalConfig), ...(onDemand ? onDemand.llmOptionsFor(modelTools) : {}), onBreakdown: (b: any[]) => { stepBreakdown = b; } }
