@@ -448,6 +448,8 @@ A recipe has no field to ask for more: not a privilege, not a folder of yours, n
 
 Services start again with Docker (after a restart of the computer, once Docker Desktop is up) unless you stopped them.
 
+A service's port on this computer can stop being available: after a restart Windows may set it aside for itself, or another program may take it. The service then runs with nothing able to reach it, and its row says **no address**. HydraOps gives it another port by itself, shortly after it starts or when you open the card, and points at the new address whatever used the old one (web search, the service's connection). The service and its data are not touched. If the row stays that way, stop the service and start it again.
+
 ### 4. My services: a recipe of your own
 
 The catalog is short on purpose. For an image it does not have, write a recipe yourself: **Tools → Docker → My services → New recipe**, paste it and press **Check and save**. HydraOps checks it and keeps it on this computer; **Install** then shows what it asks for (its image, whether it goes out to the web, its port, the graphics card) and installs it like a catalog service. Nobody at HydraOps has reviewed a recipe of yours or its image, and the card says so. When you **edit** the recipe of a service that is installed, the service goes on running as it was; its row says **your recipe changed**, and **Update** applies it the same way a catalog update is applied.

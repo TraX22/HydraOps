@@ -28,7 +28,7 @@
  */
 import { spawn } from "node:child_process";
 import { promises as dnsPromises } from "node:dns";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomInt } from "node:crypto";
 import net from "node:net";
 import path from "node:path";
 import { keyStoreDir, readStore, writeStore, isConnectionHeaderName, isConnectionHeaderValue, secretRefsIn } from "@hydraops/config";
@@ -555,14 +555,48 @@ const previousOf = (name: string) => `${name}.previous`;
 /** A recipe as one value: what tells one of the user's that was edited from the one installed. */
 export const recipeShaOf = (m: ServiceManifest): string => createHash("sha256").update(JSON.stringify(m)).digest("hex");
 
-/** A free port on 127.0.0.1, asked of the system. */
-function freePort(): Promise<number> {
+// Where a service's port on this computer is taken from: below the ranges a system hands out
+// by itself (Windows from 49152, Linux from 32768). Windows sets stretches of its own range
+// aside at every start (Hyper-V, WSL), so a port from there that was free at the install can
+// be one nobody may open after a restart, and the service is left running with no address.
+export const SERVICE_PORTS = { from: 20000, to: 32767 };
+const canListen = (port: number): Promise<boolean> => new Promise((resolve) => {
+  const s = net.createServer();
+  s.unref();
+  s.once("error", () => resolve(false));
+  s.listen(port, "127.0.0.1", () => s.close(() => resolve(true)));
+});
+/** A port on 127.0.0.1 that can be opened now and that no installed service (`taken`) has; the system's choice when none of that range can. */
+export async function freePort(taken: Iterable<number> = [], can: (port: number) => Promise<boolean> = canListen): Promise<number> {
+  const used = new Set(taken);
+  for (let i = 0; i < 40; i++) {
+    const p = SERVICE_PORTS.from + randomInt(SERVICE_PORTS.to - SERVICE_PORTS.from + 1);
+    if (!used.has(p) && await can(p)) return p;
+  }
   return new Promise((resolve, reject) => {
     const s = net.createServer();
     s.unref();
     s.on("error", reject);
     s.listen(0, "127.0.0.1", () => { const p = (s.address() as net.AddressInfo).port; s.close(() => resolve(p)); });
   });
+}
+const portsOf = (state: ServicesState): number[] => Object.values(state.services).map((x) => x.hostPort).filter((x): x is number => typeof x === "number");
+/** The port of this computer a relay answers on, as the engine has it now: none when it could not be opened. */
+const publishedPort = (relay: any): number | undefined => {
+  const p = Number(relay?.NetworkSettings?.Ports?.[`${RELAY_PORT}/tcp`]?.[0]?.HostPort);
+  return Number.isInteger(p) && p > 0 ? p : undefined;
+};
+/**
+ * `text` with the port `from` replaced by `to` where it stands as a number of its own. The
+ * values of `secrets` are left as they are: one may hold those digits.
+ */
+export function withPort(text: string, from: number, to: number, secrets: string[] = []): string {
+  const kept = secrets.filter((v) => v.length > 0).sort((a, b) => b.length - a.length);
+  const swap = (part: string, i: number): string => {
+    if (i >= kept.length) return part.replace(new RegExp(`(?<![0-9A-Za-z])${from}(?![0-9A-Za-z])`, "g"), String(to));
+    return part.split(kept[i]).map((x) => swap(x, i + 1)).join(kept[i]);
+  };
+  return swap(text, 0);
 }
 
 // What a recipe's files, arguments, variables and `provides` may name: {{secret:NAME}} (generated
@@ -671,13 +705,78 @@ async function createContainers(m: ServiceManifest, image: string, values: Recor
     ...env.flatMap((e) => ["-e", e]),
     image, ...m.args.map((a) => fill(a, values))], { timeoutMs: 60_000 });
   if (dns) await must(["network", "connect", DNS_NETWORK, containerOf(m.id)]);
-  if (hostPort !== undefined) {
-    await must(["create", "--name", relayOf(m.id), "--restart", "unless-stopped", ...HARDENED, "--label", "org.hydraops.role=relay", "--label", `org.hydraops.service=${m.id}`,
-      "--read-only", "--user", "1000:1000", "--memory", "64m", "--pids-limit", "64", "-p", `127.0.0.1:${hostPort}:${RELAY_PORT}`,
-      "-e", `RELAY_TARGET=${containerOf(m.id)}`, "-e", `RELAY_TARGET_PORT=${m.port}`,
-      HELPER_IMAGE, "node", "-e", RELAY_SRC], { timeoutMs: 60_000 });
-    await must(["network", "connect", NETWORK, relayOf(m.id)]);
+  if (hostPort !== undefined) await createRelay(m.id, hostPort, m.port!);
+}
+
+/** A service's relay: what answers on this computer's port and passes it on to the service's own. Not started. */
+async function createRelay(id: string, hostPort: number, targetPort: number | string): Promise<void> {
+  await must(["create", "--name", relayOf(id), "--restart", "unless-stopped", ...HARDENED, "--label", "org.hydraops.role=relay", "--label", `org.hydraops.service=${id}`,
+    "--read-only", "--user", "1000:1000", "--memory", "64m", "--pids-limit", "64", "-p", `127.0.0.1:${hostPort}:${RELAY_PORT}`,
+    "-e", `RELAY_TARGET=${containerOf(id)}`, "-e", `RELAY_TARGET_PORT=${targetPort}`,
+    HELPER_IMAGE, "node", "-e", RELAY_SRC], { timeoutMs: 60_000 });
+  await must(["network", "connect", NETWORK, relayOf(id)]);
+}
+
+export interface PortMoved { id: string; name: string; from: number; to: number }
+/**
+ * A service that runs while its port on this computer is not open is given another port. It
+ * happens when the port cannot be opened any more (the system set it aside, another program
+ * took it): the engine then leaves the relay running with no port, or stopped. The relay is
+ * started again first, which is enough when the port is free again. Only the relay is made
+ * anew: the service and its data are not touched. What the service gives the rest of HydraOps
+ * (provides) follows the port; a recipe that wrote {{port}} into the service's own settings
+ * keeps the old number there until it is updated or installed again.
+ * Null when there was nothing to do: no port, stopped by the user, or answering.
+ */
+async function healPort(state: ServicesState, id: string): Promise<PortMoved | null> {
+  const s = state.services[id];
+  if (!s || s.hostPort === undefined) return null;
+  const main = await inspect(containerOf(id), "container");
+  if (!main || !isOurs(main) || !main.State?.Running) return null;
+  let relay = await inspect(relayOf(id), "container");
+  if (!relay || !isOurs(relay)) return null;
+  const answers = (c: any) => c?.State?.Running === true && publishedPort(c) === s.hostPort;
+  if (answers(relay)) return null;
+  const target = (relay.Config?.Env as string[] | undefined)?.find((e) => e.startsWith("RELAY_TARGET_PORT="))?.slice("RELAY_TARGET_PORT=".length);
+  if (!target) return null;
+  await engine([relay.State?.Running ? "restart" : "start", relayOf(id)], { timeoutMs: 60_000 });
+  relay = await inspect(relayOf(id), "container");
+  if (answers(relay)) { note(id, `its port ${s.hostPort} was not open; starting its relay again opened it`); return null; }
+  const from = s.hostPort;
+  let last = "";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const to = await freePort(portsOf(state));
+    await engine(["rm", "-f", relayOf(id)], { timeoutMs: 60_000 });
+    try {
+      await createRelay(id, to, target);
+      await must(["start", relayOf(id)], { timeoutMs: 60_000 });
+      if (publishedPort(await inspect(relayOf(id), "container")) !== to) throw new Error(`port ${to} was not opened`);
+    } catch (e: any) { last = String(e?.message ?? e); continue; }
+    const secrets = Object.values(s.secrets ?? {});
+    s.hostPort = to;
+    s.provides = Object.fromEntries(Object.entries(s.provides ?? {}).map(([k, v]) => [k, withPort(v, from, to, secrets)]));
+    await saveState(state);
+    note(id, `its port ${from} could not be opened on this computer any more; it answers on ${to} now`);
+    return { id, name: s.name, from, to };
   }
+  // The relay is put back as it was, so that the next look finds it and tries again.
+  await engine(["rm", "-f", relayOf(id)], { timeoutMs: 60_000 });
+  await createRelay(id, from, target).catch(() => undefined);
+  throw new ServiceError("no_port", `${s.name} runs, but no port of this computer could be opened for it: ${last.slice(0, 240)}`);
+}
+
+/** Every installed service that runs with its port closed gets another one (see healPort). The ones that moved. */
+export function healServicePorts(): Promise<PortMoved[]> {
+  return inTurn(async () => {
+    const state = await loadState();
+    if (!portsOf(state).length || !(await engineStatus()).available) return [];
+    const moved: PortMoved[] = [];
+    for (const id of Object.keys(state.services)) {
+      try { const m = await healPort(state, id); if (m) moved.push(m); }
+      catch (e) { failed(id, "opening its port", e); }
+    }
+    return moved;
+  });
 }
 
 /**
@@ -714,7 +813,7 @@ function installInTurn(m: ServiceManifest, contents: Map<string, Buffer>, by: st
     if (m.port !== undefined) await ensureImage(HELPER_IMAGE);
     const secrets: Record<string, string> = {};
     for (const s of m.secrets) secrets[s] = randomBytes(32).toString("hex");
-    const hostPort = m.port !== undefined ? await freePort() : undefined;
+    const hostPort = m.port !== undefined ? await freePort(portsOf(state)) : undefined;
     const values: Record<string, string> = { ...(hostPort !== undefined ? { port: String(hostPort) } : {}), ...(m.internet === "web" ? { proxy: `http://${EGRESS}:${PROXY_PORT}` } : {}) };
     for (const [k, v] of Object.entries(secrets)) values[`secret:${k}`] = v;
     const volumes = Object.keys(m.volumes).map((v) => volumeOf(m.id, v));
@@ -855,7 +954,7 @@ export function updateService(m: ServiceManifest, contents: Map<string, Buffer>,
     if (m.port !== undefined) await ensureImage(HELPER_IMAGE);
     const secrets: Record<string, string> = { ...old.secrets };
     for (const k of m.secrets) secrets[k] ??= randomBytes(32).toString("hex");
-    const hostPort = m.port === undefined ? undefined : old.hostPort ?? await freePort();
+    const hostPort = m.port === undefined ? undefined : old.hostPort ?? await freePort(portsOf(state));
     const values: Record<string, string> = { ...(hostPort !== undefined ? { port: String(hostPort) } : {}), ...(m.internet === "web" ? { proxy: `http://${EGRESS}:${PROXY_PORT}` } : {}) };
     for (const [k, v] of Object.entries(secrets)) values[`secret:${k}`] = v;
     const volumes = [...new Set([...old.volumes, ...Object.keys(m.volumes).map((v) => volumeOf(m.id, v))])];
@@ -1159,13 +1258,23 @@ export async function hasWebServices(): Promise<boolean> {
   return Object.values(st.services).some((x: any) => x?.internet === "web");
 }
 
-export function serviceStartStop(id: string, action: "start" | "stop"): Promise<void> {
+/** Starts or stops a service. A start says where the service went when its port could not be opened any more. */
+export function serviceStartStop(id: string, action: "start" | "stop"): Promise<PortMoved | null> {
   return inTurn(async () => {
     await needEngine();
-    const s = (await loadState()).services[id];
+    const state = await loadState();
+    const s = state.services[id];
     if (!s) throw new ServiceError("not_installed", "That service is not installed.");
-    if (action === "start") { await recoverSetAside(id); await startContainers(s); }
-    else for (const name of [relayOf(id), containerOf(id)]) { const c = await inspect(name, "container"); if (c && isOurs(c)) await must(["stop", name], { timeoutMs: 60_000 }); }
+    if (action === "start") {
+      await recoverSetAside(id);
+      if (s.hostPort === undefined) { await startContainers(s); return null; }
+      // The relay last: when its port cannot be opened its start fails, and it is given another.
+      await startContainers({ id, internet: s.internet });
+      await engine(["start", relayOf(id)], { timeoutMs: 60_000 });
+      return healPort(state, id);
+    }
+    for (const name of [relayOf(id), containerOf(id)]) { const c = await inspect(name, "container"); if (c && isOurs(c)) await must(["stop", name], { timeoutMs: 60_000 }); }
+    return null;
   });
 }
 
@@ -1223,19 +1332,24 @@ export function uninstallService(id: string, dropData: boolean): Promise<void> {
   });
 }
 
-export interface ServiceStatus extends InstalledService { /** The names of the secrets generated for it (never their values). */ secretNames: string[]; state: string; relayState?: string; url?: string; /** It goes out to the web and the filter it goes out through is not running: it reaches nothing. */ noWeb?: true }
+export interface ServiceStatus extends InstalledService { /** The names of the secrets generated for it (never their values). */ secretNames: string[]; state: string; relayState?: string; url?: string; /** It goes out to the web and the filter it goes out through is not running: it reaches nothing. */ noWeb?: true; /** It runs and its port on this computer is not open: nothing reaches it at its address. */ noAddress?: true }
 
 /** The installed services as their containers stand now. */
 export async function installedServices(): Promise<ServiceStatus[]> {
   const state = await loadState();
   const list = Object.values(state.services);
   if (!list.length) return [];
-  const ps = await engine(["ps", "-a", "--filter", `label=${LABEL}`, "--format", "{{.Names}}\t{{.State}}"], { timeoutMs: 20_000 });
-  const states = new Map(ps.code === 0 ? ps.out.split("\n").filter(Boolean).map((l) => l.split("\t") as [string, string]) : []);
+  const ps = await engine(["ps", "-a", "--filter", `label=${LABEL}`, "--format", "{{.Names}}\t{{.State}}\t{{.Ports}}"], { timeoutMs: 20_000 });
+  const rows = ps.code === 0 ? ps.out.split("\n").filter(Boolean).map((l) => l.split("\t")) : [];
+  const states = new Map(rows.map((r) => [r[0], r[1] ?? ""] as [string, string]));
+  const ports = new Map(rows.map((r) => [r[0], r[2] ?? ""] as [string, string]));
+  // Running, and the engine lists no such port of this computer for its relay: nothing reaches it.
+  const closed = (s: InstalledService) => s.hostPort !== undefined && states.get(containerOf(s.id)) === "running" && !new RegExp(`:${s.hostPort}->`).test(ports.get(relayOf(s.id)) ?? "");
   return list.map(({ secrets, ...s }) => ({
     ...s, secretNames: Object.keys(secrets ?? {}), state: ps.code === 0 ? (states.get(containerOf(s.id)) ?? "missing") : "unknown",
     ...(s.hostPort !== undefined ? { relayState: states.get(relayOf(s.id)) ?? "missing", url: `http://127.0.0.1:${s.hostPort}` } : {}),
     ...(ps.code === 0 && s.internet === "web" && states.get(containerOf(s.id)) === "running" && states.get(EGRESS) !== "running" ? { noWeb: true as const } : {}),
+    ...(ps.code === 0 && closed(s) ? { noAddress: true as const } : {}),
   }));
 }
 

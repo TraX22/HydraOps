@@ -1101,6 +1101,8 @@
       "state": {"running": "in esecuzione", "exited": "fermo", "created": "creato", "restarting": "in riavvio", "paused": "in pausa"},
       "noWeb": "senza uscita sul web",
       "noWebHelp": "Il filtro web di HydraOps non è in esecuzione, quindi questo servizio non raggiunge nulla su internet. HydraOps prova ad avviarlo da solo; se resta così, ferma il servizio e avvialo di nuovo.",
+      "noAddress": "senza indirizzo",
+      "noAddressHelp": "Questo servizio è in esecuzione, ma la sua porta su questo computer non si è potuta aprire (il sistema l'ha riservata, o un altro programma l'ha presa), quindi niente lo raggiunge. HydraOps gli dà un'altra porta da solo tra un momento; se resta così, ferma il servizio e riavvialo.",
       "description": "Servizi che HydraOps esegue per te in container",
       "not_installed": "Non installato",
       "not_running": "Non in esecuzione",

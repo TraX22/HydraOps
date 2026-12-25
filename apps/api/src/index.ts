@@ -32,7 +32,7 @@ import { createRequire } from "node:module";
 import { resolveLatestRelease, type LatestFailure } from "./latest-release.js";
 import { changedAppFiles, STATUS_ARGS } from "./update-check.js";
 import { LmStudioError, lmStudioBase, listLmStudioModels, switchLmStudioModel, parseLmStudioContext } from "./lmstudio.js";
-import { healEgressNames, hasWebServices, engineStatus, managedContainers, installedServices, serviceSecrets, recipeChanges, changeServiceRecipe, recipeForAgent, withKept, providedSettings, installService, updateService, serviceUpdatePreview, myRecipeFor, recipeShaOf, myRecipes, saveMyRecipe, deleteMyRecipe, installMyRecipe, installAgentRecipe, serviceConnection, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus, installsInProgress } from "./docker-services.js";
+import { healEgressNames, healServicePorts, hasWebServices, engineStatus, managedContainers, installedServices, serviceSecrets, recipeChanges, changeServiceRecipe, recipeForAgent, withKept, providedSettings, installService, updateService, serviceUpdatePreview, myRecipeFor, recipeShaOf, myRecipes, saveMyRecipe, deleteMyRecipe, installMyRecipe, installAgentRecipe, serviceConnection, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus, installsInProgress } from "./docker-services.js";
 import { mountDrive } from "./drive.js";
 // Copies of the installation and their restore requests: one module shared with both
 // supervisors (tools/serve.mjs and the desktop's main.js), plain CommonJS so the packaged
@@ -4698,6 +4698,20 @@ async function checkEgressNames(): Promise<void> {
   finally { egressCheckRunning = false; }
 }
 for (const ms of [30_000, 3 * 60_000, 10 * 60_000]) setTimeout(checkEgressNames, ms).unref();
+
+// A service can come up with its port on this computer closed: the system set the port aside
+// at this start, or another program took it. It is then given another port (healServicePorts),
+// and its connection, when it has one, is pointed at it. Looked at soon after start, as the
+// engine may still be coming up, and whenever the services' list shows one without its address.
+let portCheckRunning = false;
+async function checkServicePorts(): Promise<void> {
+  if (portCheckRunning) return;
+  portCheckRunning = true;
+  try { for (const m of await healServicePorts()) await linkServiceConnection(m.id); }
+  catch (e: any) { console.warn("[api] services: the ports' check failed:", e?.message ?? e); }
+  finally { portCheckRunning = false; }
+}
+for (const ms of [20_000, 2 * 60_000, 10 * 60_000]) setTimeout(checkServicePorts, ms).unref();
 setInterval(checkEgressNames, 30 * 60_000).unref();
 
 async function loadServicesCatalog(refresh = false): Promise<CatalogService[]> {
@@ -4829,6 +4843,7 @@ api.get("/services", servicesLimiter, async (req, res) => {
     let catalog: CatalogService[] = [], catalogError: string | null = null;
     try { catalog = await loadServicesCatalog(req.query.refresh === "1"); } catch (e: any) { catalogError = String(e?.message ?? e).slice(0, 200); }
     const running = engine.available ? await installedServices() : [];
+    if (running.some((s) => s.noAddress)) void checkServicePorts();
     // A newer recipe where the service came from: the catalog's by its version, one of the
     // user's when it changed since it was installed.
     const installed = await Promise.all(running.map(async (s) => {
@@ -5078,7 +5093,11 @@ api.post("/services/:id/update", servicesLimiter, async (req, res) => {
 api.post("/services/:id/:action(start|stop)", servicesLimiter, async (req, res) => {
   const id = String(req.params.id ?? "");
   if (!SERVICE_ID_RE.test(id)) return res.status(400).json({ error: "invalid_id" });
-  try { await serviceStartStop(id, req.params.action as "start" | "stop"); res.json({ success: true }); }
+  try {
+    const moved = await serviceStartStop(id, req.params.action as "start" | "stop");
+    if (moved) await linkServiceConnection(id);
+    res.json({ success: true, ...(moved ? { port: { from: moved.from, to: moved.to } } : {}) });
+  }
   catch (e: any) { sendServiceError(res, e, `${req.params.action} service ${id}`); }
 });
 
