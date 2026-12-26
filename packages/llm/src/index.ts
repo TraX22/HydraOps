@@ -509,11 +509,104 @@ function withoutVolatileMark(body: any): any {
   return { ...body, system: volatile.trim() ? `${stable}\n\n${volatile}` : stable };
 }
 
+/** The beta that lets a request say what to do with thinking that no longer fits the conversation. */
+export const THINKING_BINDING_BETA = 'thinking-binding-controls-2026-08-01';
+
+/**
+ * Anthropic's answer when a thinking block was produced before something that has changed
+ * since: the system prompt, the tool list or an earlier message. The rest of the message's
+ * wording can change, so only this much is matched.
+ */
+export const isThinkingBoundError = (text: unknown): boolean => /bound to a different conversation/i.test(String(text ?? ''));
+
+/** The request asking that thinking which no longer fits be dropped, not refused; null when it cannot ask (thinking is off). */
+export function withThinkingDropped(body: any): any | null {
+  const type = body?.thinking?.type;
+  if (type !== undefined && type !== 'adaptive' && type !== 'enabled') return null;
+  return { ...body, thinking: { ...(body.thinking ?? { type: 'adaptive' }), block_binding: { prefix_mismatch_behavior: 'drop_block' } } };
+}
+
+const isThinkingBlock = (b: any): boolean => b?.type === 'thinking' || b?.type === 'redacted_thinking';
+/** What tells one thinking block from another: its signature, or the data of a redacted one. */
+const thinkingKey = (b: any): string | null => (isThinkingBlock(b) ? (typeof b.signature === 'string' ? b.signature : typeof b.data === 'string' ? b.data : null) : null);
+
+/**
+ * The request with no thinking block in it: what is left when the server cannot be asked to
+ * drop them. With `only`, the blocks with those keys alone: the ones the server said it dropped.
+ */
+export function withoutThinkingBlocks(body: any, only?: Set<string>): any {
+  if (!Array.isArray(body?.messages)) return body;
+  const goes = (b: any) => isThinkingBlock(b) && (!only || only.has(thinkingKey(b) ?? ''));
+  const messages = body.messages.map((m: any) => {
+    if (m?.role !== 'assistant' || !Array.isArray(m.content)) return m;
+    const kept = m.content.filter((b: any) => !goes(b));
+    return kept.length === m.content.length ? m : { ...m, content: kept.length ? kept : [{ type: 'text', text: '(thinking)' }] };
+  });
+  return { ...body, messages };
+}
+
+const errorTextOf = async (res: Response): Promise<string> => {
+  try {
+    const raw = await res.clone().text();
+    try { return String(JSON.parse(raw)?.error?.message ?? raw); } catch { return raw; }
+  } catch { return ''; }
+};
+const shortly = (text: string): string => text.replace(/\s+/g, ' ').slice(0, 300);
+
 export function withPromptCache(baseFetch: typeof fetch = fetch, opts: { inlineTools?: boolean; stableTools?: string[] } = {}): typeof fetch {
   // One of these per model client, and a client is made per task: the state is the task's.
   const inline = newInlineToolsState(opts.stableTools);
   // Set once the provider has refused a request sent the new way: the task goes on as it always did.
   let refused = false;
+  // How the rest of the task treats thinking produced before something that changed since.
+  // HydraOps rewrites what a task already sent in a few cases (an old picture is detached, old
+  // results are compacted, a refused request is sent again another way), and from Opus 5.6 on
+  // the thinking that followed is then refused with the whole request. Once that has happened,
+  // or is about to, the request asks for that thinking to be dropped ('drop'); if that cannot
+  // be asked, no thinking is sent back ('strip').
+  let thinking: 'keep' | 'drop' | 'strip' = 'keep';
+  // The thinking the server said it dropped. It is not sent again: sent, it is dropped on every
+  // request, and nothing after the first of those blocks is read from the cache.
+  const gone = new Set<string>();
+  // Requests of the task that were answered: a refusal of the first is about the request itself.
+  let answered = 0;
+  const post = async (input: any, init: any, headers: Headers, body: any): Promise<Response> => {
+    let sent: any = body;
+    const send = (mode: typeof thinking) => {
+      const now = gone.size ? withoutThinkingBlocks(body, gone) : body;
+      const asked = mode === 'drop' ? withThinkingDropped(now) : null;
+      sent = mode === 'keep' ? now : asked ?? withoutThinkingBlocks(now);
+      const h = new Headers(headers);
+      if (asked) {
+        const betas = (h.get('anthropic-beta') ?? '').split(',').map((b) => b.trim()).filter(Boolean);
+        if (!betas.includes(THINKING_BINDING_BETA)) h.set('anthropic-beta', [...betas, THINKING_BINDING_BETA].join(','));
+      }
+      return baseFetch(input, { ...init, headers: h, body: JSON.stringify(sent) });
+    };
+    let res = await send(thinking);
+    // Only the direct route is known to take the setting; elsewhere the answer goes back as it is.
+    while (opts.inlineTools && res.status === 400 && thinking !== 'strip') {
+      const why = await errorTextOf(res);
+      if (isThinkingBoundError(why)) thinking = thinking === 'keep' ? 'drop' : 'strip';
+      // Asked to drop and refused for the asking itself: no thinking is sent back.
+      else if (thinking === 'drop' && /block_binding/i.test(why)) thinking = 'strip';
+      else break;
+      console.warn(`[llm] ${body?.model}: thinking from before a change in this task's conversation was refused; ${thinking === 'drop' ? 'asking for it to be dropped' : 'sending no thinking back'} from here on.`);
+      res = await send(thinking);
+    }
+    if (res.ok) answered++;
+    if (res.ok && thinking === 'drop') {
+      try {
+        const dropped = (await res.clone().json())?.input_transformations;
+        for (const t of Array.isArray(dropped) ? dropped : []) {
+          const at = t?.type === 'thinking_dropped' ? /^messages\.(\d+)\.content\.(\d+)$/.exec(String(t.path ?? '')) : null;
+          const key = at ? thinkingKey(sent?.messages?.[Number(at[1])]?.content?.[Number(at[2])]) : null;
+          if (key) gone.add(key);
+        }
+      } catch { /* an answer that is not JSON: nothing learnt */ }
+    }
+    return res;
+  };
   return (async (input: any, init?: any) => {
     if (init && typeof init.body === 'string' && String(init.method || '').toUpperCase() === 'POST') {
       let body: any;
@@ -524,23 +617,36 @@ export function withPromptCache(baseFetch: typeof fetch = fetch, opts: { inlineT
         const flat = withoutVolatileMark(withCache);
         // On the direct route the stable part of the system prompt is cached on its own.
         const direct = opts.inlineTools && !refused ? cacheStableSystem(withCache) : flat;
+        const plain = new Headers(init.headers ?? {});
         if (opts.inlineTools && !refused && !inline.off && takesInlineTools(direct.model) && Array.isArray(direct.tools) && direct.tools.length) {
           const kept = inlineLoadedTools(inline, direct) ?? direct;
           if (!inline.off) {
             // Asked for from the first request, so every request of the task is rendered the same way.
-            const headers = new Headers(init.headers ?? {});
+            const headers = new Headers(plain);
             const betas = (headers.get('anthropic-beta') ?? '').split(',').map((b) => b.trim()).filter(Boolean);
             if (!betas.includes(INLINE_TOOLS_BETA)) headers.set('anthropic-beta', [...betas, INLINE_TOOLS_BETA].join(','));
-            const res = await baseFetch(input, { ...init, headers, body: JSON.stringify(kept) });
-            // Refused as a request (a model or an account without this): from here on, and for this one, as before.
+            const res = await post(input, init, headers, kept);
             if (res.status !== 400) return res;
+            const why = shortly(await errorTextOf(res));
+            // Still refused for its thinking after everything above: another layout would not help.
+            if (isThinkingBoundError(why)) return res;
+            // Refused as a request (a model or an account without this): from here on, and for this one, as before.
             refused = true;
             inline.off = true;
-            console.warn(`[llm] ${direct.model} refused tools kept inside the conversation; this task sends its requests as before.`);
-            return baseFetch(input, { ...init, body: JSON.stringify(flat) });
+            console.warn(`[llm] ${direct.model} refused tools kept inside the conversation; this task sends its requests as before. It said: ${why}`);
+            // After other requests were answered, sending this one another way changes everything
+            // the task has thought on: that thinking is dropped, or the retry is refused for it.
+            if (answered > 0 && thinking === 'keep') thinking = 'drop';
+            const again = await post(input, init, plain, flat);
+            if (again.status === 400) console.warn(`[llm] ${direct.model} refused it sent as before too: ${shortly(await errorTextOf(again))}`);
+            return again;
           }
+          // The way the task's requests are laid out changes here: what it thought so far no longer fits.
+          if (answered > 0 && thinking === 'keep') thinking = 'drop';
         }
-        init = { ...init, body: JSON.stringify(direct) };
+        const res = await post(input, init, plain, direct);
+        if (res.status === 400) console.warn(`[llm] ${direct.model} refused a request: ${shortly(await errorTextOf(res))}`);
+        return res;
       }
     }
     return baseFetch(input, init);
