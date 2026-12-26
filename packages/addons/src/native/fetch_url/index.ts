@@ -205,7 +205,7 @@ async function tryFeeds(candidates: string[]): Promise<string | null> {
 async function scrapeWeb(url: string, navigation = false) {
   try {
     const TurndownService = (await import("turndown")).default;
-    console.log(`[Tool: FetchURL] Reading: ${url}`);
+    console.log(`[Tool: FetchURL] Reading: ${url}${navigation ? " (with its navigation menu)" : ""}`);
     let response = await fetchText(url, 20000);
 
     if (response.status === 404 && !url.endsWith("/")) {
@@ -249,6 +249,7 @@ async function scrapeWeb(url: string, navigation = false) {
     const parts = dropSiteFrame($, { navigation });
     const lead = parts.title ? `# ${parts.title}\n\n` : "";
     const notice = menuWasThePage(parts) ? menuNotice(parts) : "";
+    if (notice) console.log(`[Tool: FetchURL] The menu was most of the page (${parts.menu.links} links left out); the result says so.`);
 
     const turndown = new TurndownService();
     // A piece at a time, and no further than what is returned: see ../../markdown-pieces.ts.
