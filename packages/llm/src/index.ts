@@ -526,12 +526,20 @@ export function withThinkingDropped(body: any): any | null {
   return { ...body, thinking: { ...(body.thinking ?? { type: 'adaptive' }), block_binding: { prefix_mismatch_behavior: 'drop_block' } } };
 }
 
-/** The request with no thinking block in it: what is left when the server cannot be asked to drop them. */
-export function withoutThinkingBlocks(body: any): any {
+const isThinkingBlock = (b: any): boolean => b?.type === 'thinking' || b?.type === 'redacted_thinking';
+/** What tells one thinking block from another: its signature, or the data of a redacted one. */
+const thinkingKey = (b: any): string | null => (isThinkingBlock(b) ? (typeof b.signature === 'string' ? b.signature : typeof b.data === 'string' ? b.data : null) : null);
+
+/**
+ * The request with no thinking block in it: what is left when the server cannot be asked to
+ * drop them. With `only`, the blocks with those keys alone: the ones the server said it dropped.
+ */
+export function withoutThinkingBlocks(body: any, only?: Set<string>): any {
   if (!Array.isArray(body?.messages)) return body;
+  const goes = (b: any) => isThinkingBlock(b) && (!only || only.has(thinkingKey(b) ?? ''));
   const messages = body.messages.map((m: any) => {
     if (m?.role !== 'assistant' || !Array.isArray(m.content)) return m;
-    const kept = m.content.filter((b: any) => b?.type !== 'thinking' && b?.type !== 'redacted_thinking');
+    const kept = m.content.filter((b: any) => !goes(b));
     return kept.length === m.content.length ? m : { ...m, content: kept.length ? kept : [{ type: 'text', text: '(thinking)' }] };
   });
   return { ...body, messages };
@@ -557,12 +565,17 @@ export function withPromptCache(baseFetch: typeof fetch = fetch, opts: { inlineT
   // or is about to, the request asks for that thinking to be dropped ('drop'); if that cannot
   // be asked, no thinking is sent back ('strip').
   let thinking: 'keep' | 'drop' | 'strip' = 'keep';
+  // The thinking the server said it dropped. It is not sent again: sent, it is dropped on every
+  // request, and nothing after the first of those blocks is read from the cache.
+  const gone = new Set<string>();
   // Requests of the task that were answered: a refusal of the first is about the request itself.
   let answered = 0;
   const post = async (input: any, init: any, headers: Headers, body: any): Promise<Response> => {
+    let sent: any = body;
     const send = (mode: typeof thinking) => {
-      const asked = mode === 'drop' ? withThinkingDropped(body) : null;
-      const sent = mode === 'keep' ? body : asked ?? withoutThinkingBlocks(body);
+      const now = gone.size ? withoutThinkingBlocks(body, gone) : body;
+      const asked = mode === 'drop' ? withThinkingDropped(now) : null;
+      sent = mode === 'keep' ? now : asked ?? withoutThinkingBlocks(now);
       const h = new Headers(headers);
       if (asked) {
         const betas = (h.get('anthropic-beta') ?? '').split(',').map((b) => b.trim()).filter(Boolean);
@@ -582,6 +595,16 @@ export function withPromptCache(baseFetch: typeof fetch = fetch, opts: { inlineT
       res = await send(thinking);
     }
     if (res.ok) answered++;
+    if (res.ok && thinking === 'drop') {
+      try {
+        const dropped = (await res.clone().json())?.input_transformations;
+        for (const t of Array.isArray(dropped) ? dropped : []) {
+          const at = t?.type === 'thinking_dropped' ? /^messages\.(\d+)\.content\.(\d+)$/.exec(String(t.path ?? '')) : null;
+          const key = at ? thinkingKey(sent?.messages?.[Number(at[1])]?.content?.[Number(at[2])]) : null;
+          if (key) gone.add(key);
+        }
+      } catch { /* an answer that is not JSON: nothing learnt */ }
+    }
     return res;
   };
   return (async (input: any, init?: any) => {
