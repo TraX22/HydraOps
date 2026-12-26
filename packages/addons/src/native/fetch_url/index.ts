@@ -6,6 +6,7 @@ import { assertPublicUrl } from "../../guard.js";
 import { loadHtml, loadXml } from "../../markup-depth.js";
 import { BodyTooLargeError, readTextCapped } from "../../capped-body.js";
 import { markdownInPieces } from "../../markdown-pieces.js";
+import { dropSiteFrame, menuNotice, menuWasThePage } from "./page-parts.js";
 
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36";
@@ -201,7 +202,7 @@ async function tryFeeds(candidates: string[]): Promise<string | null> {
   return null;
 }
 
-async function scrapeWeb(url: string) {
+async function scrapeWeb(url: string, navigation = false) {
   try {
     const TurndownService = (await import("turndown")).default;
     console.log(`[Tool: FetchURL] Reading: ${url}`);
@@ -243,19 +244,26 @@ async function scrapeWeb(url: string) {
     const $ = await loadHtml(html);
     const candidates = feedCandidates($, url);
 
-    $("script, style, nav, footer, header, ads, iframe, .ads, .sidebar").remove();
+    $("script, style, ads, iframe, .ads, .sidebar").remove();
+    // The site's menu, banner and footer go; what the content itself has of them stays.
+    const parts = dropSiteFrame($, { navigation });
+    const lead = parts.title ? `# ${parts.title}\n\n` : "";
+    const notice = menuWasThePage(parts) ? menuNotice(parts) : "";
 
     const turndown = new TurndownService();
     // A piece at a time, and no further than what is returned: see ../../markdown-pieces.ts.
-    const markdown = markdownInPieces(
-      $.root()[0] as any,
-      { serialize: (nodes) => $.html($(nodes as any)), convert: (piece) => turndown.turndown(piece) },
-      MAX_OUTPUT,
-    );
+    const markdown =
+      lead +
+      markdownInPieces(
+        $.root()[0] as any,
+        { serialize: (nodes) => $.html($(nodes as any)), convert: (piece) => turndown.turndown(piece) },
+        MAX_OUTPUT,
+      );
 
     // HTML enorme pero casi sin texto extraíble → página renderizada con JavaScript;
     // el HTML estático puede mostrar contenido viejo pre-renderizado. Buscar un feed.
-    const jsRendered = markdown.length < 3000 && html.length > 20 * markdown.length;
+    // A page that is short because its menu was left out is an index, not a JavaScript page.
+    const jsRendered = !notice && markdown.length < 3000 && html.length > 20 * markdown.length;
     if (jsRendered) {
       console.log(`[Tool: FetchURL] Page looks JS-rendered (${html.length} B html → ${markdown.length} B text). Trying feeds...`);
       const feedMd = await tryFeeds(candidates);
@@ -273,7 +281,7 @@ async function scrapeWeb(url: string) {
       );
     }
 
-    return markdown.slice(0, MAX_OUTPUT);
+    return markdown.slice(0, MAX_OUTPUT - notice.length) + notice;
   } catch (e: any) {
     if (e instanceof BodyTooLargeError) return `Error reading URL: ${e.message}. It is probably a file to download, not a page to read.`;
     return `Error reading URL: ${e.message}`;
@@ -288,6 +296,10 @@ export const fetchUrlTool: HydraTool = {
     "Extracts the content of a specific web page (blog, article, documentation) and returns it in Markdown format. Also reads RSS/Atom feeds, and falls back to the site's feed when the page is JavaScript-rendered.",
   schema: z.object({
     url: z.string().url().describe("The full URL of the site to read"),
+    navigation: z
+      .boolean()
+      .optional()
+      .describe("Also return the site's navigation menu, which is left out by default. Only for a page whose list of links is what you need."),
   }),
-  execute: async ({ url }) => await scrapeWeb(url),
+  execute: async ({ url, navigation }) => await scrapeWeb(url, navigation === true),
 };
