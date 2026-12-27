@@ -3507,6 +3507,7 @@ api.post("/print/pdf", async (req, res) => {
     const { pdf, report } = await printQueue(() => printToPdf(browser, `http://127.0.0.1:${port}/print/${ticket}`, { landscape }));
     if (pdf.length < 200 || pdf.subarray(0, 5).toString("latin1") !== "%PDF-") return res.status(502).json({ error: "no_pdf", message: "the browser returned no PDF" });
     await writeFile(path.join(outDir, path.basename(out)), pdf);
+    console.log(`[api] make_pdf: ${Math.round(pdf.length / 1024)} KB, ${report.images - report.imagesFailed} of ${report.images} pictures, ${report.diagrams - report.diagramsFailed} of ${report.diagrams} diagrams, ${report.emojis} emojis, by ${path.basename(browser)}`);
     res.json({ size: pdf.length, pages: (pdf.toString("latin1").match(/\/Type\s*\/Page(?![a-zA-Z])/g) ?? []).length, report, browser: path.basename(browser) });
   } catch (e: any) {
     const timeout = e?.message === "timeout";
@@ -9029,7 +9030,13 @@ if (existsSync(path.join(uiDir, "index.html"))) {
     if (!req.accepts("html")) return next();
     // The print page draws a document an agent wrote: it may load what this server gives it
     // and nothing else, whatever the document holds.
-    if (req.path.startsWith("/print/")) res.setHeader("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'");
+    // Pictures: only the job's own, by its ticket, so nothing in the document (a diagram's
+    // label included) can make the printing browser read another file this server keeps.
+    if (req.path.startsWith("/print/")) {
+      const ticket = /^\/print\/([0-9a-f]{64})$/.exec(req.path)?.[1];
+      const pictures = ticket ? ` http://127.0.0.1:${port}/api/print/job/${ticket}/img/` : "";
+      res.setHeader("Content-Security-Policy", `default-src 'self'; img-src${pictures} data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'`);
+    }
     res.sendFile(path.join(uiDir, "index.html"));
   });
   console.log(`[api] serving UI from ${uiDir}`);

@@ -43,6 +43,22 @@ export function pictureRefs(markdown: string): string[] {
   return [...refs];
 }
 
+/**
+ * A file the document names. Besides what every tool takes (a name in the task's folder, an
+ * attachment's name, a path the conversation shows), the way an attachment is listed to the
+ * agent: storage/uploads/<name>, with or without a leading slash.
+ */
+async function documentFile(ref: string, ctx: ToolContext): Promise<string | null> {
+  const found = await taskFile(ref, ctx);
+  if (typeof found === "string") return found;
+  const listed = ref.replace(/\\/g, "/").match(/^\/?storage\/((?:uploads|results)\/.+)$/);
+  const storage = ctx.uploadsDir ? path.dirname(ctx.uploadsDir) : ctx.filesDir ? path.dirname(path.dirname(ctx.filesDir)) : "";
+  if (!listed || !storage) return null;
+  // Absolute, so taskFile checks it sits inside the task's folder or the attachments.
+  const again = await taskFile(path.join(storage, listed[1]), ctx);
+  return typeof again === "string" ? again : null;
+}
+
 function pdfName(name: string | undefined, title: string): string | null {
   const base = (name ?? title).trim().replace(/\.pdf$/i, "").replace(name ? /$^/ : /[^\w.\-() ]+/g, "_").slice(0, 100).trim();
   return NAME_RE.test(base) && base !== "." && base !== ".." ? base : null;
@@ -69,8 +85,8 @@ export const makePdfTool: HydraTool = {
     let markdown = args.markdown ?? "";
     if (args.file) {
       if (markdown.trim()) return "make_pdf: give `markdown` or `file`, not both.";
-      const found = await taskFile(args.file, ctx);
-      if (typeof found !== "string") return `make_pdf: ${found.error}.`;
+      const found = await documentFile(args.file, ctx);
+      if (!found) return `make_pdf: "${path.basename(args.file)}" is not a file of this task, one the user attached, or one from earlier in this conversation.`;
       if (!/\.(md|markdown|txt)$/i.test(found)) return "make_pdf: `file` must be a .md or .txt file.";
       const st = await stat(found);
       if (st.size > MAX_CHARS * 4) return `make_pdf: "${path.basename(found)}" is too long (${MAX_CHARS} characters at most).`;
@@ -88,8 +104,12 @@ export const makePdfTool: HydraTool = {
     const left: string[] = [];
     for (const ref of pictureRefs(markdown)) {
       if (/^data:/i.test(ref)) continue;
-      const found = /^[a-z][a-z0-9+.-]*:/i.test(ref) && !/^[a-z]:[\\/]/i.test(ref) ? null : await taskFile(ref, ctx);
-      if (typeof found === "string" && PICTURE_RE.test(found)) images.push({ ref, absPath: found }); else left.push(ref);
+      // A network path is not a file of the task, and is not looked up (see taskFile).
+      if (/^[\\/]{2}/.test(ref)) { left.push(ref); continue; }
+      let plain = ref;
+      try { plain = decodeURI(ref); } catch { /* not an encoded address */ }
+      const found = /^[a-z][a-z0-9+.-]*:/i.test(ref) && !/^[a-z]:[\\/]/i.test(ref) ? null : await documentFile(plain, ctx);
+      if (found && PICTURE_RE.test(found)) images.push({ ref, absPath: found }); else left.push(ref);
     }
     if (images.length > MAX_IMAGES) return `make_pdf: the document has ${images.length} pictures; ${MAX_IMAGES} at most.`;
 
@@ -117,7 +137,7 @@ export const makePdfTool: HydraTool = {
     const lines = [`PDF made: ${path.basename(out)} (${data.pages || "?"} pages, ${Math.max(1, Math.round(size / 1024))} KB). It is shown under your reply with a download button: do not paste its contents or a link to it.`];
     if (r.diagramsFailed) lines.push(`${r.diagramsFailed} of ${r.diagrams} diagrams could not be drawn and were left as their source text: fix the Mermaid syntax and make the PDF again.`);
     const missing = [...left, ...(r.imagesFailed ? [`${r.imagesFailed} picture(s) that could not be read`] : [])];
-    if (missing.length) lines.push(`Not included as pictures (only files of this task, attachments and files from earlier in the conversation are): ${missing.slice(0, 8).join(", ")}${missing.length > 8 ? ", …" : ""}.`);
+    if (missing.length) lines.push(`NOT in the PDF as pictures (${missing.slice(0, 8).join(", ")}${missing.length > 8 ? ", …" : ""}): only files of this task, attachments and files from earlier in the conversation can be. Name each by its file name and make the PDF again, or tell the user it is missing.`);
     if (r.emojis === 0 && r.colourEmojis === false && /\p{Extended_Pictographic}/u.test(markdown)) lines.push("This machine has no colour emoji font, so the emojis are plain or missing. Tell the user (on Linux: install fonts-noto-color-emoji).");
     return lines.join("\n");
   },

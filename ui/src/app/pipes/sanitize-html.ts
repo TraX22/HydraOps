@@ -55,7 +55,9 @@ export interface LinkCheck {
 // Set by sanitizeHtml for the duration of one (synchronous) sanitize call.
 let currentCheck: LinkCheck | null = null;
 // For the page that prints a document (views/print): the pictures the document names, each
-// with the address its print job serves it at. Only that page passes one.
+// with the address its print job serves it at. Only that page passes one, and there it is the
+// whole list: a picture that is not in it (or inline data) is not loaded, not even from the
+// app's own folders, which the browser that prints could read without being the user.
 let currentImages: ReadonlyMap<string, string> | null = null;
 function givenImage(src: string): string | undefined {
   if (!currentImages) return undefined;
@@ -120,7 +122,7 @@ function configure(): void {
       const given = givenImage(src);
       if (given) {
         el.setAttribute('src', given);
-      } else if (!isLocalImage(src)) {
+      } else if (currentImages ? !/^data:image\/(png|jpe?g|gif|webp);/i.test(src) : !isLocalImage(src)) {
         // Keep what the author meant (there is an image at this address) without fetching it.
         const link = el.ownerDocument.createElement('a');
         const label = el.getAttribute('alt') || src;

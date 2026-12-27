@@ -36,15 +36,23 @@ export async function taskFile(ref: string, ctx?: ToolContext): Promise<string |
   if (earlier) return earlier.absPath;
   const roots = [ctx?.filesDir, ctx?.uploadsDir].filter((d): d is string => !!d);
   if (!roots.length) return { error: "this task has no files to edit" };
+  const refused = { error: `"${path.basename(ref)}" is not a file of this task, one the user attached, or one from earlier in this conversation (use the path as the conversation shows it)` };
+  // A network path (\\host\share, //host/share, \\?\…) is never one of this task's files, and
+  // merely looking it up would make Windows sign in to that host. Refused before any disk call.
+  if (/^[\\/]{2}/.test(ref.trim())) return refused;
   for (const root of roots) {
     const candidate = path.isAbsolute(ref) ? ref : path.join(root, ref);
-    const real = await realpath(candidate).catch(() => "");
     const base = await realpath(root).catch(() => path.resolve(root));
+    // By its text first: a path that does not sit under the folder is not looked up at all.
+    // The check on the real path below then covers a link that leads out.
+    const plain = path.resolve(candidate);
+    if (![path.resolve(root), base].some((b) => plain === b || plain.startsWith(b + path.sep))) continue;
+    const real = await realpath(candidate).catch(() => "");
     if (!real || (real !== base && !real.startsWith(base + path.sep))) continue;
     const st = await stat(real).catch(() => null);
     if (st?.isFile()) return real;
   }
-  return { error: `"${path.basename(ref)}" is not a file of this task, one the user attached, or one from earlier in this conversation (use the path as the conversation shows it)` };
+  return refused;
 }
 
 /** Where the result goes: the task's folder, under a name that does not overwrite anything. */
