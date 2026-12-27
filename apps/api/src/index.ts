@@ -8552,7 +8552,7 @@ api.get("/connections/:server/signin", connectionsLimiter, async (req, res) => {
     res.json(status);
   } catch (e: any) { signInFailure(res, e); }
 });
-for (const action of ["start", "cancel", "signout", "callback"] as const) {
+for (const action of ["start", "confirm", "cancel", "signout", "callback"] as const) {
   api.post(`/connections/:server/signin/${action}`, connectionsLimiter, async (req, res) => {
     try {
       const server = String(req.params.server);

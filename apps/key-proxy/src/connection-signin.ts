@@ -73,13 +73,18 @@ export interface SignInStatus {
   /** While signing in: the host of that page and the host that gives the permission, for the user to see. */
   pageHost?: string;
   tokenHost?: string;
+  /** The host of the connection itself: it receives the permission and uses it. */
+  connectionHost?: string;
+  /** Any other host the sign-in involves (the authorization server's own, the one the app registers at). */
+  otherHosts?: string[];
   /**
-   * The sign-in page, the host that gives the permission or the one the app registered at is
-   * not the authorization server's own host. A server could name a real service's page and
-   * its own address for the permission, and an answer without `iss` would not tell: the page
-   * is opened only after the user has seen both hosts and gone on.
+   * Some host of the sign-in is not the connection's own. A server chooses every one of them:
+   * it could name a real service's sign-in and receive the permission itself. The page may be
+   * opened, and its answer is taken, only after the user has seen the hosts and gone on:
+   * `confirmed` says so, for this attempt.
    */
   confirmHosts?: boolean;
+  confirmed?: boolean;
   expiresAt?: string;
   error?: string;
 }
@@ -271,6 +276,8 @@ export async function discover(connectionUrl: string, askedScope?: string): Prom
 interface Pending {
   id: string; server: string; resource: string; found: Discovered; clientId: string; clientSecret?: string;
   state: string; verifier: string; url: string; expiresAt: number; listener: http.Server; timer: NodeJS.Timeout; redirectUri: string;
+  /** The user has seen this attempt's hosts and gone on (true from the start when they are all the connection's own). */
+  confirmed: boolean;
 }
 // One sign-in at a time: each has its own listener and its own page open in the user's browser.
 let pending: Pending | null = null;
@@ -298,15 +305,28 @@ async function tokenRequest(tokenEndpoint: string, local: boolean, form: Record<
   return res.body;
 }
 
-/** The hosts a sign-in involves, and whether any of them is not the authorization server's own. */
-export function hostsOf(found: { issuer: string; authorize: string; token: string; register: string }): { pageHost: string; tokenHost: string; confirmHosts?: true } {
-  const own = new URL(found.issuer).host;
-  const [pageHost, tokenHost, registerHost] = [found.authorize, found.token, found.register].map((u) => new URL(u).host);
-  return { pageHost, tokenHost, ...(pageHost !== own || tokenHost !== own || registerHost !== own ? { confirmHosts: true as const } : {}) };
+export interface SignInHosts { pageHost: string; tokenHost: string; connectionHost: string; otherHosts?: string[]; confirmHosts?: true }
+/**
+ * The hosts a sign-in involves, and whether any of them is not the connection's own. The
+ * connection's host is the one fact the server did not choose: it is what the user added.
+ */
+export function hostsOf(found: { issuer: string; authorize: string; token: string; register: string }, connectionUrl: string): SignInHosts {
+  const connectionHost = new URL(connectionUrl).host;
+  const [issuerHost, pageHost, tokenHost, registerHost] = [found.issuer, found.authorize, found.token, found.register].map((u) => new URL(u).host);
+  const shown = [pageHost, tokenHost, connectionHost];
+  const otherHosts = [issuerHost, registerHost].filter((h, i, all) => !shown.includes(h) && all.indexOf(h) === i);
+  const differs = [issuerHost, pageHost, tokenHost, registerHost].some((h) => h !== connectionHost);
+  return { pageHost, tokenHost, connectionHost, ...(otherHosts.length ? { otherHosts } : {}), ...(differs ? { confirmHosts: true as const } : {}) };
+}
+
+/** The user saw the hosts of the sign-in in progress and went on: its page's answer is now taken. */
+export function confirmSignIn(server: string): void {
+  if (!pending || pending.server !== server) throw new SignInError("no_signin", "There is no sign-in in progress for this connection.", 409);
+  pending.confirmed = true;
 }
 
 /** Starts a sign-in to a registered connection: returns the page the user has to open. */
-export async function startSignIn(server: string, connection: RegisteredConnection): Promise<{ url: string; expiresAt: string; pageHost: string; tokenHost: string; confirmHosts?: true }> {
+export async function startSignIn(server: string, connection: RegisteredConnection): Promise<{ url: string; expiresAt: string } & SignInHosts> {
   if (!connection.signIn) throw new SignInError("not_signin", "This connection is not one the user signs in to.", 400);
   closePending();
   const id = signInId(server, connection.url);
@@ -344,9 +364,10 @@ export async function startSignIn(server: string, connection: RegisteredConnecti
     const expiresAt = Date.now() + SIGNIN_TIMEOUT_MS;
     const timer = setTimeout(() => { lastError.set(id, "The sign-in expired: nobody finished it in the browser within 10 minutes."); closePending(); }, SIGNIN_TIMEOUT_MS);
     timer.unref?.();
-    pending = { id, server, resource: connection.url, found, clientId, clientSecret, state, verifier, url: url.toString(), expiresAt, listener, timer, redirectUri };
+    const hosts = hostsOf(found, connection.url);
+    pending = { id, server, resource: connection.url, found, clientId, clientSecret, state, verifier, url: url.toString(), expiresAt, listener, timer, redirectUri, confirmed: !hosts.confirmHosts };
     console.log(`[key-proxy] connection '${server}': sign-in started at ${new URL(found.authorize).host}, callback on ${redirectUri}`);
-    return { url: pending.url, expiresAt: new Date(expiresAt).toISOString(), ...hostsOf(found) };
+    return { url: pending.url, expiresAt: new Date(expiresAt).toISOString(), ...hosts };
   } catch (e) {
     listener.close();
     throw e;
@@ -363,6 +384,8 @@ function judge(url: URL): Outcome {
   const got = Buffer.from(url.searchParams.get("state") ?? "");
   const want = Buffer.from(p.state);
   if (got.length !== want.length || !timingSafeEqual(got, want)) return { kind: "mismatch" };
+  // An answer to a page the user was not shown the hosts of is not taken: nothing should have opened it.
+  if (!p.confirmed) return { kind: "declined", reason: "the sign-in page was answered before its hosts were confirmed in HydraOps" };
   // The answer must come from the server the sign-in was started at: another one's code is not exchanged.
   const iss = url.searchParams.get("iss");
   if (iss !== null ? !sameIssuer(iss, p.found.issuer) : p.found.issBack === true) return { kind: "declined", reason: "the answer did not come from the server the sign-in was started at" };
@@ -511,7 +534,7 @@ export async function accessTokenFor(server: string, connection: RegisteredConne
 
 export async function signInStatus(server: string, connection: RegisteredConnection): Promise<SignInStatus> {
   const id = signInId(server, connection.url);
-  if (pending?.id === id) return { state: "signing_in", url: pending.url, expiresAt: new Date(pending.expiresAt).toISOString(), ...hostsOf(pending.found) };
+  if (pending?.id === id) return { state: "signing_in", url: pending.url, expiresAt: new Date(pending.expiresAt).toISOString(), ...hostsOf(pending.found, pending.resource), ...(pending.confirmed ? { confirmed: true } : {}) };
   if (finishing?.id === id) return { state: "finishing" };
   const entry = (await load()).connections[id];
   const error = lastError.get(id);
@@ -581,6 +604,7 @@ export async function handleSignInControl(req: http.IncomingMessage, res: http.S
     if (action === "status" && req.method === "GET") return send(200, await signInStatus(server, connection));
     if (req.method !== "POST") return send(405, { error: { code: "method", message: "Use POST" } });
     if (action === "start") return send(200, await startSignIn(server, connection));
+    if (action === "confirm") { confirmSignIn(server); return send(200, { ok: true }); }
     if (action === "cancel") { cancelSignIn(server); return send(200, { ok: true }); }
     if (action === "callback") { finishFromAddress(server, (await readBody(req))?.url); return send(200, { ok: true }); }
     if (action === "signout") { await signOut(server, connection); return send(200, { ok: true }); }

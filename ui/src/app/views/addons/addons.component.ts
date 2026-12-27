@@ -87,12 +87,12 @@ export class AddonsComponent implements OnInit {
   private signInPolls = new Map<string, ReturnType<typeof setInterval>>();
 
   signInOf(server: string): ConnectionSignIn | null { return this.signIn()[server] ?? null; }
-  /** Per connection: the user went on after seeing the hosts of a sign-in that involves more than one. */
-  signInHostsSeen = signal<Record<string, boolean | undefined>>({});
-  mustConfirmHosts(server: string, si: ConnectionSignIn): boolean { return !!si.confirmHosts && !this.signInHostsSeen()[server]; }
+  /** The page of this attempt may not be opened yet: the key-proxy has not been told the user saw its hosts. */
+  mustConfirmHosts(si: ConnectionSignIn): boolean { return !!si.confirmHosts && !si.confirmed; }
   goOnWithSignIn(server: string, url?: string): void {
-    this.signInHostsSeen.update(m => ({ ...m, [server]: true }));
+    // Opened at once, inside the click (a browser blocks a window opened later); its answer is taken only once the confirmation below is in.
     if (url) window.open(url, '_blank', 'noopener');
+    this.api.connectionSignInAction(server, 'confirm').subscribe({ next: () => this.loadSignIn(server), error: e => this.signInFailed(server, e) });
   }
   /** The worker's "not signed in" outlives the sign-in by a few seconds, until it tries again: not shown once signed in. */
   signInErrorStale(server: { name: string; signIn?: boolean; error?: string }): boolean {
@@ -130,8 +130,7 @@ export class AddonsComponent implements OnInit {
       next: r => {
         this.signInBusy.set(null);
         // The system browser on the desktop (the shell routes window.open there); a tab in the browser.
-        // When the page or the host that gives the permission is not the sign-in server's own, the user sees both first.
-        this.signInHostsSeen.update(m => ({ ...m, [server]: !r.confirmHosts }));
+        // When some host of the sign-in is not the connection's own, the user sees them first.
         if (r.url && !r.confirmHosts) window.open(r.url, '_blank', 'noopener');
         this.loadSignIn(server);
       },

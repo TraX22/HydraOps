@@ -2007,7 +2007,9 @@
     "connectionKeyNoteLocal": "A chave fica no cofre criptografado, não na entrada desta conexão. Esta conexão é um programa iniciado neste computador: ele recebe a chave ao iniciar. Nem os agentes nem «Editar JSON» a veem.",
     "insecureSecret": "Esta conexão nomeia uma chave e o endereço dela é http sem criptografia na internet: a chave viajaria às claras. O HydraOps não guarda nenhuma para ela. Use um endereço https (http simples serve para este computador ou sua rede local).",
     "signIn": {
-      "hosts": "Você vai entrar em {{page}}, e a permissão será dada por {{token}}. São hosts diferentes: continue só se os dois forem do serviço que você espera.",
+      "hosts": "Você entra em {{page}}. A permissão é dada por {{token}} e será recebida e usada por {{connection}}.",
+      "otherHosts": "Também participam: {{hosts}}.",
+      "hostsWarn": "Continue só se todos forem do serviço que você espera.",
       "goOn": "Abrir a página de início de sessão",
       "checkHosts": "Confira onde você vai entrar:",
       "needed": "Falta entrar",

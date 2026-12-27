@@ -2007,7 +2007,9 @@
     "connectionKeyNoteLocal": "La chiave è salvata nell'archivio cifrato, non nella voce di questa connessione. Questa connessione è un programma avviato su questo computer: riceve la chiave all'avvio. Né gli agenti né «Modifica JSON» la vedono.",
     "insecureSecret": "Questa connessione nomina una chiave e il suo indirizzo è http non cifrato su Internet: la chiave viaggerebbe in chiaro. HydraOps non ne conserva nessuna. Usa un indirizzo https (l'http semplice va bene per questo computer o la tua rete locale).",
     "signIn": {
-      "hosts": "Accederai su {{page}}, e il permesso sarà concesso da {{token}}. Sono host diversi: prosegui solo se entrambi appartengono al servizio che ti aspetti.",
+      "hosts": "Accedi su {{page}}. Il permesso è concesso da {{token}} e sarà ricevuto e usato da {{connection}}.",
+      "otherHosts": "Intervengono anche: {{hosts}}.",
+      "hostsWarn": "Prosegui solo se tutti appartengono al servizio che ti aspetti.",
       "goOn": "Apri la pagina di accesso",
       "checkHosts": "Controlla dove stai per accedere:",
       "needed": "Accesso richiesto",

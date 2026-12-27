@@ -260,6 +260,7 @@ Una clave que ya escribiste directamente en una cabecera sigue funcionando. Para
 La tarjeta de la conexión muestra entonces **Iniciar sesión**. Abre la página del servicio en tu navegador; aceptás ahí, y la tarjeta dice **Sesión iniciada**.
 
 - HydraOps le pregunta al servidor dónde se inicia sesión, se registra ahí como aplicación sin contraseña propia, y el intercambio va protegido de modo que una respuesta interceptada no sirva (PKCE). Un servidor que pide una aplicación registrada a mano todavía no se admite, y la tarjeta lo dice.
+- Mientras espera, la tarjeta dice dónde iniciás sesión, quién entrega el permiso y qué servidor lo recibe y lo usa. Cuando no son todos el dominio de la propia conexión, la página se abre recién cuando apretás **Abrir la página de inicio de sesión**: seguí solo si todos son del servicio que esperás.
 - El permiso se guarda en el almacén cifrado y se renueva solo. Los agentes, los workers y el cuadro **Editar JSON** nunca lo tienen: igual que con una clave, el key-proxy lo añade al salir, hacia la dirección de esa conexión y hacia ninguna otra.
 - Pertenece a una conexión en una dirección: si le cambiás el nombre o la apuntás a otro servidor, iniciás sesión de nuevo.
 - **Cerrar sesión acá** lo olvida en esta computadora. Para terminarlo en el servicio, usá tu cuenta ahí.

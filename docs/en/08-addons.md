@@ -260,6 +260,7 @@ A key you already wrote straight into a header keeps working. To move it, replac
 The connection's card then shows **Sign in**. It opens the service's page in your browser; you accept there, and the card says **Signed in**.
 
 - HydraOps asks the server where to sign in, registers itself there as an app with no password of its own, and the exchange is protected so that an intercepted answer is useless (PKCE). A server that asks for an app registered by hand is not supported yet, and the card says so.
+- While it waits, the card names where you sign in, who gives the permission and which server receives and uses it. When those are not all the connection's own host, the page opens only after you press **Open the sign-in page**: go on only if every one belongs to the service you expect.
 - The permission is kept in the encrypted key store and renewed on its own. The agents, the workers and the **Edit JSON** box never have it: as with a key, the key-proxy adds it on the way out, to that connection's address and to no other.
 - It belongs to one connection at one address: rename the connection or point it at another host and you sign in again.
 - **Sign out here** forgets it on this computer. To end it at the service, use your account there.

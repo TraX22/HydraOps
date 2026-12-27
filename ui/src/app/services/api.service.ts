@@ -1036,8 +1036,12 @@ export interface ConnectionSignIn {
   /** While signing in: the host of the page and the host that gives the permission. */
   pageHost?: string;
   tokenHost?: string;
-  /** Those hosts are not the sign-in server's own: the page opens only after the user has seen them and gone on. */
+  /** The host of the connection itself: it receives the permission and uses it. */
+  connectionHost?: string;
+  otherHosts?: string[];
+  /** Some of those hosts is not the connection's own: the page opens only after the user has seen them and gone on (`confirmed`, for this attempt). */
   confirmHosts?: boolean;
+  confirmed?: boolean;
   expiresAt?: string;
   error?: string;
 }
@@ -1709,7 +1713,7 @@ export class ApiService {
     const params = new HttpParams().set('t', Date.now().toString());
     return this.http.get<ConnectionSignIn>(`${this.base}/connections/${encodeURIComponent(server)}/signin`, { params });
   }
-  connectionSignInAction(server: string, action: 'start' | 'cancel' | 'signout'): Observable<{ url?: string; expiresAt?: string; ok?: boolean; confirmHosts?: boolean }> {
+  connectionSignInAction(server: string, action: 'start' | 'confirm' | 'cancel' | 'signout'): Observable<{ url?: string; expiresAt?: string; ok?: boolean; confirmHosts?: boolean }> {
     return this.http.post<{ url?: string; expiresAt?: string; ok?: boolean; confirmHosts?: boolean }>(`${this.base}/connections/${encodeURIComponent(server)}/signin/${action}`, {});
   }
   /** Finishes a sign-in with the address the service sent the browser to (a browser on another computer). */

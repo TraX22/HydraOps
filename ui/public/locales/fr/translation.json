@@ -2007,7 +2007,9 @@
     "connectionKeyNoteLocal": "La clé est enregistrée dans le coffre chiffré, pas dans l'entrée de cette connexion. Cette connexion est un programme lancé sur cet ordinateur : il reçoit la clé au démarrage. Ni les agents ni « Modifier le JSON » ne la voient.",
     "insecureSecret": "Cette connexion nomme une clé et son adresse est en http non chiffré sur Internet : la clé circulerait en clair. HydraOps ne lui en conserve aucune. Utilisez une adresse https (le http simple convient pour cet ordinateur ou votre réseau local).",
     "signIn": {
-      "hosts": "Vous allez vous connecter sur {{page}}, et l'autorisation sera donnée par {{token}}. Ce sont des hôtes différents : ne continuez que si les deux appartiennent au service attendu.",
+      "hosts": "Vous vous connectez sur {{page}}. L'autorisation est donnée par {{token}} et sera reçue et utilisée par {{connection}}.",
+      "otherHosts": "Interviennent aussi : {{hosts}}.",
+      "hostsWarn": "Ne continuez que si tous appartiennent au service attendu.",
       "goOn": "Ouvrir la page de connexion",
       "checkHosts": "Vérifiez où vous allez vous connecter :",
       "needed": "Connexion requise",

@@ -2007,7 +2007,9 @@
     "connectionKeyNoteLocal": "La clave se guarda en el almacén cifrado, no en la entrada de esta conexión. Esta conexión es un programa que arranca en esta computadora: recibe la clave al arrancar. Ni los agentes ni «Editar JSON» la ven.",
     "insecureSecret": "Esta conexión nombra una clave y su dirección es http sin cifrar en internet: la clave viajaría a la vista. HydraOps no le guarda ninguna. Usá una dirección https (http sin cifrar sirve para esta computadora o tu red local).",
     "signIn": {
-      "hosts": "Vas a iniciar sesión en {{page}}, y el permiso lo va a entregar {{token}}. Son dominios distintos: seguí solo si los dos son del servicio que esperás.",
+      "hosts": "Iniciás sesión en {{page}}. El permiso lo entrega {{token}} y lo va a recibir y usar {{connection}}.",
+      "otherHosts": "También intervienen: {{hosts}}.",
+      "hostsWarn": "Seguí solo si todos son del servicio que esperás.",
       "goOn": "Abrir la página de inicio de sesión",
       "checkHosts": "Revisá dónde vas a iniciar sesión:",
       "needed": "Falta iniciar sesión",
