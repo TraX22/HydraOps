@@ -26,7 +26,7 @@ import {
   keyStoreDir,
   readLocalLlmEnv, scenesDir, skillsDir, resultsDir, myAddonsDir, readStore, writeStore, keystoreStatus,
   ADDON_SERVICES_REGISTRY_FILE, ADDON_SERVICE_NAME_RE, addonKeyName, addonServiceId, addonServiceRegistry, addonServiceUrl, addonServiceUrlProblem, isAddonKeyName, normalizeAddonServiceUrl, type AddonService,
-  CONNECTIONS_REGISTRY_FILE, SECRET_NAME_RE, connectionBinding, connectionKeyName, connectionRegistry, connectionSecretsOf, insecureSecretUrl, isConnectionKeyName, isSecretLocal, localConnectionRegistry, secretRefsIn } from "@hydraops/config";
+  CONNECTIONS_REGISTRY_FILE, SECRET_NAME_RE, connectionBinding, connectionKeyName, connectionRegistry, connectionSecretsOf, insecureSecretUrl, isConnectionKeyName, isSignInRemote, isSecretLocal, localConnectionRegistry, secretRefsIn } from "@hydraops/config";
 import { GITHUB_KEY_MAX, addGithubKey, githubKeyIds, githubKeyOfProfile, githubKeyTool, githubKeysState, githubTokenName, isGithubKeyId, readGithubKeysMeta, writeGithubKeysMeta } from "@hydraops/config";
 import { createRequire } from "node:module";
 import { resolveLatestRelease, type LatestFailure } from "./latest-release.js";
@@ -8505,6 +8505,70 @@ api.put("/connections/:server/secrets", connectionsLimiter, async (req, res) => 
   }
 });
 
+// ── Signing in to a connection with an account (a remote MCP server that takes no key) ──
+// The key-proxy runs the sign-in and keeps the permission (apps/key-proxy connection-signin.ts);
+// these routes only pass the user's clicks on, for a connection whose entry says "auth": "oauth".
+async function connectionSignInProxy(method: "GET" | "POST", server: string, action: string, send?: unknown): Promise<any> {
+  const base = (process.env.KEY_PROXY_URL || "http://127.0.0.1:9099").replace(/\/$/, "");
+  const r = await fetch(`${base}/connection-signin/${encodeURIComponent(server)}/${action}`, { method, signal: AbortSignal.timeout(action === "start" ? 60_000 : 15_000), ...(method === "GET" ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(send ?? {}) }) });
+  const body: any = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(body?.error?.message || `key-proxy answered ${r.status}`), { status: r.status, code: body?.error?.code });
+  return body;
+}
+/** The entry of a connection the user signs in to, or the answer that says why it is not one. */
+async function signInEntry(server: string, res: express.Response): Promise<any | null> {
+  const config = await readMcpConfig();
+  if (!Object.prototype.hasOwnProperty.call(config.mcpServers, server)) { res.status(404).json({ error: "not_found" }); return null; }
+  const entry = config.mcpServers[server];
+  if (!isSignInRemote(entry)) { res.status(400).json({ error: "not_signin" }); return null; }
+  if (insecureSecretUrl(entry)) { res.status(400).json({ error: "insecure_url" }); return null; }
+  // The key-proxy learns of the connection before it is asked about it.
+  await syncConnectionSecrets(config);
+  return entry;
+}
+// What each connection's sign-in said last: a sign-in that has just finished makes the connection try again at once.
+const signInSeen = new Map<string, string>();
+async function retryConnection(server: string, entry: any): Promise<void> {
+  if (entry?.switch === "off") return;
+  // The worker that runs the connection reads this on its heartbeat, as for the Reconnect button.
+  const again = JSON.stringify({ server, at: Date.now() });
+  await (db as any).insert(systemConfigs).values({ key: "mcp_servers_reconnect", value: again, updatedAt: new Date() })
+    .onConflictDoUpdate({ target: systemConfigs.key, set: { value: again, updatedAt: new Date() } }).run();
+}
+async function noteSignInState(server: string, entry: any, state: string): Promise<void> {
+  const before = signInSeen.get(server);
+  signInSeen.set(server, state);
+  if (state === "connected" && before !== undefined && before !== "connected") await retryConnection(server, entry);
+}
+const signInFailure = (res: express.Response, e: any) => res.status(e?.status && e.status !== 404 ? e.status : 503).json({ error: e?.code || "signin_failed", message: String(e?.message ?? "").slice(0, 400) });
+
+api.get("/connections/:server/signin", connectionsLimiter, async (req, res) => {
+  try {
+    const server = String(req.params.server);
+    const entry = await signInEntry(server, res);
+    if (!entry) return;
+    const status = await connectionSignInProxy("GET", server, "status");
+    await noteSignInState(server, entry, String(status?.state ?? ""));
+    res.json(status);
+  } catch (e: any) { signInFailure(res, e); }
+});
+for (const action of ["start", "confirm", "cancel", "signout", "callback"] as const) {
+  api.post(`/connections/:server/signin/${action}`, connectionsLimiter, async (req, res) => {
+    try {
+      const server = String(req.params.server);
+      const entry = await signInEntry(server, res);
+      if (!entry) return;
+      const out = await connectionSignInProxy("POST", server, action, action === "callback" ? { url: typeof req.body?.url === "string" ? req.body.url.slice(0, 8000) : "" } : action === "confirm" ? { attempt: typeof req.body?.attempt === "string" ? req.body.attempt.slice(0, 64) : "" } : undefined);
+      // The callback is a loopback address of this machine: a browser here finishes on its own;
+      // from another computer the user pastes the address it ended on.
+      if (action === "start") { signInSeen.set(server, "signing_in"); console.log(`[api] connection sign-in requested; the page to open is shown on the connection's card (from another computer, paste there the address it ends on)`); }
+      // Signed out: the connection is tried again, so its card stops saying it is connected.
+      if (action === "signout") { signInSeen.set(server, "disconnected"); await retryConnection(server, entry); }
+      res.json(out);
+    } catch (e: any) { signInFailure(res, e); }
+  });
+}
+
 api.delete("/connections/:server", connectionsLimiter, async (req, res) => {
   try {
     const server = String(req.params.server);
@@ -8786,6 +8850,8 @@ api.get("/system/mcp/status", async (_req, res) => {
         secrets: connectionSecretsStatus(name, cfg, keyStore),
         ...(addonMarkerOf(cfg) ? { addon: addonMarkerOf(cfg)!.name } : {}),
         ...(serviceMarkerOf(cfg) ? { service: serviceMarkerOf(cfg)!, ...(serviceUnreviewed(cfg) ? { unreviewed: true } : {}) } : {}),
+        // The user signs in to it with an account: the card shows the button, and asks for the state itself.
+        ...(isSignInRemote(cfg) ? { signIn: true } : {}),
         // The connection is a program started here: its key is handed to that program when it starts.
         ...(isSecretLocal(cfg) ? { localProgram: true } : {}),
         // A key named in a connection whose address would carry it in the clear: it is not kept.

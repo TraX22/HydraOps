@@ -87,6 +87,11 @@
 .addon-problem-hint { display: block; margin-top: 4px; opacity: .8; }
 /* A connection's key: where it is kept, under its field. */
 .key-note { display: block; margin-top: 8px; opacity: .8; }
+.signin-row { align-items: center; }
+.signin-hosts { display: block; white-space: normal; overflow: visible; text-overflow: clip; margin-top: 8px; }
+.signin-state { font-size: 13px; opacity: .85; }
+.signin-state.ok { color: var(--status-online); opacity: 1; }
+.signin-state.warn { color: var(--status-warning, #d97706); opacity: 1; }
 /* The user's add-ons: one card each, with what it brings. */
 .addons-section h3 .count { font-weight: 400; color: var(--text-secondary); margin-left: 4px; }
 .addon-card.pkg { flex-direction: column; align-items: stretch; gap: 10px; }

@@ -1,7 +1,7 @@
 import { RouterLink } from '@angular/router';
 import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { TranslatePipe } from '@ngx-translate/core';
+import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { FoldCardDirective } from '../../shared/fold-card.directive';
 import { AddonCatalogComponent } from './addon-catalog/addon-catalog.component';
 import {
@@ -11,7 +11,7 @@ import {
   McpStatusResponse,
   NativeAddon,
   AddonProblem,
-  AddonPackage, AddonSettingStatus, AddonActionButton, AddonActionResult,
+  AddonPackage, AddonSettingStatus, AddonActionButton, AddonActionResult, ConnectionSignIn,
 } from '../../services/api.service';
 
 const STATUS_POLL_MS = 15_000;
@@ -25,6 +25,7 @@ const STATUS_POLL_MS = 15_000;
 })
 export class AddonsComponent implements OnInit {
   private api = inject(ApiService);
+  private translate = inject(TranslateService);
 
   nativeAddons = signal<NativeAddon[]>([]);
   /** The user's add-ons that did not load, each with its reason. */
@@ -60,7 +61,7 @@ export class AddonsComponent implements OnInit {
 
   constructor() {
     const timer = setInterval(() => this.refreshStatus(), STATUS_POLL_MS);
-    inject(DestroyRef).onDestroy(() => clearInterval(timer));
+    inject(DestroyRef).onDestroy(() => { clearInterval(timer); for (const t of this.signInPolls.values()) clearInterval(t); });
   }
 
   ngOnInit(): void {
@@ -70,7 +71,91 @@ export class AddonsComponent implements OnInit {
   }
 
   refreshStatus(): void {
-    this.api.getMcpStatus().subscribe(s => this.mcpStatus.set(s));
+    this.api.getMcpStatus().subscribe(s => {
+      this.mcpStatus.set(s);
+      // Each connection the user signs in to says where its sign-in is; while one is in progress it is asked more often.
+      for (const server of s.servers) if (server.signIn && !server.insecureSecret && this.signIn()[server.name]?.state !== 'signing_in') this.loadSignIn(server.name);
+    });
+  }
+
+  // ── A connection the user signs in to with an account, in a browser ──
+  readonly fromAnotherComputer = !['localhost', '127.0.0.1', '::1', '[::1]'].includes(location.hostname);
+  signIn = signal<Record<string, ConnectionSignIn | undefined>>({});
+  signInBusy = signal<string | null>(null);
+  signInAddress = signal<Record<string, string | undefined>>({});
+  signInError = signal<Record<string, string | undefined>>({});
+  private signInPolls = new Map<string, ReturnType<typeof setInterval>>();
+
+  signInOf(server: string): ConnectionSignIn | null { return this.signIn()[server] ?? null; }
+  /** The page of this attempt may not be opened yet: the key-proxy has not been told the user saw its hosts. */
+  mustConfirmHosts(si: ConnectionSignIn): boolean { return !!si.confirmHosts && !si.confirmed; }
+  goOnWithSignIn(server: string, si: ConnectionSignIn): void {
+    const url = si.url;
+    // Opened at once, inside the click (a browser blocks a window opened later); its answer is taken only once the confirmation below is in.
+    if (url) window.open(url, '_blank', 'noopener');
+    this.api.confirmConnectionSignIn(server, si.attempt ?? '').subscribe({ next: () => this.loadSignIn(server), error: e => this.signInFailed(server, e) });
+  }
+  /** The worker's "not signed in" outlives the sign-in by a few seconds, until it tries again: not shown once signed in. */
+  signInErrorStale(server: { name: string; signIn?: boolean; error?: string }): boolean {
+    return !!server.signIn && this.signIn()[server.name]?.state === 'connected' && /is not signed in/.test(server.error ?? '');
+  }
+  setSignInAddress(server: string, value: string): void { this.signInAddress.update(m => ({ ...m, [server]: value })); }
+  private signInFailed(server: string, e: any): void {
+    const key = `addons.signIn.errors.${e?.error?.error}`;
+    const said = this.translate.instant(key);
+    this.signInError.update(m => ({ ...m, [server]: said !== key ? said : e?.error?.message || e?.message || 'unknown' }));
+  }
+
+  private loadSignIn(server: string): void {
+    this.api.getConnectionSignIn(server).subscribe({
+      next: s => {
+        this.signIn.update(m => ({ ...m, [server]: s }));
+        const waiting = s.state === 'signing_in' || s.state === 'finishing';
+        // While the browser tab is open the state is asked every two seconds: the callback lands in the key-proxy, not here.
+        if (waiting && !this.signInPolls.has(server)) this.signInPolls.set(server, setInterval(() => this.loadSignIn(server), 2000));
+        if (!waiting) this.stopSignInPoll(server);
+      },
+      error: () => {},
+    });
+  }
+  private stopSignInPoll(server: string): void {
+    const t = this.signInPolls.get(server);
+    if (t) clearInterval(t);
+    this.signInPolls.delete(server);
+  }
+
+  connectConnection(server: string): void {
+    this.signInBusy.set(server);
+    this.signInError.update(m => ({ ...m, [server]: undefined }));
+    this.api.connectionSignInAction(server, 'start').subscribe({
+      next: r => {
+        this.signInBusy.set(null);
+        // The system browser on the desktop (the shell routes window.open there); a tab in the browser.
+        // When some host of the sign-in is not the connection's own, the user sees them first.
+        if (r.url && !r.confirmHosts) window.open(r.url, '_blank', 'noopener');
+        this.loadSignIn(server);
+      },
+      error: e => { this.signInBusy.set(null); this.signInFailed(server, e); },
+    });
+  }
+  finishConnectionSignIn(server: string): void {
+    const url = (this.signInAddress()[server] || '').trim();
+    if (!url) return;
+    this.signInError.update(m => ({ ...m, [server]: undefined }));
+    this.api.connectionSignInCallback(server, url).subscribe({
+      next: () => { this.setSignInAddress(server, ''); this.loadSignIn(server); },
+      error: e => this.signInFailed(server, e),
+    });
+  }
+  cancelConnectionSignIn(server: string): void {
+    this.api.connectionSignInAction(server, 'cancel').subscribe({ next: () => this.loadSignIn(server), error: () => {} });
+  }
+  signOutConnection(server: string): void {
+    this.signInBusy.set(server);
+    this.api.connectionSignInAction(server, 'signout').subscribe({
+      next: () => { this.signInBusy.set(null); this.loadSignIn(server); },
+      error: e => { this.signInBusy.set(null); this.signInFailed(server, e); },
+    });
   }
 
   /** The installed add-ons that have a newer version in the catalog: folder → version. */

@@ -1028,6 +1028,26 @@ export interface ToolUsageReport {
   byAgent: AgentUsageStat[];
 }
 
+/** Where a connection's sign-in is: who signed in is the service's to know, never shown here. */
+export interface ConnectionSignIn {
+  state: 'disconnected' | 'signing_in' | 'finishing' | 'connected' | 'reauth';
+  connectedAt?: string;
+  url?: string;
+  /** While signing in: the host of the page and the host that gives the permission. */
+  pageHost?: string;
+  tokenHost?: string;
+  /** The host of the connection itself: it receives the permission and uses it. */
+  connectionHost?: string;
+  otherHosts?: string[];
+  /** Some of those hosts is not the connection's own: the page opens only after the user has seen them and gone on (`confirmed`, for this attempt). */
+  confirmHosts?: boolean;
+  confirmed?: boolean;
+  /** Names the attempt these hosts are of; sent back with the confirmation. */
+  attempt?: string;
+  expiresAt?: string;
+  error?: string;
+}
+
 export interface McpServerStatus {
   name: string;
   switch: 'on' | 'off';
@@ -1041,6 +1061,8 @@ export interface McpServerStatus {
   addon?: string;
   /** The connection is a program started on this computer: its key is handed to that program when it starts. */
   localProgram?: boolean;
+  /** The user signs in to it with an account, in a browser, instead of typing a key. */
+  signIn?: boolean;
   /** The connection names a key and its address would carry it in the clear (plain http on the internet): no key is kept for it. */
   insecureSecret?: 'cleartext' | 'not_http';
 }
@@ -1686,6 +1708,23 @@ export class ApiService {
 
   setAddonSettings(folder: string, values: Record<string, unknown>): Observable<{ success: boolean; settings?: AddonSettingStatus[]; settingsMissing?: string[] }> {
     return this.http.put<{ success: boolean; settings?: AddonSettingStatus[]; settingsMissing?: string[] }>(`${this.base}/system/addons/${encodeURIComponent(folder)}/settings`, { values });
+  }
+
+  // ── A connection the user signs in to with an account ──
+  getConnectionSignIn(server: string): Observable<ConnectionSignIn> {
+    const params = new HttpParams().set('t', Date.now().toString());
+    return this.http.get<ConnectionSignIn>(`${this.base}/connections/${encodeURIComponent(server)}/signin`, { params });
+  }
+  /** The user saw the hosts of that attempt and went on. */
+  confirmConnectionSignIn(server: string, attempt: string): Observable<{ ok?: boolean }> {
+    return this.http.post<{ ok?: boolean }>(`${this.base}/connections/${encodeURIComponent(server)}/signin/confirm`, { attempt });
+  }
+  connectionSignInAction(server: string, action: 'start' | 'cancel' | 'signout'): Observable<{ url?: string; expiresAt?: string; ok?: boolean; confirmHosts?: boolean }> {
+    return this.http.post<{ url?: string; expiresAt?: string; ok?: boolean; confirmHosts?: boolean }>(`${this.base}/connections/${encodeURIComponent(server)}/signin/${action}`, {});
+  }
+  /** Finishes a sign-in with the address the service sent the browser to (a browser on another computer). */
+  connectionSignInCallback(server: string, url: string): Observable<{ ok?: boolean }> {
+    return this.http.post<{ ok?: boolean }>(`${this.base}/connections/${encodeURIComponent(server)}/signin/callback`, { url });
   }
 
   setConnectionSecret(server: string, name: string, value: string): Observable<{ success: boolean; secrets: ConnectionSecret[] }> {

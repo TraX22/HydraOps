@@ -65,6 +65,9 @@ export interface RegisteredConnection {
   url: string;
   headers: Record<string, string>;
   optional: string[];
+  /** The user signs in to it with an account (see isSignInRemote); `scope` when the entry asks for one. */
+  signIn?: true;
+  scope?: string;
 }
 export type ConnectionRegistry = Record<string, RegisteredConnection>;
 
@@ -127,7 +130,7 @@ export function connectionKeyName(server: string, url: unknown, secret: string):
 export const isConnectionKeyName = (name: string): boolean => /^MCP__[A-Z0-9_]+_[0-9A-F]{16}__[A-Z][A-Z0-9_]{0,63}$/.test(name);
 
 /** A host on this computer or the local network: where plain http does not cross the internet. */
-function isLocalNetworkHost(hostname: string): boolean {
+export function isLocalNetworkHost(hostname: string): boolean {
   const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".lan") || h.endsWith(".home.arpa")) return true;
   // A single-label name (no dot) is a machine of the local network.
@@ -167,9 +170,34 @@ function secretHeadersOf(entry: unknown): Record<string, string> {
   return out;
 }
 
-/** True for an entry reached over HTTP whose headers name a secret: it goes through the key-proxy. */
+/**
+ * True for an entry reached over HTTP that the user signs in to with an account, in a browser
+ * (`"auth": "oauth"`), instead of typing a key. The permission that sign-in gives is a
+ * credential like a key: the key-proxy keeps it, renews it and puts it in the request, and
+ * the worker reaches the connection through the key-proxy (see apps/key-proxy
+ * connection-signin.ts).
+ */
+export function isSignInRemote(entry: unknown): boolean {
+  return isMap(entry) && typeof entry.url === "string" && !entry.command && entry.auth === "oauth";
+}
+
+/** The permissions a sign-in entry asks for, when it names them: a short list of plain words. */
+export function signInScopeOf(entry: unknown): string | undefined {
+  const scope = isMap(entry) && typeof entry.scope === "string" ? entry.scope.trim() : "";
+  return scope && scope.length <= 600 && /^[\x21\x23-\x5b\x5d-\x7e]+( [\x21\x23-\x5b\x5d-\x7e]+)*$/.test(scope) ? scope : undefined;
+}
+
+/**
+ * What a connection's sign-in is kept under by the key-proxy: its exact name and the origin of
+ * its address, as for a key. A connection renamed or moved to another host has no sign-in.
+ */
+export function signInId(server: string, url: unknown): string {
+  return createHash("sha256").update(`${String(server)}\n${originOf(url)}`).digest("hex").slice(0, 32);
+}
+
+/** True for an entry reached over HTTP that carries a credential (a key its headers name, or a sign-in): it goes through the key-proxy. */
 export function isSecretRemote(entry: unknown): boolean {
-  return isMap(entry) && typeof entry.url === "string" && !entry.command && Object.keys(secretHeadersOf(entry)).length > 0;
+  return isMap(entry) && typeof entry.url === "string" && !entry.command && (Object.keys(secretHeadersOf(entry)).length > 0 || isSignInRemote(entry));
 }
 
 /** The secrets the entry of a program HydraOps starts names, in its arguments and its variables. */
@@ -233,7 +261,11 @@ export function connectionRegistry(mcpConfig: unknown): ConnectionRegistry {
     // A key is never sent in the clear over the internet: such an entry is not registered at all.
     if (secretUrlProblem((entry as any).url)) continue;
     const url = new URL(String((entry as any).url));
-    out[name] = { url: url.href, headers: secretHeadersOf(entry), optional: connectionSecretsOf(entry).filter((s) => s.optional).map((s) => s.name) };
+    const scope = signInScopeOf(entry);
+    out[name] = {
+      url: url.href, headers: secretHeadersOf(entry), optional: connectionSecretsOf(entry).filter((s) => s.optional).map((s) => s.name),
+      ...(isSignInRemote(entry) ? { signIn: true as const, ...(scope ? { scope } : {}) } : {}),
+    };
   }
   return out;
 }
@@ -319,7 +351,11 @@ export function parseConnectionRegistry(raw: unknown): ConnectionRegistry {
     const url = new URL(v.url);
     const headers: Record<string, string> = {};
     for (const [h, value] of Object.entries(v.headers)) if (isConnectionHeaderName(h) && isConnectionHeaderValue(value)) headers[h] = value;
-    out[name] = { url: url.href, headers, optional: Array.isArray(v.optional) ? v.optional.filter((x): x is string => typeof x === "string" && SECRET_NAME_RE.test(x)) : [] };
+    const scope = signInScopeOf(v);
+    out[name] = {
+      url: url.href, headers, optional: Array.isArray(v.optional) ? v.optional.filter((x): x is string => typeof x === "string" && SECRET_NAME_RE.test(x)) : [],
+      ...(v.signIn === true ? { signIn: true as const, ...(scope ? { scope } : {}) } : {}),
+    };
   }
   return out;
 }

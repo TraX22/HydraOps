@@ -20,7 +20,8 @@ import { handleControl as gmailControl, hasAccounts as gmailHasAccounts } from "
 import { clearLeftovers as clearGwscliLeftovers } from "./gwscli.js";
 import { handleControl as driveControl, hasAccounts as driveHasAccounts } from "./drive.js";
 import { proxyGit } from "./github-git.js";
-import { handLocalSecrets, proxyConnection, startProxyToken } from "./connections.js";
+import { handLocalSecrets, loadRegistry, proxyConnection, startProxyToken } from "./connections.js";
+import { handleSignInControl } from "./connection-signin.js";
 import { proxyAddonService } from "./addon-services.js";
 import { callerGone, fetchForCaller, relayBody } from "./upstream.js";
 
@@ -161,7 +162,9 @@ const server = http.createServer(async (req, res) => {
       return await proxyGit(req, res, git[2] || "/", key.token, key.readOnly);
     }
 
-    // A connection (an MCP server over HTTP) that has a key: to its own address, with its key (connections.ts).
+    // Signing in to a connection with an account: start, status, the pasted address, sign out (connection-signin.ts).
+    if (url.startsWith("/connection-signin/")) return await handleSignInControl(req, res, url.slice("/connection-signin/".length), await loadRegistry());
+    // A connection (an MCP server over HTTP) that has a key or a sign-in: to its own address, with it (connections.ts).
     if (url.startsWith("/connection/")) return await proxyConnection(req, res, url.slice("/connection/".length), await loadKeys());
     // A program HydraOps starts on this computer: its key, to whoever shows this run's token (connections.ts).
     if (url.startsWith("/connection-secrets/")) return await handLocalSecrets(req, res, url.slice("/connection-secrets/".length), await loadKeys());
