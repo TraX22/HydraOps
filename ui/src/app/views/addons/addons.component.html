@@ -423,6 +423,10 @@
                     <button class="btn-primary key-save" [disabled]="signInBusy() === server.name" (click)="connectConnection(server.name)">{{ 'addons.signIn.connect' | translate }}</button>
                   }
                 </div>
+                @if (si.state === 'signing_in' && si.pageHost) {
+                  <!-- Where the user is about to sign in, and who gives the permission: theirs to check before accepting. -->
+                  <span class="addon-type key-note">{{ 'addons.signIn.hosts' | translate:{ page: si.pageHost, token: si.tokenHost } }}</span>
+                }
                 @if (si.state === 'signing_in') {
                   <!-- A browser on another computer cannot reach this machine's callback: the user pastes where it was sent. -->
                   <span class="addon-type key-note">{{ (fromAnotherComputer ? 'addons.signIn.remoteWaiting' : 'addons.signIn.otherMachine') | translate }}</span>

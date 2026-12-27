@@ -2007,6 +2007,7 @@
     "connectionKeyNoteLocal": "La chiave è salvata nell'archivio cifrato, non nella voce di questa connessione. Questa connessione è un programma avviato su questo computer: riceve la chiave all'avvio. Né gli agenti né «Modifica JSON» la vedono.",
     "insecureSecret": "Questa connessione nomina una chiave e il suo indirizzo è http non cifrato su Internet: la chiave viaggerebbe in chiaro. HydraOps non ne conserva nessuna. Usa un indirizzo https (l'http semplice va bene per questo computer o la tua rete locale).",
     "signIn": {
+      "hosts": "Pagina di accesso: {{page}} · il permesso è concesso da: {{token}}. Prosegui solo se sono quelli del servizio che ti aspetti.",
       "needed": "Accesso richiesto",
       "connect": "Accedi",
       "connected": "Accesso effettuato",
@@ -2022,6 +2023,7 @@
       "noTab": "Non si è aperta nessuna scheda?",
       "openPage": "Apri la pagina di accesso",
       "errors": {
+        "issuer_mismatch": "La descrizione del server di accesso riguarda un altro server. HydraOps non la userà.",
         "no_registration": "Questo servizio chiede un'applicazione registrata a mano, cosa che HydraOps non fa ancora.",
         "no_metadata": "Questo server non dice come accedervi.",
         "no_pkce": "L'accesso di questo servizio non offre la protezione che HydraOps richiede.",

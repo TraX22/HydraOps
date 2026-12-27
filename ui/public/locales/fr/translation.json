@@ -2007,6 +2007,7 @@
     "connectionKeyNoteLocal": "La clé est enregistrée dans le coffre chiffré, pas dans l'entrée de cette connexion. Cette connexion est un programme lancé sur cet ordinateur : il reçoit la clé au démarrage. Ni les agents ni « Modifier le JSON » ne la voient.",
     "insecureSecret": "Cette connexion nomme une clé et son adresse est en http non chiffré sur Internet : la clé circulerait en clair. HydraOps ne lui en conserve aucune. Utilisez une adresse https (le http simple convient pour cet ordinateur ou votre réseau local).",
     "signIn": {
+      "hosts": "Page de connexion : {{page}} · l'autorisation est donnée par : {{token}}. Ne continuez que s'il s'agit bien du service attendu.",
       "needed": "Connexion requise",
       "connect": "Se connecter",
       "connected": "Connecté",
@@ -2022,6 +2023,7 @@
       "noTab": "Aucun onglet ne s'est ouvert ?",
       "openPage": "Ouvrir la page de connexion",
       "errors": {
+        "issuer_mismatch": "La description du serveur de connexion concerne un autre serveur. HydraOps ne l'utilisera pas.",
         "no_registration": "Ce service demande une application enregistrée à la main, ce que HydraOps ne fait pas encore.",
         "no_metadata": "Ce serveur ne dit pas comment s'y connecter.",
         "no_pkce": "La connexion de ce service n'offre pas la protection que HydraOps exige.",

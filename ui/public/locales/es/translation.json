@@ -2007,6 +2007,7 @@
     "connectionKeyNoteLocal": "La clave se guarda en el almacén cifrado, no en la entrada de esta conexión. Esta conexión es un programa que arranca en esta computadora: recibe la clave al arrancar. Ni los agentes ni «Editar JSON» la ven.",
     "insecureSecret": "Esta conexión nombra una clave y su dirección es http sin cifrar en internet: la clave viajaría a la vista. HydraOps no le guarda ninguna. Usá una dirección https (http sin cifrar sirve para esta computadora o tu red local).",
     "signIn": {
+      "hosts": "Página de inicio de sesión: {{page}} · el permiso lo entrega: {{token}}. Seguí solo si son los del servicio que esperás.",
       "needed": "Falta iniciar sesión",
       "connect": "Iniciar sesión",
       "connected": "Sesión iniciada",
@@ -2022,6 +2023,7 @@
       "noTab": "¿No se abrió ninguna pestaña?",
       "openPage": "Abrir la página de inicio de sesión",
       "errors": {
+        "issuer_mismatch": "La descripción del servidor de inicio de sesión habla de otro servidor. HydraOps no la va a usar.",
         "no_registration": "Este servicio pide una aplicación registrada a mano, algo que HydraOps todavía no hace.",
         "no_metadata": "Este servidor no dice cómo iniciar sesión en él.",
         "no_pkce": "El inicio de sesión de este servicio no ofrece la protección que HydraOps exige.",

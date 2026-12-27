@@ -1033,6 +1033,9 @@ export interface ConnectionSignIn {
   state: 'disconnected' | 'signing_in' | 'finishing' | 'connected' | 'reauth';
   connectedAt?: string;
   url?: string;
+  /** While signing in: the host of the page and the host that gives the permission. */
+  pageHost?: string;
+  tokenHost?: string;
   expiresAt?: string;
   error?: string;
 }

@@ -2007,6 +2007,7 @@
     "connectionKeyNoteLocal": "The key is saved in the encrypted key store, not in this connection's entry. This connection is a program started on this computer: it is given the key when it starts. The agents and the Edit JSON box never see it.",
     "insecureSecret": "This connection names a key, and its address is plain http on the internet: the key would travel in the clear. HydraOps keeps no key for it. Use an https address (plain http is fine for this computer or your local network).",
     "signIn": {
+      "hosts": "Sign-in page: {{page}} · the permission is given by: {{token}}. Go on only if those are the service you expect.",
       "needed": "Sign-in needed",
       "connect": "Sign in",
       "connected": "Signed in",
@@ -2022,6 +2023,7 @@
       "noTab": "No tab opened?",
       "openPage": "Open the sign-in page",
       "errors": {
+        "issuer_mismatch": "The sign-in server's description is about another server. HydraOps will not use it.",
         "no_registration": "This service asks for an app registered by hand, which HydraOps does not do yet.",
         "no_metadata": "This server does not say how to sign in to it.",
         "no_pkce": "This service's sign-in does not offer the protection HydraOps requires.",

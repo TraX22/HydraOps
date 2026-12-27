@@ -8510,7 +8510,7 @@ api.put("/connections/:server/secrets", connectionsLimiter, async (req, res) => 
 // these routes only pass the user's clicks on, for a connection whose entry says "auth": "oauth".
 async function connectionSignInProxy(method: "GET" | "POST", server: string, action: string, send?: unknown): Promise<any> {
   const base = (process.env.KEY_PROXY_URL || "http://127.0.0.1:9099").replace(/\/$/, "");
-  const r = await fetch(`${base}/connection-signin/${encodeURIComponent(server)}/${action}`, { method, signal: AbortSignal.timeout(action === "start" ? 60_000 : 15_000), ...(send === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(send) }) });
+  const r = await fetch(`${base}/connection-signin/${encodeURIComponent(server)}/${action}`, { method, signal: AbortSignal.timeout(action === "start" ? 60_000 : 15_000), ...(method === "GET" ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(send ?? {}) }) });
   const body: any = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(body?.error?.message || `key-proxy answered ${r.status}`), { status: r.status, code: body?.error?.code });
   return body;

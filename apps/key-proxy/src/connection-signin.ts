@@ -21,14 +21,22 @@
  * What the server says is not trusted. Every address it names (its authorization server and
  * that server's endpoints) must be https and must not point into this computer or the local
  * network, unless the connection itself is one of the local network. Redirects are not
- * followed, and answers are read up to a small size. A name is also looked up before it is
- * asked: one that resolves into this computer or the local network is refused. (A name that
- * changes its answer between that look and the request is not caught by this.)
+ * followed, and answers are read up to a small size. A name is looked up before it is asked:
+ * one that resolves into this computer or the local network, or does not resolve, is refused,
+ * and the request then goes to the very address that was checked.
+ *
+ * The authorization server must be the one it says it is: its metadata's `issuer` has to be
+ * the address it was asked at, and the `iss` the browser comes back with, when there is one,
+ * has to be it too (RFC 9207), so a code is never taken to another server's token address.
+ *
+ * The control routes change credentials, so they answer only the API: not a page in a browser.
  */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import http from "node:http";
+import net from "node:net";
 import path from "node:path";
+import { Agent } from "undici";
 import { isLocalNetworkHost, keyStoreDir, readStore, signInId, writeStore, type RegisteredConnection } from "@hydraops/config";
 
 export const SIGNIN_STORE_FILE = path.join(keyStoreDir, "connection-signin.json");
@@ -62,6 +70,9 @@ export interface SignInStatus {
   connectedAt?: string;
   /** While signing in: the page to open, and until when. */
   url?: string;
+  /** While signing in: the host of that page and the host that gives the permission, for the user to see. */
+  pageHost?: string;
+  tokenHost?: string;
   expiresAt?: string;
   error?: string;
 }
@@ -83,6 +94,19 @@ async function save(store: Store): Promise<void> {
 }
 export function resetSignInCache(): void { cache = null; }
 
+// One change to the store at a time, each made on the store as it is then: a renewal that
+// was under way when the user signed out must not write the sign-in back.
+let turn: Promise<unknown> = Promise.resolve();
+function change<T>(fn: (store: Store) => Promise<T> | T): Promise<T> {
+  const run = turn.then(async () => fn(await load()));
+  turn = run.catch(() => {});
+  return run;
+}
+// Raised each time a connection's sign-in is forgotten: what was started before does not save after.
+const generation = new Map<string, number>();
+const genOf = (id: string): number => generation.get(id) ?? 0;
+const forget = (id: string): void => { generation.set(id, genOf(id) + 1); };
+
 // ─── Requests to what the server names ────────────────────────────────────────
 
 /** Why an address the server named cannot be used, or null. `local` is whether the connection itself is of the local network. */
@@ -90,26 +114,63 @@ export function authUrlProblem(url: unknown, local: boolean): string | null {
   let u: URL;
   try { u = new URL(String(url)); } catch { return "it is not an address"; }
   if (u.username || u.password) return "it carries a user name";
-  const inside = isLocalNetworkHost(u.hostname);
-  if (local) return u.protocol === "https:" || (u.protocol === "http:" && inside) ? null : "it is not https";
+  const host = u.hostname.replace(/^\[|\]$/g, "");
+  const within = isLocalNetworkHost(u.hostname) || (net.isIP(host) !== 0 && isInsideAddress(host));
+  if (local) return u.protocol === "https:" || (u.protocol === "http:" && within) ? null : "it is not https";
   if (u.protocol !== "https:") return "it is not https";
-  return inside ? "it points into this computer or the local network" : null;
+  return within ? "it points into this computer or the local network" : null;
+}
+
+// Every address that is this computer, the local network or not a place on the internet at all.
+const inside = new net.BlockList();
+for (const [prefix, bits] of [["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16], ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15], ["224.0.0.0", 3]] as const) inside.addSubnet(prefix, bits, "ipv4");
+for (const [prefix, bits] of [["::", 127], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8], ["64:ff9b::", 96], ["2002::", 16]] as const) inside.addSubnet(prefix, bits, "ipv6");
+
+/** True for an address (as text, of either family, IPv4 written inside IPv6 included) that is not a public one. One rule for what is written and for what a name resolves to. */
+export function isInsideAddress(address: string): boolean {
+  const text = address.replace(/^\[|\]$/g, "").replace(/%.*$/, "");
+  const family = net.isIP(text);
+  if (family === 4) return inside.check(text, "ipv4");
+  if (family !== 6) return true;
+  // IPv4 carried in IPv6 (::ffff:127.0.0.1, ::ffff:7f00:1): judged as the IPv4 address it is.
+  const mapped = /^::ffff:(?:(\d+\.\d+\.\d+\.\d+)|([0-9a-f]{1,4}):([0-9a-f]{1,4}))$/i.exec(text);
+  if (mapped) {
+    const v4 = mapped[1] ?? [parseInt(mapped[2], 16) >> 8, parseInt(mapped[2], 16) & 255, parseInt(mapped[3], 16) >> 8, parseInt(mapped[3], 16) & 255].join(".");
+    return net.isIP(v4) !== 4 || inside.check(v4, "ipv4");
+  }
+  return inside.check(text, "ipv6");
 }
 
 type Lookup = (hostname: string) => Promise<{ address: string }[]>;
-/** True when a public-looking name resolves to an address of this computer or the local network. */
-export async function resolvesInside(hostname: string, find: Lookup = (h) => lookup(h, { all: true })): Promise<boolean> {
+/**
+ * The public address to reach a host at, or null when it must not be reached: any of its
+ * addresses is inside, or it has none. The request is then made to that address and no other.
+ */
+export async function publicAddressOf(hostname: string, find: Lookup = (h) => lookup(h, { all: true })): Promise<string | null> {
   const host = hostname.replace(/^\[|\]$/g, "");
-  if (/^[0-9.]+$/.test(host) || host.includes(":")) return isLocalNetworkHost(host);
+  if (net.isIP(host)) return isInsideAddress(host) ? null : host;
   const found = await find(host).catch(() => [] as { address: string }[]);
-  return found.some((a) => isLocalNetworkHost(a.address) || /^(0\.|::$|::ffff:(127|10|192\.168|169\.254)\.)/i.test(a.address));
+  if (!found.length || found.some((a) => isInsideAddress(a.address))) return null;
+  return found[0].address;
 }
 
 async function fetchJson(url: string, local: boolean, init: RequestInit = {}): Promise<{ status: number; headers: Headers; body: any }> {
   const problem = authUrlProblem(url, local);
   if (problem) throw new SignInError("bad_address", `The server named an address that cannot be used (${problem}).`);
-  if (!local && (await resolvesInside(new URL(url).hostname))) throw new SignInError("bad_address", "The server named an address that cannot be used (it points into this computer or the local network).");
-  const res = await fetch(url, { ...init, redirect: "manual", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+  let pinned: Agent | undefined;
+  if (!local) {
+    const address = await publicAddressOf(new URL(url).hostname);
+    if (!address) throw new SignInError("bad_address", "The server named an address that cannot be used (it points into this computer or the local network, or its name does not resolve).");
+    // The connection goes to the address just checked (the name is kept for the certificate), not to whatever the name says next.
+    pinned = new Agent({ connect: { lookup: (_h, _o, cb) => cb(null, [{ address, family: net.isIPv6(address) ? 6 : 4 }]) } });
+  }
+  try {
+    return await readJson(await fetch(url, { ...init, redirect: "manual", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), ...(pinned ? { dispatcher: pinned } : {}) } as any));
+  } finally {
+    void pinned?.close().catch(() => {});
+  }
+}
+async function readJson(res: Response): Promise<{ status: number; headers: Headers; body: any }> {
   let text = "";
   if (res.body) {
     const reader = (res.body as any).getReader() as { read(): Promise<{ done: boolean; value?: Uint8Array }>; cancel(): Promise<void> };
@@ -132,7 +193,8 @@ async function fetchJson(url: string, local: boolean, init: RequestInit = {}): P
 const isLocalConnection = (url: string): boolean => { try { return isLocalNetworkHost(new URL(url).hostname); } catch { return false; } };
 const str = (v: unknown, max = 2000): string => (typeof v === "string" && v.length <= max ? v : "");
 
-interface Discovered { issuer: string; authorize: string; token: string; register: string; scope?: string }
+interface Discovered { issuer: string; authorize: string; token: string; register: string; scope?: string; /** The server says it sends `iss` back with the code (RFC 9207). */ issBack?: boolean }
+const sameIssuer = (a: unknown, b: string): boolean => typeof a === "string" && a.replace(/\/$/, "") === b.replace(/\/$/, "");
 
 /** Where the well-known document of `base` is, with the base's own path after it (RFC 8414 §3.1, RFC 9728 §3.1). */
 function wellKnown(base: URL, name: string, withPath: boolean): string {
@@ -179,7 +241,11 @@ export async function discover(connectionUrl: string, askedScope?: string): Prom
   let meta: any = null;
   for (const url of metaUrls) {
     const doc = await fetchJson(url, local).catch(() => null);
-    if (doc?.status === 200 && doc.body && typeof doc.body === "object" && str(doc.body.authorization_endpoint) && str(doc.body.token_endpoint)) { meta = doc.body; break; }
+    if (doc?.status === 200 && doc.body && typeof doc.body === "object" && str(doc.body.authorization_endpoint) && str(doc.body.token_endpoint)) {
+      // The document must be about the server it was asked of (RFC 8414 §3.3): one that names another issuer is not used.
+      if (!sameIssuer(doc.body.issuer, issuer)) throw new SignInError("issuer_mismatch", "The authorization server's description is about another server than the one it was asked at.");
+      meta = doc.body; break;
+    }
   }
   if (!meta) throw new SignInError("no_metadata", "The server does not say how to sign in to it (no authorization server metadata).");
   if (Array.isArray(meta.code_challenge_methods_supported) && !meta.code_challenge_methods_supported.includes("S256")) throw new SignInError("no_pkce", "The server's sign-in does not offer the protection HydraOps requires (PKCE S256).");
@@ -190,7 +256,7 @@ export async function discover(connectionUrl: string, askedScope?: string): Prom
     if (bad) throw new SignInError("bad_address", `The server named a ${what} address that cannot be used (${bad}).`);
   }
   const scope = askedScope || challengeScope || listedScope || undefined;
-  return { issuer, authorize: meta.authorization_endpoint, token: meta.token_endpoint, register, ...(scope ? { scope } : {}) };
+  return { issuer, authorize: meta.authorization_endpoint, token: meta.token_endpoint, register, ...(scope ? { scope } : {}), ...(meta.authorization_response_iss_parameter_supported === true ? { issBack: true } : {}) };
 }
 
 // ─── Sign-in ──────────────────────────────────────────────────────────────────
@@ -283,6 +349,9 @@ function judge(url: URL): Outcome {
   const got = Buffer.from(url.searchParams.get("state") ?? "");
   const want = Buffer.from(p.state);
   if (got.length !== want.length || !timingSafeEqual(got, want)) return { kind: "mismatch" };
+  // The answer must come from the server the sign-in was started at: another one's code is not exchanged.
+  const iss = url.searchParams.get("iss");
+  if (iss !== null ? !sameIssuer(iss, p.found.issuer) : p.found.issBack === true) return { kind: "declined", reason: "the answer did not come from the server the sign-in was started at" };
   if (url.searchParams.has("error")) return { kind: "declined", reason: String(url.searchParams.get("error_description") || url.searchParams.get("error")).slice(0, 300) };
   const code = url.searchParams.get("code") || "";
   return code ? { kind: "accepted", p, code } : { kind: "declined", reason: "no code came back" };
@@ -345,6 +414,7 @@ function tokensInto(entry: SignIn, body: any): void {
 }
 
 async function finish(p: Pending, code: string): Promise<void> {
+  const gen = genOf(p.id);
   try {
     const body = await tokenRequest(p.found.token, isLocalConnection(p.resource), {
       grant_type: "authorization_code", code, redirect_uri: p.redirectUri, client_id: p.clientId, code_verifier: p.verifier, resource: p.resource,
@@ -352,8 +422,13 @@ async function finish(p: Pending, code: string): Promise<void> {
     });
     const entry: SignIn = { server: p.server, resource: p.resource, issuer: p.found.issuer, tokenEndpoint: p.found.token, clientId: p.clientId, ...(p.clientSecret ? { clientSecret: p.clientSecret } : {}), status: "connected", connectedAt: new Date().toISOString() };
     tokensInto(entry, body);
-    const store = await load();
-    await save({ ...store, connections: { ...store.connections, [p.id]: entry } });
+    const kept = await change(async (store) => {
+      // Signed out, or the connection removed, while the code was being exchanged: nothing is kept.
+      if (genOf(p.id) !== gen) return false;
+      await save({ ...store, connections: { ...store.connections, [p.id]: entry } });
+      return true;
+    });
+    if (!kept) return;
     lastError.delete(p.id);
     console.log(`[key-proxy] connection '${p.server}': signed in${entry.refreshToken ? "" : " (the service gave no renewal: it will ask again when the permission expires)"}`);
   } catch (e: any) {
@@ -371,9 +446,11 @@ async function refresh(id: string): Promise<string | null> {
   const running = refreshing.get(id);
   if (running) return running;
   const run = (async (): Promise<string | null> => {
-    const store = await load();
-    const entry = store.connections[id];
+    const gen = genOf(id);
+    const entry = (await load()).connections[id];
     if (!entry?.refreshToken) return null;
+    // Saved only if the sign-in is still the one that was renewed: not forgotten, not replaced by a new one.
+    const still = (store: Store): boolean => genOf(id) === gen && store.connections[id]?.refreshToken === entry.refreshToken;
     try {
       const body = await tokenRequest(entry.tokenEndpoint, isLocalConnection(entry.resource), {
         grant_type: "refresh_token", refresh_token: entry.refreshToken, client_id: entry.clientId, resource: entry.resource,
@@ -381,13 +458,16 @@ async function refresh(id: string): Promise<string | null> {
       });
       const next: SignIn = { ...entry, status: "connected" };
       tokensInto(next, body);
-      await save({ ...store, connections: { ...store.connections, [id]: next } });
-      return next.accessToken ?? null;
+      return await change(async (store) => {
+        if (!still(store)) return null;
+        await save({ ...store, connections: { ...store.connections, [id]: next } });
+        return next.accessToken ?? null;
+      });
     } catch (e: any) {
       // Refused for good: the user has to sign in again. Anything else (the network) may pass.
       if (e instanceof SignInError && REAUTH_CODES.has(e.code)) {
         const { accessToken: _a, refreshToken: _r, expiresAt: _e, ...kept } = entry;
-        await save({ ...store, connections: { ...store.connections, [id]: { ...kept, status: "reauth" } } });
+        await change(async (store) => { if (still(store)) await save({ ...store, connections: { ...store.connections, [id]: { ...kept, status: "reauth" } } }); });
         console.error(`[key-proxy] connection '${entry.server}': the service no longer accepts the sign-in; the user has to sign in again`);
         return null;
       }
@@ -417,7 +497,7 @@ export async function accessTokenFor(server: string, connection: RegisteredConne
 
 export async function signInStatus(server: string, connection: RegisteredConnection): Promise<SignInStatus> {
   const id = signInId(server, connection.url);
-  if (pending?.id === id) return { state: "signing_in", url: pending.url, expiresAt: new Date(pending.expiresAt).toISOString() };
+  if (pending?.id === id) return { state: "signing_in", url: pending.url, expiresAt: new Date(pending.expiresAt).toISOString(), pageHost: new URL(pending.found.authorize).host, tokenHost: new URL(pending.found.token).host };
   if (finishing?.id === id) return { state: "finishing" };
   const entry = (await load()).connections[id];
   const error = lastError.get(id);
@@ -430,23 +510,29 @@ export async function signOut(server: string, connection: RegisteredConnection):
   cancelSignIn(server);
   const id = signInId(server, connection.url);
   lastError.delete(id);
-  const store = await load();
-  if (!store.connections[id]) return;
-  const { [id]: _gone, ...rest } = store.connections;
-  await save({ ...store, connections: rest });
-  console.log(`[key-proxy] connection '${server}': sign-in forgotten`);
+  forget(id);
+  const had = await change(async (store) => {
+    if (!store.connections[id]) return false;
+    const { [id]: _gone, ...rest } = store.connections;
+    await save({ ...store, connections: rest });
+    return true;
+  });
+  if (had) console.log(`[key-proxy] connection '${server}': sign-in forgotten`);
 }
 
 /** Forgets the sign-ins of connections that are no longer there (removed, renamed, moved to another host). */
 export async function pruneSignIns(registry: Record<string, RegisteredConnection>): Promise<void> {
   const current = new Set(Object.entries(registry).filter(([, c]) => c.signIn).map(([name, c]) => signInId(name, c.url)));
   if (pending && !current.has(pending.id)) closePending();
-  const store = await load().catch(() => null);
-  if (!store) return;
-  const kept = Object.fromEntries(Object.entries(store.connections).filter(([id]) => current.has(id)));
-  const gone = Object.keys(store.connections).length - Object.keys(kept).length;
+  if (finishing && !current.has(finishing.id)) forget(finishing.id);
+  const gone = await change(async (store) => {
+    const kept = Object.fromEntries(Object.entries(store.connections).filter(([id]) => current.has(id)));
+    const n = Object.keys(store.connections).length - Object.keys(kept).length;
+    for (const id of Object.keys(store.connections)) if (!current.has(id)) forget(id);
+    if (n) await save({ ...store, connections: kept });
+    return n;
+  }).catch(() => 0);
   if (!gone) return;
-  await save({ ...store, connections: kept });
   console.log(`[key-proxy] forgot ${gone} sign-in(s) whose connection was removed, renamed or moved to another address`);
 }
 
@@ -464,6 +550,14 @@ async function readBody(req: http.IncomingMessage): Promise<any> {
  */
 export async function handleSignInControl(req: http.IncomingMessage, res: http.ServerResponse, rest: string, registry: Record<string, RegisteredConnection>): Promise<void> {
   const send = (status: number, body: unknown) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
+  // These routes change credentials, so a request must be the API's own, not a browser's: a page
+  // of another site can reach 127.0.0.1 with a bare request, but it always carries an Origin
+  // (or Sec-Fetch-Site), it cannot send JSON without a preflight nothing here answers, and a
+  // name it made resolve to this computer shows in Host.
+  const host = String(req.headers.host ?? "").replace(/:\d+$/, "").toLowerCase();
+  const fromApi = req.headers.origin === undefined && req.headers["sec-fetch-site"] === undefined && ["127.0.0.1", "localhost", "[::1]"].includes(host)
+    && (req.method === "GET" || String(req.headers["content-type"] ?? "").toLowerCase().startsWith("application/json"));
+  if (!fromApi) return send(403, { error: { code: "forbidden", message: "Not allowed" } });
   const [namePart, action = ""] = rest.replace(/\?.*$/, "").split("/");
   let server: string;
   try { server = decodeURIComponent(namePart ?? ""); } catch { return send(400, { error: { code: "bad_name", message: "Invalid connection name" } }); }
