@@ -1,0 +1,124 @@
+import { mkdir, readFile, stat } from "node:fs/promises";
+import path from "node:path";
+import { z } from "zod";
+import type { HydraTool, ToolContext } from "../../types.js";
+import type { ReportedFile } from "../../result-files.js";
+import { taskFile } from "../image_edit/index.js";
+
+// make_pdf — a document the agent wrote in Markdown, as a PDF file under its reply.
+//
+// The agent writes the document; the app draws it with the chat's own rendering (tables,
+// highlighted code, Mermaid diagrams, pictures of the task, colour emojis) and a browser
+// with no window, installed on this machine, prints it. Nothing is fetched from the network
+// while it prints, and the browser runs on an empty profile. See apps/api/src/print-pdf.ts.
+//
+// It only writes into the task's own folder, so no call waits for approval.
+const MAX_CHARS = 300_000;
+const MAX_IMAGES = 60;
+const NAME_RE = /^[\w.\-() ]{1,120}$/;
+const PICTURE_RE = /\.(png|jpe?g|gif|webp)$/i;
+
+const apiUrl = () => (process.env.HYDRA_API_URL || `http://127.0.0.1:${process.env.PORT || 3000}`).replace(/\/$/, "");
+
+const schema = z.object({
+  markdown: z.string().max(MAX_CHARS).optional().describe("The document, in Markdown: headings, lists, tables, code blocks, ```mermaid diagrams, ![pictures](file of this task), emojis. Either this or `file`."),
+  file: z.string().max(500).optional().describe("A .md or .txt file of this task, an attachment or a file from earlier in the conversation, to print instead of `markdown`."),
+  title: z.string().min(1).max(300).describe("The document's title: shown on the cover and saved in the PDF."),
+  subtitle: z.string().max(300).optional().describe("A second line for the cover: author, date, version."),
+  filename: z.string().max(120).optional().describe("Name of the PDF file (default: from the title)."),
+  cover: z.boolean().optional().describe("Start with a cover page (title and subtitle). For reports and manuals; leave it out for a short document."),
+  toc: z.boolean().optional().describe("Add a table of contents built from the # and ## headings. For documents of several sections."),
+  landscape: z.boolean().optional().describe("Landscape pages, for wide tables."),
+});
+type Args = z.infer<typeof schema>;
+
+/** The picture addresses a Markdown document names: ![alt](ref) and <img src="ref">. */
+export function pictureRefs(markdown: string): string[] {
+  const refs = new Set<string>();
+  // Code is not a place a picture is shown from.
+  const prose = markdown.replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1[ \t]*$/gm, "").replace(/`[^`\n]*`/g, "");
+  for (const m of prose.matchAll(/!\[[^\]]*\]\(\s*(?:<([^>\n]+)>|([^\s)]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g)) refs.add((m[1] ?? m[2]).trim());
+  for (const m of prose.matchAll(/<img\b[^>]*?\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) refs.add((m[1] ?? m[2] ?? "").trim());
+  refs.delete("");
+  return [...refs];
+}
+
+function pdfName(name: string | undefined, title: string): string | null {
+  const base = (name ?? title).trim().replace(/\.pdf$/i, "").replace(name ? /$^/ : /[^\w.\-() ]+/g, "_").slice(0, 100).trim();
+  return NAME_RE.test(base) && base !== "." && base !== ".." ? base : null;
+}
+
+function explain(status: number, data: any): string {
+  const said = String(data?.message ?? data?.error ?? "unknown");
+  if (status === 503 && data?.error === "no_browser") return `The PDF was not made: this machine has no browser to print it with. ${said}, then ask again. Tell the user.`;
+  if (status === 504) return "The PDF was not made: the document did not finish drawing in a minute. Make it shorter or split it in two documents.";
+  return `The PDF was not made: ${said}.`;
+}
+
+export const makePdfTool: HydraTool = {
+  name: "make_pdf",
+  title: "Make PDF",
+  risk: {},
+  description:
+    "Make a PDF document from Markdown you write (a report, a manual, a summary to hand over): it is saved in this task and shown under your reply with a download button. " +
+    "The Markdown is drawn as the chat draws it: headings, lists, tables, code blocks, ```mermaid diagrams, colour emojis and pictures. A picture is `![caption](file)` with a file of this task, an attachment or a file from earlier in the conversation; pictures from the web are not loaded, save them to the task first. " +
+    "`cover` and `toc` add a cover page and a table of contents; `landscape` turns the pages for wide tables. Pages are A4 and numbered. Write the whole document in one call.",
+  schema,
+  execute: async (args: Args, ctx?: ToolContext) => {
+    if (!ctx?.filesDir) return "make_pdf: this task has no folder to write the PDF to.";
+    let markdown = args.markdown ?? "";
+    if (args.file) {
+      if (markdown.trim()) return "make_pdf: give `markdown` or `file`, not both.";
+      const found = await taskFile(args.file, ctx);
+      if (typeof found !== "string") return `make_pdf: ${found.error}.`;
+      if (!/\.(md|markdown|txt)$/i.test(found)) return "make_pdf: `file` must be a .md or .txt file.";
+      const st = await stat(found);
+      if (st.size > MAX_CHARS * 4) return `make_pdf: "${path.basename(found)}" is too long (${MAX_CHARS} characters at most).`;
+      markdown = await readFile(found, "utf-8");
+    }
+    if (!markdown.trim()) return "make_pdf: the document is empty. Pass it in `markdown`, or a file in `file`.";
+    if (markdown.length > MAX_CHARS) return `make_pdf: the document has ${markdown.length} characters; ${MAX_CHARS} at most. Split it in two documents.`;
+
+    const base = pdfName(args.filename, args.title);
+    if (!base) return `make_pdf: "${args.filename}" is not a valid file name (letters, digits, spaces, . _ - ( ) only).`;
+
+    // The pictures the document names. One that is not a file of the task is left to the
+    // page, which shows its caption as text: nothing is loaded from the network.
+    const images: { ref: string; absPath: string }[] = [];
+    const left: string[] = [];
+    for (const ref of pictureRefs(markdown)) {
+      if (/^data:/i.test(ref)) continue;
+      const found = /^[a-z][a-z0-9+.-]*:/i.test(ref) && !/^[a-z]:[\\/]/i.test(ref) ? null : await taskFile(ref, ctx);
+      if (typeof found === "string" && PICTURE_RE.test(found)) images.push({ ref, absPath: found }); else left.push(ref);
+    }
+    if (images.length > MAX_IMAGES) return `make_pdf: the document has ${images.length} pictures; ${MAX_IMAGES} at most.`;
+
+    await mkdir(ctx.filesDir, { recursive: true });
+    let out = path.join(ctx.filesDir, `${base}.pdf`);
+    for (let i = 2; await stat(out).then(() => true, () => false); i++) out = path.join(ctx.filesDir, `${base}_${i}.pdf`);
+
+    let status = 0;
+    let data: any = {};
+    try {
+      const res = await fetch(`${apiUrl()}/api/print/pdf`, {
+        method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(170_000),
+        body: JSON.stringify({ markdown, title: args.title, subtitle: args.subtitle, cover: !!args.cover, toc: !!args.toc, landscape: !!args.landscape, images, out }),
+      });
+      status = res.status;
+      data = await res.json().catch(() => ({}));
+    } catch {
+      return "The PDF was not made: the app did not answer in time. Try again.";
+    }
+    if (status !== 200) return explain(status, data);
+
+    const size = Number(data.size) || 0;
+    ctx.addResultFile?.({ absPath: out, kind: "file", size } as ReportedFile);
+    const r = data.report ?? {};
+    const lines = [`PDF made: ${path.basename(out)} (${data.pages || "?"} pages, ${Math.max(1, Math.round(size / 1024))} KB). It is shown under your reply with a download button: do not paste its contents or a link to it.`];
+    if (r.diagramsFailed) lines.push(`${r.diagramsFailed} of ${r.diagrams} diagrams could not be drawn and were left as their source text: fix the Mermaid syntax and make the PDF again.`);
+    const missing = [...left, ...(r.imagesFailed ? [`${r.imagesFailed} picture(s) that could not be read`] : [])];
+    if (missing.length) lines.push(`Not included as pictures (only files of this task, attachments and files from earlier in the conversation are): ${missing.slice(0, 8).join(", ")}${missing.length > 8 ? ", …" : ""}.`);
+    if (r.emojis === 0 && r.colourEmojis === false && /\p{Extended_Pictographic}/u.test(markdown)) lines.push("This machine has no colour emoji font, so the emojis are plain or missing. Tell the user (on Linux: install fonts-noto-color-emoji).");
+    return lines.join("\n");
+  },
+};

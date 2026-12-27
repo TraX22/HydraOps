@@ -31,7 +31,7 @@ async function loadSharp(): Promise<Sharp> {
 }
 
 /** A file this task wrote, the user attached, or an earlier reply of this conversation left. */
-async function taskFile(ref: string, ctx?: ToolContext): Promise<string | { error: string }> {
+export async function taskFile(ref: string, ctx?: ToolContext): Promise<string | { error: string }> {
   const earlier = await resolveConversationFile(ref, ctx?.conversationFiles?.());
   if (earlier) return earlier.absPath;
   const roots = [ctx?.filesDir, ctx?.uploadsDir].filter((d): d is string => !!d);

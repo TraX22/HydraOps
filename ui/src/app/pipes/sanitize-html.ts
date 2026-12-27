@@ -54,6 +54,15 @@ export interface LinkCheck {
 
 // Set by sanitizeHtml for the duration of one (synchronous) sanitize call.
 let currentCheck: LinkCheck | null = null;
+// For the page that prints a document (views/print): the pictures the document names, each
+// with the address its print job serves it at. Only that page passes one.
+let currentImages: ReadonlyMap<string, string> | null = null;
+function givenImage(src: string): string | undefined {
+  if (!currentImages) return undefined;
+  let plain = src;
+  try { plain = decodeURI(src); } catch { /* not an encoded address */ }
+  return currentImages.get(src) ?? currentImages.get(plain);
+}
 
 let configured = false;
 function configure(): void {
@@ -108,7 +117,10 @@ function configure(): void {
       }
     } else if (el.tagName === 'IMG') {
       const src = el.getAttribute('src') ?? '';
-      if (!isLocalImage(src)) {
+      const given = givenImage(src);
+      if (given) {
+        el.setAttribute('src', given);
+      } else if (!isLocalImage(src)) {
         // Keep what the author meant (there is an image at this address) without fetching it.
         const link = el.ownerDocument.createElement('a');
         const label = el.getAttribute('alt') || src;
@@ -130,9 +142,10 @@ function configure(): void {
  */
 const COPY_BUTTON_CLASS = 'code-copy';
 
-export function sanitizeHtml(html: string, check?: LinkCheck | null): string {
+export function sanitizeHtml(html: string, check?: LinkCheck | null, images?: ReadonlyMap<string, string> | null): string {
   configure();
   currentCheck = check ?? null;
+  currentImages = images ?? null;
   let clean: DocumentFragment;
   try {
   clean = DOMPurify.sanitize(html, {
@@ -144,6 +157,7 @@ export function sanitizeHtml(html: string, check?: LinkCheck | null): string {
   }) as unknown as DocumentFragment;
   } finally {
     currentCheck = null;
+    currentImages = null;
   }
 
   clean.querySelectorAll('button').forEach((b) => {

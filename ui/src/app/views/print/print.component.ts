@@ -1,0 +1,192 @@
+import { AfterViewInit, Component, ElementRef, ViewEncapsulation, inject } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
+import { renderMarkdown } from '../../pipes/markdown.pipe';
+import { watchMermaid } from '../../pipes/mermaid-render';
+
+/**
+ * The page a windowless browser prints a document from (see apps/api/src/print-pdf.ts).
+ *
+ * It draws one print job, read by its ticket, with the chat's own rendering: Markdown,
+ * tables, highlighted code and Mermaid diagrams. Then it reports on `window.__hydraPrint`,
+ * which is what the API waits for before asking the browser for the PDF.
+ *
+ * Emojis are drawn once each to a small picture and placed as pictures. A browser saves a
+ * colour emoji in a PDF as a font of drawings that some readers cannot import; a picture
+ * reads the same everywhere.
+ */
+interface PrintJobDoc {
+  markdown: string; title: string; subtitle?: string; cover: boolean; toc: boolean; landscape: boolean;
+  images: { ref: string; n: number }[];
+}
+interface PrintReport {
+  ready: boolean; error?: string;
+  diagrams: number; diagramsFailed: number; images: number; imagesFailed: number; emojis: number; colourEmojis: boolean;
+}
+
+const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
+const EMOJI_FONT = '"Segoe UI Emoji","Noto Color Emoji","Apple Color Emoji"';
+const EMOJI_PX = 128;
+const DIAGRAM_WAIT_MS = 30_000;
+
+/** One emoji as a PNG, or null when this machine draws it without colour (a plain glyph, a box). */
+function drawEmoji(emoji: string, cache: Map<string, string | null>): string | null {
+  const known = cache.get(emoji);
+  if (known !== undefined) return known;
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  let url: string | null = null;
+  if (ctx) {
+    const font = `${EMOJI_PX}px ${EMOJI_FONT}`;
+    ctx.font = font;
+    canvas.width = Math.ceil(ctx.measureText(emoji).width) || EMOJI_PX;
+    canvas.height = Math.ceil(EMOJI_PX * 1.25);
+    ctx.font = font;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(emoji, 0, canvas.height / 2);
+    const px = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    for (let i = 0; i < px.length; i += 16) {
+      if (px[i + 3] > 40 && (Math.abs(px[i] - px[i + 1]) > 24 || Math.abs(px[i + 1] - px[i + 2]) > 24)) { url = canvas.toDataURL('image/png'); break; }
+    }
+  }
+  cache.set(emoji, url);
+  return url;
+}
+
+/** Replaces every colour emoji in the text under `root` with its picture. Returns how many. */
+function emojisToPictures(root: HTMLElement): number {
+  const cache = new Map<string, string | null>();
+  const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const texts: Text[] = [];
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const t = n as Text;
+    // SVG text cannot hold a picture; a diagram's labels are HTML and are covered.
+    if (EMOJI.test(t.data) && !t.parentElement?.closest('script, style, svg text, pre.mermaid-src')) texts.push(t);
+  }
+  let drawn = 0;
+  for (const t of texts) {
+    const parts = document.createDocumentFragment();
+    let run = '';
+    let changed = false;
+    for (const { segment } of segmenter.segment(t.data)) {
+      const url = EMOJI.test(segment) ? drawEmoji(segment, cache) : null;
+      if (!url) { run += segment; continue; }
+      if (run) { parts.append(run); run = ''; }
+      const img = document.createElement('img');
+      img.className = 'emoji';
+      img.alt = segment;
+      img.src = url;
+      parts.append(img);
+      drawn++;
+      changed = true;
+    }
+    if (!changed) continue;
+    if (run) parts.append(run);
+    t.replaceWith(parts);
+  }
+  return drawn;
+}
+
+@Component({
+  selector: 'app-print',
+  standalone: true,
+  template: '',
+  styleUrl: './print.component.css',
+  encapsulation: ViewEncapsulation.None,
+})
+export class PrintComponent implements AfterViewInit {
+  private host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private route = inject(ActivatedRoute);
+
+  ngAfterViewInit(): void {
+    const report = (r: Partial<PrintReport>) => {
+      (window as unknown as { __hydraPrint: PrintReport }).__hydraPrint = {
+        ready: false, diagrams: 0, diagramsFailed: 0, images: 0, imagesFailed: 0, emojis: 0, colourEmojis: true, ...r,
+      };
+    };
+    this.draw().then((r) => report({ ...r, ready: true }), (e) => report({ error: String(e?.message ?? e) }));
+  }
+
+  private async draw(): Promise<Partial<PrintReport>> {
+    const ticket = this.route.snapshot.paramMap.get('ticket') ?? '';
+    if (!/^[0-9a-f]{64}$/.test(ticket)) throw new Error('no print job');
+    const base = `/api/print/job/${ticket}`;
+    const res = await fetch(base, { cache: 'no-store' });
+    if (!res.ok) throw new Error('no print job');
+    const job = (await res.json()) as PrintJobDoc;
+
+    // A document is printed on white, whatever theme the app was last used in.
+    document.documentElement.setAttribute('data-theme', 'light');
+    document.body.classList.add('print-page');
+    document.title = job.title || 'Document';
+    const page = document.createElement('style');
+    page.textContent =
+      `@page { size: A4${job.landscape ? ' landscape' : ''}; margin: 20mm 18mm 22mm 18mm; ` +
+      `@bottom-center { content: counter(page) " / " counter(pages); font: 8pt sans-serif; color: #777; } }` +
+      (job.cover ? ` @page :first { @bottom-center { content: none; } }` : '');
+    document.head.append(page);
+
+    const root = this.host.nativeElement;
+    root.classList.add('print-doc');
+    if (job.cover) {
+      const cover = document.createElement('section');
+      cover.className = 'print-cover';
+      const h = document.createElement('div');
+      h.className = 'print-cover-title';
+      h.textContent = job.title;
+      cover.append(h);
+      if (job.subtitle) {
+        const s = document.createElement('div');
+        s.className = 'print-cover-sub';
+        s.textContent = job.subtitle;
+        cover.append(s);
+      }
+      root.append(cover);
+    }
+    const body = document.createElement('article');
+    body.className = 'print-body';
+    const images = new Map(job.images.map((i) => [i.ref, `${base}/img/${i.n}`] as const));
+    body.innerHTML = renderMarkdown(job.markdown, null, images);
+    // The chat's copy button has no use on paper.
+    body.querySelectorAll('.code-copy').forEach((b) => b.remove());
+
+    if (job.toc) {
+      const heads = [...body.querySelectorAll<HTMLElement>('h1, h2')];
+      if (heads.length) {
+        const toc = document.createElement('nav');
+        toc.className = 'print-toc';
+        const list = document.createElement('ol');
+        heads.forEach((h, i) => {
+          h.id = `sec-${i + 1}`;
+          const li = document.createElement('li');
+          li.className = h.tagName === 'H2' ? 'sub' : '';
+          const a = document.createElement('a');
+          a.href = `#${h.id}`;
+          a.textContent = h.textContent ?? '';
+          li.append(a);
+          list.append(li);
+        });
+        toc.append(list);
+        root.append(toc);
+      }
+    }
+    root.append(body);
+
+    // Diagrams measure their labels with the page's font: it must be there first.
+    await document.fonts.ready;
+    const stop = watchMermaid(body);
+    const pending = () => body.querySelector(".mermaid-block:not([data-state='done']):not([data-state='error'])");
+    for (const until = Date.now() + DIAGRAM_WAIT_MS; pending() && Date.now() < until;) await new Promise((r) => setTimeout(r, 60));
+    stop();
+    const diagrams = body.querySelectorAll('.mermaid-block').length;
+    const diagramsFailed = diagrams - body.querySelectorAll(".mermaid-block[data-state='done']").length;
+
+    const colourEmojis = drawEmoji('\u{1F600}', new Map()) !== null;
+    const emojis = emojisToPictures(root);
+
+    const pictures = [...body.querySelectorAll<HTMLImageElement>('img:not(.emoji)')];
+    await Promise.all([...root.querySelectorAll('img')].map((i) => i.decode().catch(() => undefined)));
+    const imagesFailed = pictures.filter((i) => !i.naturalWidth).length;
+    return { diagrams, diagramsFailed, images: pictures.length, imagesFailed, emojis, colourEmojis };
+  }
+}

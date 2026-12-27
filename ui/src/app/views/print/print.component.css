@@ -1,0 +1,86 @@
+/* The page a document is printed from. Global on purpose (the document arrives as HTML
+   the component does not own), and every rule sits under body.print-page or .print-doc. */
+html:has(body.print-page), body.print-page {
+  height: auto;
+  overflow: visible;
+  background: #fff;
+  color: #1a1a2e;
+}
+/* On the body, not on the document: a diagram measures its labels where the body's font applies. */
+body.print-page {
+  font-family: 'Segoe UI', 'Noto Sans', 'Helvetica Neue', Arial, sans-serif;
+  font-size: 10.5pt;
+  line-height: 1.5;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.print-doc { display: block; }
+.print-doc * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+.print-cover {
+  height: 240mm;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  break-after: page;
+}
+.print-cover-title { font-size: 30pt; font-weight: 700; line-height: 1.2; color: #312e81; border-left: 6px solid #6366f1; padding-left: 6mm; }
+.print-cover-sub { font-size: 14pt; color: #555; margin-top: 6mm; padding-left: calc(6mm + 6px); }
+
+.print-toc { margin: 0 0 8mm; }
+.print-toc ol { list-style: none; margin: 0; padding: 0; }
+.print-toc li { margin: 1.2mm 0; font-weight: 600; }
+.print-toc li.sub { margin-left: 6mm; font-weight: 400; }
+.print-toc a { color: #312e81; text-decoration: none; }
+.print-toc li:not(.sub) { margin-top: 2.4mm; }
+
+/* The app's base styles flatten headings, lists and pictures for its own screens: a document
+   gets them back here, one by one. */
+.print-body h1, .print-body h2, .print-body h3, .print-body h4 { break-after: avoid; line-height: 1.25; font-weight: 700; }
+.print-body strong, .print-body b { font-weight: 700; }
+.print-body em, .print-body i { font-style: italic; }
+.print-body ul { list-style: disc outside; }
+.print-body ol { list-style: decimal outside; }
+.print-body ul ul { list-style-type: circle; }
+.print-body h1 { font-size: 20pt; color: #312e81; border-bottom: 2px solid #6366f1; padding-bottom: 2mm; margin: 8mm 0 4mm; }
+.print-body h2 { font-size: 14pt; color: #4338ca; margin: 8mm 0 3mm; }
+.print-body h3 { font-size: 12pt; color: #3730a3; margin: 6mm 0 2mm; }
+.print-body h4 { font-size: 10.5pt; margin: 5mm 0 2mm; }
+.print-body > :first-child { margin-top: 0; }
+.print-body p { margin: 0 0 3mm; orphans: 3; widows: 3; }
+.print-body ul, .print-body ol { margin: 0 0 3mm; padding-left: 7mm; }
+.print-body li { margin: 0.8mm 0; }
+.print-body a { color: #4338ca; text-decoration: underline; }
+.print-body hr { border: 0; border-top: 1px solid #c7d2fe; margin: 6mm 0; }
+.print-body blockquote { background: #f5f7ff; border-left: 3px solid #6366f1; margin: 4mm 0; padding: 3mm 5mm; color: #33334d; break-inside: avoid; }
+.print-body blockquote > :last-child { margin-bottom: 0; }
+
+.print-body table { border-collapse: collapse; width: 100%; margin: 4mm 0; font-size: 9.5pt; overflow-wrap: anywhere; }
+.print-body thead { display: table-header-group; }
+.print-body tr { break-inside: avoid; }
+.print-body th, .print-body td { border: 1px solid #c7d2fe; padding: 1.5mm 2.5mm; text-align: left; vertical-align: top; }
+.print-body th { background: #4f46e5; color: #fff; border-color: #4f46e5; }
+.print-body tbody tr:nth-child(even) td { background: #eef2ff; }
+
+.print-body img { display: block; max-width: 100%; height: auto; max-height: 235mm; margin: 3mm 0; break-inside: avoid; }
+.print-doc img.emoji { display: inline-block; height: 1.15em; width: auto; max-width: none; max-height: none; vertical-align: -0.22em; margin: 0 0.04em; break-inside: auto; }
+
+.print-body :not(pre) > code { font-family: Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace; font-size: 0.92em; background: #eef2ff; border-radius: 3px; padding: 0.3mm 1.2mm; }
+.print-body .code-block { border: 1px solid #c7d2fe; border-radius: 4px; margin: 4mm 0; background: #f8f9ff; break-inside: avoid; }
+.print-body .code-head { font-size: 8pt; color: #6366f1; padding: 1mm 3mm 0; }
+.print-body .code-head .code-lang:empty { display: none; }
+.print-body pre { margin: 0; padding: 2mm 3mm 3mm; font-family: Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace; font-size: 8.8pt; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.print-body pre code { font: inherit; }
+.print-body .token.comment, .print-body .token.prolog, .print-body .token.cdata { color: #6b7280; font-style: italic; }
+.print-body .token.keyword, .print-body .token.atrule, .print-body .token.important { color: #7c3aed; }
+.print-body .token.string, .print-body .token.char, .print-body .token.attr-value, .print-body .token.inserted { color: #15803d; }
+.print-body .token.number, .print-body .token.boolean, .print-body .token.constant { color: #b45309; }
+.print-body .token.function, .print-body .token.tag, .print-body .token.selector { color: #1d4ed8; }
+.print-body .token.class-name, .print-body .token.builtin, .print-body .token.attr-name { color: #0e7490; }
+.print-body .token.punctuation, .print-body .token.operator { color: #475569; }
+.print-body .token.deleted { color: #b91c1c; }
+
+.print-body .mermaid-block { margin: 4mm 0; padding: 0; background: transparent; border: 0; text-align: center; break-inside: avoid; cursor: default; }
+.print-body .mermaid-block[data-state='done'] { background: transparent; }
+.print-body .mermaid-block .mermaid-svg svg { max-width: 100%; max-height: 230mm; height: auto; }
+.print-body .mermaid-block .mermaid-src { text-align: left; background: #f8f9ff; border: 1px solid #c7d2fe; border-radius: 4px; }
