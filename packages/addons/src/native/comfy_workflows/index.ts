@@ -97,7 +97,24 @@ const FILE_INPUTS: Record<string, string> = {
 const NOTE_TYPES = new Set(["Note", "MarkdownNote"]);
 const SAVE_RE = /^(Save|.*ToFile)/;
 
-interface GraphNode { id: string; type: string; values: unknown[]; set: (index: number, value: unknown) => void }
+interface GraphNode { id: string; type: string; values: unknown[]; set: (index: number, value: unknown, name?: string) => void }
+
+/**
+ * ComfyUI's interface saves a node's values twice from 1.51 on: in order (widgets_values)
+ * and by name (widgets_values_named). What runs a workflow file reads the ones by name when
+ * they are there, so a value written to the list alone is not the one that runs: the job
+ * goes out with what the user had saved. Every write goes through here to keep both alike.
+ * With the widget's name, its entry is written when the record has one (a record without it
+ * says nothing about that widget). Without a name, the entries that held the old value are.
+ */
+export function mirrorNamedValue(node: any, value: unknown, name: string | undefined, old?: unknown): void {
+  const named = node?.widgets_values_named;
+  if (!named || typeof named !== "object" || Array.isArray(named)) return;
+  if (name !== undefined) { if (name in named) named[name] = value; return; }
+  const was = JSON.stringify(old);
+  if (was === undefined) return;
+  for (const k of Object.keys(named)) if (JSON.stringify(named[k]) === was) named[k] = value;
+}
 
 /** The nodes of a workflow in either format: the one ComfyUI's interface saves, or the API one. */
 function graphNodes(graph: unknown): { nodes: GraphNode[]; ui: boolean } {
@@ -107,7 +124,7 @@ function graphNodes(graph: unknown): { nodes: GraphNode[]; ui: boolean } {
     for (const n of g.nodes) {
       if (!n || typeof n.type !== "string") continue;
       if (!Array.isArray(n.widgets_values)) { nodes.push({ id: String(n.id), type: n.type, values: [], set: () => {} }); continue; }
-      nodes.push({ id: String(n.id), type: n.type, values: n.widgets_values, set: (i, v) => { n.widgets_values[i] = v; } });
+      nodes.push({ id: String(n.id), type: n.type, values: n.widgets_values, set: (i, v, name) => { const old = n.widgets_values[i]; n.widgets_values[i] = v; mirrorNamedValue(n, v, name, old); } });
     }
     return { nodes, ui: true };
   }
@@ -131,7 +148,7 @@ function fileInputs(graph: unknown): { address: string; type: string; current: s
     if (!field) continue;
     if (ui) {
       if (!n.values.length || typeof n.values[0] !== "string") continue;
-      out.push({ address: `${n.id}.${field}`, type: n.type, current: String(n.values[0]), assign: (name) => n.set(0, name) });
+      out.push({ address: `${n.id}.${field}`, type: n.type, current: String(n.values[0]), assign: (name) => n.set(0, name, field) });
     } else {
       const inputs = g[n.id].inputs;
       if (typeof inputs[field] !== "string") continue;
@@ -830,6 +847,7 @@ async function setValues(base: string, name: string, values: Record<string, unkn
       const names = widgetInputs(await nodeInfo(type)).map((w) => w.name);
       if (!(input in node.widgets_values) && names.length && !names.includes(input)) return `node ${id} (${type}) has no widget "${input}"; its widgets: ${names.join(", ")}`;
       node.widgets_values[input] = value;
+      mirrorNamedValue(node, value, input);
       return null;
     }
     if (!Array.isArray(node.widgets_values)) return `node ${id} (${type}) keeps no values`;
@@ -843,6 +861,7 @@ async function setValues(base: string, name: string, values: Record<string, unkn
     }
     if (index < 0) return `node ${id} (${type}) has no widget "${input}"; its widgets: ${widgets.map((w) => w.name).join(", ")}`;
     node.widgets_values[index] = value;
+    mirrorNamedValue(node, value, input);
     return null;
   };
   /** Writes a value on a subgraph's panel. Returns why it could not, or the name it was written under. */
@@ -858,7 +877,7 @@ async function setValues(base: string, name: string, values: Record<string, unkn
       return { problem: outer ? `that value is set on the panel of the subgraph around it: use "${outer}"` : `${w.name} of ${title} is fed by ${from ? `node ${from}` : "another node"}; the stored value is not used, change the feeding node instead` };
     }
     const store = panelStore(node, widgets);
-    if (store === "node") { node.widgets_values[w.index] = value; return { name: w.name }; }
+    if (store === "node") { const old = node.widgets_values[w.index]; node.widgets_values[w.index] = value; mirrorNamedValue(node, value, w.name in (node.widgets_values_named ?? {}) ? w.name : undefined, old); return { name: w.name }; }
     const source = store === "inside" && w.inner ? nodesIn(sg).find((n) => String(n?.id) === w.inner!.id) : null;
     // A value kept inside is one for every node that uses the subgraph, and a subgraph in it has a panel of its own.
     if (!source || subgraphOf(source) || instancesOf(sg).length > 1) return { problem: `${title} keeps its values in a form this action does not write; use the connection's set_workflow_slot, or ask the user to open the workflow in ComfyUI and save it again` };
