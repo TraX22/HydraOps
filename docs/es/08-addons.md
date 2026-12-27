@@ -247,6 +247,26 @@ Lo que esto no cambia: **el programa mismo tiene la clave**, como debe para usar
 
 Una clave que ya escribiste directamente en una cabecera sigue funcionando. Para mudarla, reemplazala por `{{secret:NOMBRE}}` y escribila en la tarjeta.
 
+**Un servidor en el que iniciás sesión con una cuenta** no lleva clave. Algunos servicios (los servidores alojados de generadores 3D, de herramientas de diseño, de aplicaciones de trabajo) piden que inicies sesión en su propia página y le dan a HydraOps un permiso a tu nombre. Su entrada lo dice:
+
+```json
+{
+  "mcpServers": {
+    "studio": { "url": "https://mcp.example.com/mcp", "auth": "oauth" }
+  }
+}
+```
+
+La tarjeta de la conexión muestra entonces **Iniciar sesión**. Abre la página del servicio en tu navegador; aceptás ahí, y la tarjeta dice **Sesión iniciada**.
+
+- HydraOps le pregunta al servidor dónde se inicia sesión, se registra ahí como aplicación sin contraseña propia, y el intercambio va protegido de modo que una respuesta interceptada no sirva (PKCE). Un servidor que pide una aplicación registrada a mano todavía no se admite, y la tarjeta lo dice.
+- El permiso se guarda en el almacén cifrado y se renueva solo. Los agentes, los workers y el cuadro **Editar JSON** nunca lo tienen: igual que con una clave, el key-proxy lo añade al salir, hacia la dirección de esa conexión y hacia ninguna otra.
+- Pertenece a una conexión en una dirección: si le cambiás el nombre o la apuntás a otro servidor, iniciás sesión de nuevo.
+- **Cerrar sesión acá** lo olvida en esta computadora. Para terminarlo en el servicio, usá tu cuenta ahí.
+- **Desde otra computadora** (HydraOps en un servidor en casa, abierto desde tu notebook): después de aceptar, el navegador va a una dirección que empieza con `http://127.0.0.1` y la página falla al cargar. Es lo esperado. Copiá la dirección entera y pegala en el campo que muestra la tarjeta.
+- Lo que el agente puede hacer ahí es lo que puede tu cuenta, y el servicio puede cobrarlo de los créditos de tu cuenta. Una conexión del catálogo marca las herramientas que gastan o cambian algo para que esperen tu aprobación; en una que agregás a mano, clasificá sus herramientas en la tarjeta.
+- Un `"scope"` opcional nombra los permisos a pedir, cuando el servicio quiere que se nombren; sin él HydraOps pide los que el servidor lista.
+
 Cada servidor tiene su interruptor, y la vista muestra su estado real según lo reportan los workers: Conectado, Conectando…, Error de conexión, Tiempo agotado, Apagado.
 
 Los servidores empiezan a conectarse **cuando arranca la app**, no con la primera tarea. Cada worker conecta solo los servidores que usan sus agentes: uno que ningún agente tiene en sus herramientas no se arranca. Si uno no conectó (docker todavía levantando, la aplicación que maneja estaba cerrada), se **reintenta solo** en la tarea siguiente, como mucho una vez por minuto; y si un servidor avisa que perdió su conexión (cerraste y reabriste Blender, por ejemplo), HydraOps lo reinicia para que se reconecte. No hace falta tocar la configuración.

@@ -31,6 +31,7 @@ import {
   readStore, resolveConnectionHeaders, resolveLocalSecrets, writePrivateFile, type ConnectionRegistry, type LocalConnectionRegistry,
 } from "@hydraops/config";
 import { fetchForCaller, relayBody } from "./upstream.js";
+import { accessTokenFor, pruneSignIns } from "./connection-signin.js";
 
 const REGISTRY_PATH = path.join(keyStoreDir, CONNECTIONS_REGISTRY_FILE);
 // An MCP message is small; a tool's arguments can carry a file. Far under the model routes' limit.
@@ -52,6 +53,8 @@ async function loadRegistries(): Promise<{ registry: ConnectionRegistry; local: 
       const raw = await readStore(REGISTRY_PATH);
       cache = { mtimeMs: st.mtimeMs, registry: parseConnectionRegistry(raw), local: parseLocalConnectionRegistry(raw) };
       complaint = "";
+      // A sign-in whose connection was removed, renamed or moved to another host is forgotten.
+      await pruneSignIns(cache.registry).catch(() => {});
     }
   } catch (e) {
     if (e instanceof KeystoreError) {
@@ -63,7 +66,8 @@ async function loadRegistries(): Promise<{ registry: ConnectionRegistry; local: 
   }
   return cache;
 }
-const loadRegistry = async (): Promise<ConnectionRegistry> => (await loadRegistries()).registry;
+/** The connections the API registered, as they are now. */
+export const loadRegistry = async (): Promise<ConnectionRegistry> => (await loadRegistries()).registry;
 
 // The older MCP transport (SSE). The client opens a stream at the connection's address, and the
 // server's first event, `endpoint`, names another path of the same server where the client must
@@ -183,18 +187,31 @@ export async function proxyConnection(req: http.IncomingMessage, res: http.Serve
     return sendJson(res, 401, { error: `The connection '${name}' has no key stored (${resolved.missing}). Add it in HydraOps, in Add-ons, on the connection's card.` });
   }
 
+  // A connection the user signs in to: the permission goes in the request as a key would,
+  // renewed first when it is about to expire, and once more if the service refuses it.
+  let renewed: (() => Promise<Record<string, string> | null>) | undefined;
+  if (connection.signIn) {
+    // The sign-in is this connection's Authorization: one the entry's headers name does not travel with it.
+    const own = Object.fromEntries(Object.entries(resolved.headers).filter(([h]) => h.toLowerCase() !== "authorization"));
+    const bearer = (token: string) => ({ ...own, Authorization: `Bearer ${token}` });
+    const token = await accessTokenFor(name, connection);
+    if (!token) return sendJson(res, 401, { error: `The connection '${name}' is not signed in. Sign in to it in HydraOps, in Add-ons, on the connection's card.` });
+    resolved.headers = bearer(token);
+    renewed = async () => { const next = await accessTokenFor(name, connection, true); return next && next !== token ? bearer(next) : null; };
+  }
+
   if (subPath) {
     if (!announced.get(name)?.has(subPath)) return sendJson(res, 404, { error: "Unknown connection path" });
     const sub = new URL(connection.url);
     sub.pathname = subPath; sub.search = query; sub.hash = "";
     // Said again where the key is about to go: the same origin as the entry, the path as announced.
     if (sub.origin !== new URL(connection.url).origin || sub.pathname !== subPath) return sendJson(res, 404, { error: "Unknown connection path" });
-    return forwardWithKey(req, res, sub.href, resolved.headers);
+    return forwardWithKey(req, res, sub.href, resolved.headers, undefined, renewed);
   }
   const target = new URL(connection.url);
   // The caller's query is kept only when the entry's address has none of its own.
   if (query && !target.search) target.search = query;
-  await forwardWithKey(req, res, target.href, resolved.headers, { name, url: connection.url });
+  await forwardWithKey(req, res, target.href, resolved.headers, { name, url: connection.url }, renewed);
 }
 
 /**
@@ -202,7 +219,11 @@ export async function proxyConnection(req: http.IncomingMessage, res: http.Serve
  * in it, and the answer back. What the caller sent to authenticate is dropped, and a
  * redirect is handed back, never followed: the key goes to `target` and nowhere else.
  */
-export async function forwardWithKey(req: http.IncomingMessage, res: http.ServerResponse, target: string, keyed: Record<string, string>, stream?: { name: string; url: string }): Promise<void> {
+export async function forwardWithKey(
+  req: http.IncomingMessage, res: http.ServerResponse, target: string, keyed: Record<string, string>, stream?: { name: string; url: string },
+  // For a sign-in: the headers with a renewed permission, asked for once when the service answers 401; null when there is none.
+  renewed?: () => Promise<Record<string, string> | null>,
+): Promise<void> {
   const resolved = { headers: keyed };
   const headers: Record<string, string> = {};
   for (const [h, value] of Object.entries(req.headers)) {
@@ -224,7 +245,16 @@ export async function forwardWithKey(req: http.IncomingMessage, res: http.Server
     init.body = Buffer.concat(chunks);
   }
 
-  const upstream = await fetchForCaller(res, target, init);
+  let upstream = await fetchForCaller(res, target, init);
+  if (upstream.status === 401 && renewed) {
+    const again = await renewed().catch(() => null);
+    if (again) {
+      await upstream.body?.cancel().catch(() => {});
+      for (const h of Object.keys(headers)) if (Object.keys(again).some((k) => k.toLowerCase() === h.toLowerCase())) delete headers[h];
+      Object.assign(headers, again);
+      upstream = await fetchForCaller(res, target, init);
+    }
+  }
   const out: Record<string, string> = {};
   upstream.headers.forEach((value, h) => {
     // A redirect's address is the service's own business: handed back, never followed with the key.

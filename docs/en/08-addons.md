@@ -247,6 +247,26 @@ What this does not change: **the program itself has the key**, as it must to use
 
 A key you already wrote straight into a header keeps working. To move it, replace it with `{{secret:NAME}}` and type it in the card.
 
+**A server you sign in to with an account** takes no key. Some services (the hosted servers of 3D generators, of design tools, of work apps) ask you to sign in on their own page and give HydraOps a permission in your name. Their entry says so:
+
+```json
+{
+  "mcpServers": {
+    "studio": { "url": "https://mcp.example.com/mcp", "auth": "oauth" }
+  }
+}
+```
+
+The connection's card then shows **Sign in**. It opens the service's page in your browser; you accept there, and the card says **Signed in**.
+
+- HydraOps asks the server where to sign in, registers itself there as an app with no password of its own, and the exchange is protected so that an intercepted answer is useless (PKCE). A server that asks for an app registered by hand is not supported yet, and the card says so.
+- The permission is kept in the encrypted key store and renewed on its own. The agents, the workers and the **Edit JSON** box never have it: as with a key, the key-proxy adds it on the way out, to that connection's address and to no other.
+- It belongs to one connection at one address: rename the connection or point it at another host and you sign in again.
+- **Sign out here** forgets it on this computer. To end it at the service, use your account there.
+- **From another computer** (HydraOps on a server at home, opened from your laptop): after you accept, the browser is sent to an address that starts with `http://127.0.0.1` and the page fails to load. That is expected. Copy the whole address and paste it in the field the card shows.
+- What the agent can do there is what your account can do, and a service may charge your account's credits for it. A connection from the catalog marks the tools that spend or change something so they wait for your approval; for one you add by hand, classify its tools in the card.
+- An optional `"scope"` names the permissions to ask for, when the service wants them named; without it HydraOps asks for the ones the server lists.
+
 Every server has its own switch, and the view shows its real status as reported by the workers: Connected, Connecting…, Connection error, Timed out, Off.
 
 Servers start connecting **when the app starts**, not with the first task. Each worker connects only the servers its agents use: one that no agent has in its tools is not started. If one did not connect (docker still coming up, the application it drives was closed), it is **retried by itself** on the next task, at most once a minute; and if a server says it lost its connection (you closed and reopened Blender, say), HydraOps restarts it so it reconnects. No need to touch the configuration.

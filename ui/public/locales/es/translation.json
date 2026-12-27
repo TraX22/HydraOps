@@ -2006,6 +2006,33 @@
     "serviceUrlInsecure": "Una clave no viaja por http sin cifrar en internet. Usá una dirección https (http sin cifrar sirve para esta computadora o tu red local).",
     "connectionKeyNoteLocal": "La clave se guarda en el almacén cifrado, no en la entrada de esta conexión. Esta conexión es un programa que arranca en esta computadora: recibe la clave al arrancar. Ni los agentes ni «Editar JSON» la ven.",
     "insecureSecret": "Esta conexión nombra una clave y su dirección es http sin cifrar en internet: la clave viajaría a la vista. HydraOps no le guarda ninguna. Usá una dirección https (http sin cifrar sirve para esta computadora o tu red local).",
+    "signIn": {
+      "needed": "Falta iniciar sesión",
+      "connect": "Iniciar sesión",
+      "connected": "Sesión iniciada",
+      "disconnect": "Cerrar sesión acá",
+      "waiting": "Esperando a que termines en el navegador…",
+      "finishing": "Terminando el inicio de sesión…",
+      "reauth": "El servicio pide que inicies sesión de nuevo.",
+      "note": "Iniciás sesión en la página del propio servicio. El permiso que da se guarda en el almacén de claves cifrado: los agentes y el cuadro Editar JSON nunca lo ven. Cerrar sesión acá lo olvida en esta computadora; para terminarlo en el servicio, usá tu cuenta ahí.",
+      "otherMachine": "Si el navegador está en otra computadora, la página va a fallar al cargar después de que aceptes. Copiá su dirección entera y pegala acá:",
+      "remoteWaiting": "Estás usando HydraOps desde otra computadora: después de aceptar, la página va a fallar al cargar. Copiá su dirección entera (empieza con http://127.0.0.1) y pegala acá:",
+      "addressPlaceholder": "http://127.0.0.1:…/callback?code=…",
+      "finish": "Terminar",
+      "noTab": "¿No se abrió ninguna pestaña?",
+      "openPage": "Abrir la página de inicio de sesión",
+      "errors": {
+        "no_registration": "Este servicio pide una aplicación registrada a mano, algo que HydraOps todavía no hace.",
+        "no_metadata": "Este servidor no dice cómo iniciar sesión en él.",
+        "no_pkce": "El inicio de sesión de este servicio no ofrece la protección que HydraOps exige.",
+        "bad_address": "El servidor nombró una dirección de inicio de sesión que HydraOps no va a usar.",
+        "registration_failed": "El servicio no aceptó a HydraOps como aplicación.",
+        "no_signin": "No hay un inicio de sesión en curso. Empezalo de nuevo y pegá la dirección antes de que pasen diez minutos.",
+        "not_an_address": "Eso no es una dirección. Copiá la dirección entera de la página que falló al cargar.",
+        "not_this_signin": "Esa dirección no es la de este inicio de sesión. Usá la página que falló al cargar en el intento que acabás de hacer.",
+        "declined": "El servicio rechazó el inicio de sesión."
+      }
+    },
     "saveKey": "Guardar key",
     "getKey": "Conseguir una key"
   },

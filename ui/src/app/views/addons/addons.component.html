@@ -355,6 +355,11 @@
                 @for (sec of (server.insecureSecret ? [] : server.secrets ?? []); track sec.name) {
                   <span class="addon-badge" [class.key-ok]="sec.configured">{{ (sec.configured ? 'addons.keyConfigured' : sec.optional ? 'addons.keyOptional' : 'addons.keyMissing') | translate }}</span>
                 }
+                @if (server.signIn && !server.insecureSecret) {
+                  @if (signInOf(server.name); as si) {
+                    <span class="addon-badge" [class.key-ok]="si.state === 'connected'">{{ (si.state === 'connected' ? 'addons.signIn.connected' : 'addons.signIn.needed') | translate }}</span>
+                  }
+                }
               </span>
               <span class="addon-type">
                 {{ 'addons.state.' + server.state | translate }}
@@ -365,7 +370,7 @@
                   · {{ server.transport }}
                 }
               </span>
-              @if (server.error) {
+              @if (server.error && !signInErrorStale(server)) {
                 <span class="addon-error">{{ server.error }}</span>
               }
               @if (server.insecureSecret) {
@@ -401,6 +406,38 @@
                   <a class="key-help" [href]="sec.helpUrl" target="_blank" rel="noopener">{{ 'addons.getKey' | translate }}</a>
                 }
               </div>
+            }
+            @if (server.signIn && !server.insecureSecret) {
+              @if (signInOf(server.name); as si) {
+                <div class="addon-keyrow signin-row">
+                  @if (si.state === 'connected') {
+                    <span class="signin-state ok">✓ {{ 'addons.signIn.connected' | translate }}</span>
+                    <button class="btn-secondary key-save" [disabled]="signInBusy() === server.name" (click)="signOutConnection(server.name)">{{ 'addons.signIn.disconnect' | translate }}</button>
+                  } @else if (si.state === 'finishing') {
+                    <span class="signin-state">{{ 'addons.signIn.finishing' | translate }}</span>
+                  } @else if (si.state === 'signing_in') {
+                    <span class="signin-state">{{ 'addons.signIn.waiting' | translate }}</span>
+                    <button class="btn-secondary key-save" (click)="cancelConnectionSignIn(server.name)">{{ 'common.cancel' | translate }}</button>
+                  } @else {
+                    @if (si.state === 'reauth') { <span class="signin-state warn">{{ 'addons.signIn.reauth' | translate }}</span> }
+                    <button class="btn-primary key-save" [disabled]="signInBusy() === server.name" (click)="connectConnection(server.name)">{{ 'addons.signIn.connect' | translate }}</button>
+                  }
+                </div>
+                @if (si.state === 'signing_in') {
+                  <!-- A browser on another computer cannot reach this machine's callback: the user pastes where it was sent. -->
+                  <span class="addon-type key-note">{{ (fromAnotherComputer ? 'addons.signIn.remoteWaiting' : 'addons.signIn.otherMachine') | translate }}</span>
+                  <div class="addon-keyrow">
+                    <input type="text" class="key-input" autocomplete="off" spellcheck="false" [attr.aria-label]="'addons.signIn.addressPlaceholder' | translate" [placeholder]="'addons.signIn.addressPlaceholder' | translate"
+                      [value]="signInAddress()[server.name] ?? ''" (input)="setSignInAddress(server.name, $any($event.target).value)" (keyup.enter)="finishConnectionSignIn(server.name)" />
+                    <button class="btn-secondary key-save" [disabled]="!(signInAddress()[server.name] || '').trim()" (click)="finishConnectionSignIn(server.name)">{{ 'addons.signIn.finish' | translate }}</button>
+                  </div>
+                  @if (si.url) {
+                    <span class="addon-type key-note">{{ 'addons.signIn.noTab' | translate }} <a class="key-help" [href]="si.url" target="_blank" rel="noopener">{{ 'addons.signIn.openPage' | translate }}</a></span>
+                  }
+                }
+                @if (signInError()[server.name] || si.error) { <span class="addon-error">{{ signInError()[server.name] || si.error }}</span> }
+              }
+              <span class="addon-type key-note">{{ 'addons.signIn.note' | translate }}</span>
             }
             @if (server.secrets?.length && !server.insecureSecret) {
               <span class="addon-type key-note">{{ (server.localProgram ? 'addons.connectionKeyNoteLocal' : 'addons.connectionKeyNote') | translate }}</span>

@@ -692,7 +692,8 @@ export class McpClientManager {
           } else if (config.url) {
             // Remote servers: Streamable HTTP first (current spec), SSE as legacy fallback.
             // config.headers (e.g. Authorization) is forwarded on both transports.
-            // A connection whose headers name a key ({{secret:NAME}}) is reached through the
+            // A connection whose headers name a key ({{secret:NAME}}), or that the user signs in to
+            // with an account ("auth": "oauth"), is reached through the
             // key-proxy, which holds the key and adds it: this process never has it.
             if (insecureSecretUrl(config)) throw new Error("this connection has a key and its address is plain http on the internet, where the key would travel in the clear; use an https address");
             const viaProxy = proxiedConnection(serverName, config, process.env.KEY_PROXY_URL);
@@ -712,14 +713,14 @@ export class McpClientManager {
               transportKind = 'http';
             } catch (httpErr: any) {
               killTransport(transport);
-              // The key-proxy refused before anything went out (no key stored for this connection):
+              // The key-proxy refused before anything went out (no key stored for this connection, or nobody signed in to it):
               // that is the answer, in its own words. The older transport would only bury it.
               const said = viaProxy ? String(httpErr?.message ?? "") : "";
               const from = said.indexOf('{"error":');
               if (from >= 0) {
                 let refusal = "";
                 try { refusal = String(JSON.parse(said.slice(from, said.lastIndexOf("}") + 1))?.error ?? ""); } catch { /* not the key-proxy's answer */ }
-                if (/has no key stored|has a key in HydraOps/.test(refusal)) throw new Error(refusal);
+                if (/has no key stored|has a key in HydraOps|is not signed in/.test(refusal)) throw new Error(refusal);
               }
               console.log(config.transport === "sse" ? `[MCP] Connecting to ${serverName} via SSE (${config.url}${viaProxy ? ", through the key-proxy" : ""})...` : `[MCP] ${serverName}: Streamable HTTP failed (${httpErr?.message}) — falling back to SSE...`);
               transport = new SSEClientTransport(new URL(target), httpOpts as any);

@@ -2006,6 +2006,33 @@
     "serviceUrlInsecure": "Una chiave non viaggia in http non cifrato su internet. Usa un indirizzo https (l'http semplice va bene per questo computer o la tua rete locale).",
     "connectionKeyNoteLocal": "La chiave è salvata nell'archivio cifrato, non nella voce di questa connessione. Questa connessione è un programma avviato su questo computer: riceve la chiave all'avvio. Né gli agenti né «Modifica JSON» la vedono.",
     "insecureSecret": "Questa connessione nomina una chiave e il suo indirizzo è http non cifrato su Internet: la chiave viaggerebbe in chiaro. HydraOps non ne conserva nessuna. Usa un indirizzo https (l'http semplice va bene per questo computer o la tua rete locale).",
+    "signIn": {
+      "needed": "Accesso richiesto",
+      "connect": "Accedi",
+      "connected": "Accesso effettuato",
+      "disconnect": "Esci qui",
+      "waiting": "In attesa che tu finisca nel browser…",
+      "finishing": "Completamento dell'accesso…",
+      "reauth": "Il servizio chiede di accedere di nuovo.",
+      "note": "Accedi sulla pagina del servizio stesso. Il permesso che concede è conservato nell'archivio cifrato: né gli agenti né «Modifica JSON» lo vedono. Uscire qui lo dimentica su questo computer; per terminarlo presso il servizio, usa il tuo account lì.",
+      "otherMachine": "Se il browser è su un altro computer, la pagina non si caricherà dopo che avrai accettato. Copia il suo indirizzo intero e incollalo qui:",
+      "remoteWaiting": "Stai usando HydraOps da un altro computer: dopo aver accettato, la pagina non si caricherà. Copia il suo indirizzo intero (inizia con http://127.0.0.1) e incollalo qui:",
+      "addressPlaceholder": "http://127.0.0.1:…/callback?code=…",
+      "finish": "Termina",
+      "noTab": "Non si è aperta nessuna scheda?",
+      "openPage": "Apri la pagina di accesso",
+      "errors": {
+        "no_registration": "Questo servizio chiede un'applicazione registrata a mano, cosa che HydraOps non fa ancora.",
+        "no_metadata": "Questo server non dice come accedervi.",
+        "no_pkce": "L'accesso di questo servizio non offre la protezione che HydraOps richiede.",
+        "bad_address": "Il server ha indicato un indirizzo di accesso che HydraOps non userà.",
+        "registration_failed": "Il servizio non ha accettato HydraOps come applicazione.",
+        "no_signin": "Non c'è nessun accesso in corso. Ricomincia e incolla l'indirizzo entro dieci minuti.",
+        "not_an_address": "Quello non è un indirizzo. Copia l'indirizzo intero della pagina che non si è caricata.",
+        "not_this_signin": "Quell'indirizzo non è quello di questo accesso. Usa la pagina che non si è caricata nel tentativo appena fatto.",
+        "declined": "Il servizio ha rifiutato l'accesso."
+      }
+    },
     "saveKey": "Salva chiave",
     "getKey": "Ottieni una chiave"
   },

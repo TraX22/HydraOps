@@ -2006,6 +2006,33 @@
     "serviceUrlInsecure": "A key does not travel over plain http on the internet. Use an https address (plain http is fine for this computer or your local network).",
     "connectionKeyNoteLocal": "The key is saved in the encrypted key store, not in this connection's entry. This connection is a program started on this computer: it is given the key when it starts. The agents and the Edit JSON box never see it.",
     "insecureSecret": "This connection names a key, and its address is plain http on the internet: the key would travel in the clear. HydraOps keeps no key for it. Use an https address (plain http is fine for this computer or your local network).",
+    "signIn": {
+      "needed": "Sign-in needed",
+      "connect": "Sign in",
+      "connected": "Signed in",
+      "disconnect": "Sign out here",
+      "waiting": "Waiting for you to finish in the browser…",
+      "finishing": "Finishing the sign-in…",
+      "reauth": "The service asks you to sign in again.",
+      "note": "You sign in on the service's own page. The permission it gives is kept in the encrypted key store: the agents and the Edit JSON box never see it. Signing out here forgets it on this computer; to end it at the service, use your account there.",
+      "otherMachine": "If the browser is on another computer, the page will fail to load after you accept. Copy its whole address and paste it here:",
+      "remoteWaiting": "You are using HydraOps from another computer: after you accept, the page will fail to load. Copy its whole address (it starts with http://127.0.0.1) and paste it here:",
+      "addressPlaceholder": "http://127.0.0.1:…/callback?code=…",
+      "finish": "Finish",
+      "noTab": "No tab opened?",
+      "openPage": "Open the sign-in page",
+      "errors": {
+        "no_registration": "This service asks for an app registered by hand, which HydraOps does not do yet.",
+        "no_metadata": "This server does not say how to sign in to it.",
+        "no_pkce": "This service's sign-in does not offer the protection HydraOps requires.",
+        "bad_address": "The server named a sign-in address that HydraOps will not use.",
+        "registration_failed": "The service did not accept HydraOps as an app.",
+        "no_signin": "There is no sign-in in progress. Start it again and paste the address before ten minutes pass.",
+        "not_an_address": "That is not an address. Copy the whole address of the page that failed to load.",
+        "not_this_signin": "That address is not the one this sign-in ends on. Use the page that failed to load in the attempt you just made.",
+        "declined": "The service declined the sign-in."
+      }
+    },
     "saveKey": "Save key",
     "getKey": "Get a key"
   },

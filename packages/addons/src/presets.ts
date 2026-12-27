@@ -9,7 +9,7 @@
  * nothing of HydraOps is downloaded or run. The program's version is pinned inside the
  * preset, so it changes only when the user updates the preset.
  */
-import { SECRET_NAME_RE, isConnectionHeaderName, isConnectionHeaderValue, secretRefsIn, type ConnectionSecretInfo } from '@hydraops/config';
+import { SECRET_NAME_RE, isConnectionHeaderName, isConnectionHeaderValue, secretRefsIn, signInScopeOf, type ConnectionSecretInfo } from '@hydraops/config';
 import { createHash } from 'node:crypto';
 import { isMcpToolClass, type McpToolClass } from './provenance.js';
 
@@ -28,7 +28,9 @@ export interface ConnectionPreset {
   version: string;
   author: string;
   homepage?: string;
-  server: { command?: string; args?: string[]; cwd?: string; env?: Record<string, string>; url?: string; headers?: Record<string, string>; toolTimeoutSeconds?: number };
+  server: { command?: string; args?: string[]; cwd?: string; env?: Record<string, string>; url?: string; headers?: Record<string, string>; toolTimeoutSeconds?: number;
+    /** A remote server the user signs in to with an account (see @hydraops/config isSignInRemote); `scope` when it asks for named permissions. */
+    auth?: 'oauth'; scope?: string };
   /** The keys the connection takes, saved in the key store: each named as `{{secret:NAME}}` in a header (a connection reached by a URL) or in an argument or a variable (a program started here). */
   secrets?: ConnectionSecretInfo[];
   requires: { launcher: PresetLauncher; notes: string[]; setup: { run?: string; then?: string }[] };
@@ -93,6 +95,14 @@ export function parsePreset(raw: unknown): { preset: ConnectionPreset } | { erro
     if (u.protocol !== 'https:') return { error: 'server.url must be https' };
     server.url = u.href;
     launcher = 'none';
+    if (srv.auth !== undefined) {
+      if (srv.auth !== 'oauth') return { error: 'server.auth can only be "oauth"' };
+      server.auth = 'oauth';
+      if (srv.scope !== undefined) {
+        if (!signInScopeOf({ scope: srv.scope })) return { error: 'server.scope must be a short list of words separated by one space' };
+        server.scope = String(srv.scope).trim();
+      }
+    } else if (srv.scope !== undefined) return { error: 'server.scope needs server.auth' };
   } else {
     return { error: 'server needs a command or a url' };
   }
@@ -144,6 +154,7 @@ export function parsePreset(raw: unknown): { preset: ConnectionPreset } | { erro
       if (!isConnectionHeaderName(k) || !isConnectionHeaderValue(v)) return { error: `server.headers.${k} is not valid` };
       for (const ref of secretRefsIn(v)) if (!secrets.some((x) => x.name === ref)) return { error: `server.headers.${k} uses {{secret:${ref}}}, which secrets does not declare` };
       // What authenticates is a key, and a key is never part of a catalog entry.
+      if (server.auth && /^authorization$/i.test(k)) return { error: 'server.headers.Authorization cannot be set on a server the user signs in to' };
       if (/^(authorization|proxy-authorization|cookie)$/i.test(k) && !secretRefsIn(v).length) return { error: `server.headers.${k} must take its value from a secret` };
       headers[k] = v;
     }
@@ -258,7 +269,9 @@ export function presetEntryHash(entry: any): string {
   // The working folder joins the hash only when there is one, so entries installed before it existed keep their hash.
   // The headers join it the same way: an entry without them keeps the hash it had.
   const headers = entry?.headers && typeof entry.headers === 'object' && Object.keys(entry.headers).length ? [Object.keys(entry.headers).sort().map((k) => [k, entry.headers[k]])] : [];
-  return createHash('sha256').update(JSON.stringify([entry?.command ?? null, entry?.args ?? null, entry?.url ?? null, sorted, ...(entry?.cwd ? [entry.cwd] : []), ...headers])).digest('hex');
+  // And so does the sign-in: an entry without one keeps the hash it had.
+  const signIn = entry?.auth === 'oauth' ? [['auth', 'oauth', typeof entry.scope === 'string' ? entry.scope : '']] : [];
+  return createHash('sha256').update(JSON.stringify([entry?.command ?? null, entry?.args ?? null, entry?.url ?? null, sorted, ...(entry?.cwd ? [entry.cwd] : []), ...headers, ...signIn])).digest('hex');
 }
 
 /**
@@ -274,6 +287,7 @@ export function presetServerEntry(preset: ConnectionPreset, previous?: any): Rec
     ...(preset.server.command ? { command: preset.server.command, args: [...(preset.server.args ?? [])], ...(preset.server.cwd ? { cwd: preset.server.cwd } : {}) } : { url: preset.server.url }),
     // The headers carry the names of the keys, never the keys: those are saved in the key store.
     ...(preset.server.headers ? { headers: { ...preset.server.headers } } : {}),
+    ...(preset.server.auth ? { auth: preset.server.auth, ...(preset.server.scope ? { scope: preset.server.scope } : {}) } : {}),
     ...(preset.secrets?.length ? { secrets: Object.fromEntries(preset.secrets.map(({ name, ...rest }) => [name, rest])) } : {}),
     ...(Object.keys(env).length ? { env } : {}),
     switch: previous?.switch === 'off' ? 'off' : 'on',
