@@ -73,6 +73,13 @@ export interface SignInStatus {
   /** While signing in: the host of that page and the host that gives the permission, for the user to see. */
   pageHost?: string;
   tokenHost?: string;
+  /**
+   * The sign-in page, the host that gives the permission or the one the app registered at is
+   * not the authorization server's own host. A server could name a real service's page and
+   * its own address for the permission, and an answer without `iss` would not tell: the page
+   * is opened only after the user has seen both hosts and gone on.
+   */
+  confirmHosts?: boolean;
   expiresAt?: string;
   error?: string;
 }
@@ -291,8 +298,15 @@ async function tokenRequest(tokenEndpoint: string, local: boolean, form: Record<
   return res.body;
 }
 
+/** The hosts a sign-in involves, and whether any of them is not the authorization server's own. */
+export function hostsOf(found: { issuer: string; authorize: string; token: string; register: string }): { pageHost: string; tokenHost: string; confirmHosts?: true } {
+  const own = new URL(found.issuer).host;
+  const [pageHost, tokenHost, registerHost] = [found.authorize, found.token, found.register].map((u) => new URL(u).host);
+  return { pageHost, tokenHost, ...(pageHost !== own || tokenHost !== own || registerHost !== own ? { confirmHosts: true as const } : {}) };
+}
+
 /** Starts a sign-in to a registered connection: returns the page the user has to open. */
-export async function startSignIn(server: string, connection: RegisteredConnection): Promise<{ url: string; expiresAt: string }> {
+export async function startSignIn(server: string, connection: RegisteredConnection): Promise<{ url: string; expiresAt: string; pageHost: string; tokenHost: string; confirmHosts?: true }> {
   if (!connection.signIn) throw new SignInError("not_signin", "This connection is not one the user signs in to.", 400);
   closePending();
   const id = signInId(server, connection.url);
@@ -332,7 +346,7 @@ export async function startSignIn(server: string, connection: RegisteredConnecti
     timer.unref?.();
     pending = { id, server, resource: connection.url, found, clientId, clientSecret, state, verifier, url: url.toString(), expiresAt, listener, timer, redirectUri };
     console.log(`[key-proxy] connection '${server}': sign-in started at ${new URL(found.authorize).host}, callback on ${redirectUri}`);
-    return { url: pending.url, expiresAt: new Date(expiresAt).toISOString() };
+    return { url: pending.url, expiresAt: new Date(expiresAt).toISOString(), ...hostsOf(found) };
   } catch (e) {
     listener.close();
     throw e;
@@ -497,7 +511,7 @@ export async function accessTokenFor(server: string, connection: RegisteredConne
 
 export async function signInStatus(server: string, connection: RegisteredConnection): Promise<SignInStatus> {
   const id = signInId(server, connection.url);
-  if (pending?.id === id) return { state: "signing_in", url: pending.url, expiresAt: new Date(pending.expiresAt).toISOString(), pageHost: new URL(pending.found.authorize).host, tokenHost: new URL(pending.found.token).host };
+  if (pending?.id === id) return { state: "signing_in", url: pending.url, expiresAt: new Date(pending.expiresAt).toISOString(), ...hostsOf(pending.found) };
   if (finishing?.id === id) return { state: "finishing" };
   const entry = (await load()).connections[id];
   const error = lastError.get(id);

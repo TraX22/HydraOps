@@ -416,18 +416,21 @@
                   } @else if (si.state === 'finishing') {
                     <span class="signin-state">{{ 'addons.signIn.finishing' | translate }}</span>
                   } @else if (si.state === 'signing_in') {
-                    <span class="signin-state">{{ 'addons.signIn.waiting' | translate }}</span>
+                    <span class="signin-state">{{ (mustConfirmHosts(server.name, si) ? 'addons.signIn.checkHosts' : 'addons.signIn.waiting') | translate }}</span>
                     <button class="btn-secondary key-save" (click)="cancelConnectionSignIn(server.name)">{{ 'common.cancel' | translate }}</button>
                   } @else {
                     @if (si.state === 'reauth') { <span class="signin-state warn">{{ 'addons.signIn.reauth' | translate }}</span> }
                     <button class="btn-primary key-save" [disabled]="signInBusy() === server.name" (click)="connectConnection(server.name)">{{ 'addons.signIn.connect' | translate }}</button>
                   }
                 </div>
-                @if (si.state === 'signing_in' && si.pageHost) {
-                  <!-- Where the user is about to sign in, and who gives the permission: theirs to check before accepting. -->
-                  <span class="addon-type key-note">{{ 'addons.signIn.hosts' | translate:{ page: si.pageHost, token: si.tokenHost } }}</span>
+                @if (si.state === 'signing_in' && mustConfirmHosts(server.name, si)) {
+                  <!-- The page and the host that gives the permission are not the sign-in server's own: the user sees both before the page opens. -->
+                  <span class="addon-error signin-hosts">{{ 'addons.signIn.hosts' | translate:{ page: si.pageHost, token: si.tokenHost } }}</span>
+                  <div class="addon-keyrow">
+                    <button class="btn-primary key-save" (click)="goOnWithSignIn(server.name, si.url)">{{ 'addons.signIn.goOn' | translate }}</button>
+                  </div>
                 }
-                @if (si.state === 'signing_in') {
+                @if (si.state === 'signing_in' && !mustConfirmHosts(server.name, si)) {
                   <!-- A browser on another computer cannot reach this machine's callback: the user pastes where it was sent. -->
                   <span class="addon-type key-note">{{ (fromAnotherComputer ? 'addons.signIn.remoteWaiting' : 'addons.signIn.otherMachine') | translate }}</span>
                   <div class="addon-keyrow">

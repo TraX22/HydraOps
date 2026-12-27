@@ -87,6 +87,13 @@ export class AddonsComponent implements OnInit {
   private signInPolls = new Map<string, ReturnType<typeof setInterval>>();
 
   signInOf(server: string): ConnectionSignIn | null { return this.signIn()[server] ?? null; }
+  /** Per connection: the user went on after seeing the hosts of a sign-in that involves more than one. */
+  signInHostsSeen = signal<Record<string, boolean | undefined>>({});
+  mustConfirmHosts(server: string, si: ConnectionSignIn): boolean { return !!si.confirmHosts && !this.signInHostsSeen()[server]; }
+  goOnWithSignIn(server: string, url?: string): void {
+    this.signInHostsSeen.update(m => ({ ...m, [server]: true }));
+    if (url) window.open(url, '_blank', 'noopener');
+  }
   /** The worker's "not signed in" outlives the sign-in by a few seconds, until it tries again: not shown once signed in. */
   signInErrorStale(server: { name: string; signIn?: boolean; error?: string }): boolean {
     return !!server.signIn && this.signIn()[server.name]?.state === 'connected' && /is not signed in/.test(server.error ?? '');
@@ -123,7 +130,9 @@ export class AddonsComponent implements OnInit {
       next: r => {
         this.signInBusy.set(null);
         // The system browser on the desktop (the shell routes window.open there); a tab in the browser.
-        if (r.url) window.open(r.url, '_blank', 'noopener');
+        // When the page or the host that gives the permission is not the sign-in server's own, the user sees both first.
+        this.signInHostsSeen.update(m => ({ ...m, [server]: !r.confirmHosts }));
+        if (r.url && !r.confirmHosts) window.open(r.url, '_blank', 'noopener');
         this.loadSignIn(server);
       },
       error: e => { this.signInBusy.set(null); this.signInFailed(server, e); },

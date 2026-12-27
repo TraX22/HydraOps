@@ -1036,6 +1036,8 @@ export interface ConnectionSignIn {
   /** While signing in: the host of the page and the host that gives the permission. */
   pageHost?: string;
   tokenHost?: string;
+  /** Those hosts are not the sign-in server's own: the page opens only after the user has seen them and gone on. */
+  confirmHosts?: boolean;
   expiresAt?: string;
   error?: string;
 }
@@ -1707,8 +1709,8 @@ export class ApiService {
     const params = new HttpParams().set('t', Date.now().toString());
     return this.http.get<ConnectionSignIn>(`${this.base}/connections/${encodeURIComponent(server)}/signin`, { params });
   }
-  connectionSignInAction(server: string, action: 'start' | 'cancel' | 'signout'): Observable<{ url?: string; expiresAt?: string; ok?: boolean }> {
-    return this.http.post<{ url?: string; expiresAt?: string; ok?: boolean }>(`${this.base}/connections/${encodeURIComponent(server)}/signin/${action}`, {});
+  connectionSignInAction(server: string, action: 'start' | 'cancel' | 'signout'): Observable<{ url?: string; expiresAt?: string; ok?: boolean; confirmHosts?: boolean }> {
+    return this.http.post<{ url?: string; expiresAt?: string; ok?: boolean; confirmHosts?: boolean }>(`${this.base}/connections/${encodeURIComponent(server)}/signin/${action}`, {});
   }
   /** Finishes a sign-in with the address the service sent the browser to (a browser on another computer). */
   connectionSignInCallback(server: string, url: string): Observable<{ ok?: boolean }> {

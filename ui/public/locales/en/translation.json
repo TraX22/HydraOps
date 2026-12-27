@@ -2007,7 +2007,9 @@
     "connectionKeyNoteLocal": "The key is saved in the encrypted key store, not in this connection's entry. This connection is a program started on this computer: it is given the key when it starts. The agents and the Edit JSON box never see it.",
     "insecureSecret": "This connection names a key, and its address is plain http on the internet: the key would travel in the clear. HydraOps keeps no key for it. Use an https address (plain http is fine for this computer or your local network).",
     "signIn": {
-      "hosts": "Sign-in page: {{page}} · the permission is given by: {{token}}. Go on only if those are the service you expect.",
+      "hosts": "You will sign in at {{page}}, and the permission will be given by {{token}}. Those are different hosts: go on only if both belong to the service you expect.",
+      "goOn": "Open the sign-in page",
+      "checkHosts": "Check where you are about to sign in:",
       "needed": "Sign-in needed",
       "connect": "Sign in",
       "connected": "Signed in",
