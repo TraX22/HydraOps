@@ -3479,8 +3479,10 @@ const insideStorage = async (file: string, sub?: string): Promise<string | null>
   if (!base) return null;
   // By its text first, so a path that is not under the folder is never looked up; then by
   // its real place, which covers a link that leads out.
-  const plain = path.resolve(file);
-  if (!plain.startsWith(root + path.sep) && !plain.startsWith(base + path.sep)) return null;
+  // The folder may be reached through a link: a path written either way is read from its real place.
+  const given = path.resolve(file);
+  const plain = path.resolve(given.startsWith(root + path.sep) ? path.join(base, given.slice(root.length)) : given);
+  if (!plain.startsWith(base + path.sep)) return null;
   const real = await realpath(plain).catch(() => "");
   return real && real.startsWith(base + path.sep) ? real : null;
 };
