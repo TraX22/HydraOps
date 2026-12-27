@@ -1042,6 +1042,8 @@ export interface ConnectionSignIn {
   /** Some of those hosts is not the connection's own: the page opens only after the user has seen them and gone on (`confirmed`, for this attempt). */
   confirmHosts?: boolean;
   confirmed?: boolean;
+  /** Names the attempt these hosts are of; sent back with the confirmation. */
+  attempt?: string;
   expiresAt?: string;
   error?: string;
 }
@@ -1713,7 +1715,11 @@ export class ApiService {
     const params = new HttpParams().set('t', Date.now().toString());
     return this.http.get<ConnectionSignIn>(`${this.base}/connections/${encodeURIComponent(server)}/signin`, { params });
   }
-  connectionSignInAction(server: string, action: 'start' | 'confirm' | 'cancel' | 'signout'): Observable<{ url?: string; expiresAt?: string; ok?: boolean; confirmHosts?: boolean }> {
+  /** The user saw the hosts of that attempt and went on. */
+  confirmConnectionSignIn(server: string, attempt: string): Observable<{ ok?: boolean }> {
+    return this.http.post<{ ok?: boolean }>(`${this.base}/connections/${encodeURIComponent(server)}/signin/confirm`, { attempt });
+  }
+  connectionSignInAction(server: string, action: 'start' | 'cancel' | 'signout'): Observable<{ url?: string; expiresAt?: string; ok?: boolean; confirmHosts?: boolean }> {
     return this.http.post<{ url?: string; expiresAt?: string; ok?: boolean; confirmHosts?: boolean }>(`${this.base}/connections/${encodeURIComponent(server)}/signin/${action}`, {});
   }
   /** Finishes a sign-in with the address the service sent the browser to (a browser on another computer). */

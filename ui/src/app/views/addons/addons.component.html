@@ -433,7 +433,7 @@
                 }
                 @if (si.state === 'signing_in' && mustConfirmHosts(si)) {
                   <div class="addon-keyrow">
-                    <button class="btn-primary key-save" (click)="goOnWithSignIn(server.name, si.url)">{{ 'addons.signIn.goOn' | translate }}</button>
+                    <button class="btn-primary key-save" (click)="goOnWithSignIn(server.name, si)">{{ 'addons.signIn.goOn' | translate }}</button>
                   </div>
                 }
                 @if (si.state === 'signing_in' && !mustConfirmHosts(si)) {

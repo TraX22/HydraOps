@@ -85,6 +85,8 @@ export interface SignInStatus {
    */
   confirmHosts?: boolean;
   confirmed?: boolean;
+  /** While signing in: names the attempt these hosts are of; sent back with the confirmation. */
+  attempt?: string;
   expiresAt?: string;
   error?: string;
 }
@@ -278,6 +280,8 @@ interface Pending {
   state: string; verifier: string; url: string; expiresAt: number; listener: http.Server; timer: NodeJS.Timeout; redirectUri: string;
   /** The user has seen this attempt's hosts and gone on (true from the start when they are all the connection's own). */
   confirmed: boolean;
+  /** Names this attempt to whoever shows its hosts; not the OAuth state, which stays here. */
+  attempt: string;
 }
 // One sign-in at a time: each has its own listener and its own page open in the user's browser.
 let pending: Pending | null = null;
@@ -320,13 +324,17 @@ export function hostsOf(found: { issuer: string; authorize: string; token: strin
 }
 
 /** The user saw the hosts of the sign-in in progress and went on: its page's answer is now taken. */
-export function confirmSignIn(server: string): void {
+export function confirmSignIn(server: string, attempt: unknown): void {
   if (!pending || pending.server !== server) throw new SignInError("no_signin", "There is no sign-in in progress for this connection.", 409);
+  // The confirmation is of the attempt whose hosts were shown: another one, started since, has its own to show.
+  const got = Buffer.from(typeof attempt === "string" ? attempt : "");
+  const want = Buffer.from(pending.attempt);
+  if (got.length !== want.length || !timingSafeEqual(got, want)) throw new SignInError("another_attempt", "That is not the sign-in attempt in progress. Look at the hosts the card shows now.", 409);
   pending.confirmed = true;
 }
 
 /** Starts a sign-in to a registered connection: returns the page the user has to open. */
-export async function startSignIn(server: string, connection: RegisteredConnection): Promise<{ url: string; expiresAt: string } & SignInHosts> {
+export async function startSignIn(server: string, connection: RegisteredConnection): Promise<{ url: string; expiresAt: string; attempt: string } & SignInHosts> {
   if (!connection.signIn) throw new SignInError("not_signin", "This connection is not one the user signs in to.", 400);
   closePending();
   const id = signInId(server, connection.url);
@@ -365,9 +373,9 @@ export async function startSignIn(server: string, connection: RegisteredConnecti
     const timer = setTimeout(() => { lastError.set(id, "The sign-in expired: nobody finished it in the browser within 10 minutes."); closePending(); }, SIGNIN_TIMEOUT_MS);
     timer.unref?.();
     const hosts = hostsOf(found, connection.url);
-    pending = { id, server, resource: connection.url, found, clientId, clientSecret, state, verifier, url: url.toString(), expiresAt, listener, timer, redirectUri, confirmed: !hosts.confirmHosts };
+    pending = { id, server, resource: connection.url, found, clientId, clientSecret, state, verifier, url: url.toString(), expiresAt, listener, timer, redirectUri, confirmed: !hosts.confirmHosts, attempt: randomBytes(16).toString("hex") };
     console.log(`[key-proxy] connection '${server}': sign-in started at ${new URL(found.authorize).host}, callback on ${redirectUri}`);
-    return { url: pending.url, expiresAt: new Date(expiresAt).toISOString(), ...hosts };
+    return { url: pending.url, expiresAt: new Date(expiresAt).toISOString(), attempt: pending.attempt, ...hosts };
   } catch (e) {
     listener.close();
     throw e;
@@ -534,7 +542,7 @@ export async function accessTokenFor(server: string, connection: RegisteredConne
 
 export async function signInStatus(server: string, connection: RegisteredConnection): Promise<SignInStatus> {
   const id = signInId(server, connection.url);
-  if (pending?.id === id) return { state: "signing_in", url: pending.url, expiresAt: new Date(pending.expiresAt).toISOString(), ...hostsOf(pending.found, pending.resource), ...(pending.confirmed ? { confirmed: true } : {}) };
+  if (pending?.id === id) return { state: "signing_in", url: pending.url, expiresAt: new Date(pending.expiresAt).toISOString(), attempt: pending.attempt, ...hostsOf(pending.found, pending.resource), ...(pending.confirmed ? { confirmed: true } : {}) };
   if (finishing?.id === id) return { state: "finishing" };
   const entry = (await load()).connections[id];
   const error = lastError.get(id);
@@ -604,7 +612,7 @@ export async function handleSignInControl(req: http.IncomingMessage, res: http.S
     if (action === "status" && req.method === "GET") return send(200, await signInStatus(server, connection));
     if (req.method !== "POST") return send(405, { error: { code: "method", message: "Use POST" } });
     if (action === "start") return send(200, await startSignIn(server, connection));
-    if (action === "confirm") { confirmSignIn(server); return send(200, { ok: true }); }
+    if (action === "confirm") { confirmSignIn(server, (await readBody(req))?.attempt); return send(200, { ok: true }); }
     if (action === "cancel") { cancelSignIn(server); return send(200, { ok: true }); }
     if (action === "callback") { finishFromAddress(server, (await readBody(req))?.url); return send(200, { ok: true }); }
     if (action === "signout") { await signOut(server, connection); return send(200, { ok: true }); }

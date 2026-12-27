@@ -8558,7 +8558,7 @@ for (const action of ["start", "confirm", "cancel", "signout", "callback"] as co
       const server = String(req.params.server);
       const entry = await signInEntry(server, res);
       if (!entry) return;
-      const out = await connectionSignInProxy("POST", server, action, action === "callback" ? { url: typeof req.body?.url === "string" ? req.body.url.slice(0, 8000) : "" } : undefined);
+      const out = await connectionSignInProxy("POST", server, action, action === "callback" ? { url: typeof req.body?.url === "string" ? req.body.url.slice(0, 8000) : "" } : action === "confirm" ? { attempt: typeof req.body?.attempt === "string" ? req.body.attempt.slice(0, 64) : "" } : undefined);
       // The callback is a loopback address of this machine: a browser here finishes on its own;
       // from another computer the user pastes the address it ended on.
       if (action === "start") { signInSeen.set(server, "signing_in"); console.log(`[api] connection sign-in requested; the page to open is shown on the connection's card (from another computer, paste there the address it ends on)`); }

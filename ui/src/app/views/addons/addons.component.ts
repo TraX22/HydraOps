@@ -89,10 +89,11 @@ export class AddonsComponent implements OnInit {
   signInOf(server: string): ConnectionSignIn | null { return this.signIn()[server] ?? null; }
   /** The page of this attempt may not be opened yet: the key-proxy has not been told the user saw its hosts. */
   mustConfirmHosts(si: ConnectionSignIn): boolean { return !!si.confirmHosts && !si.confirmed; }
-  goOnWithSignIn(server: string, url?: string): void {
+  goOnWithSignIn(server: string, si: ConnectionSignIn): void {
+    const url = si.url;
     // Opened at once, inside the click (a browser blocks a window opened later); its answer is taken only once the confirmation below is in.
     if (url) window.open(url, '_blank', 'noopener');
-    this.api.connectionSignInAction(server, 'confirm').subscribe({ next: () => this.loadSignIn(server), error: e => this.signInFailed(server, e) });
+    this.api.confirmConnectionSignIn(server, si.attempt ?? '').subscribe({ next: () => this.loadSignIn(server), error: e => this.signInFailed(server, e) });
   }
   /** The worker's "not signed in" outlives the sign-in by a few seconds, until it tries again: not shown once signed in. */
   signInErrorStale(server: { name: string; signIn?: boolean; error?: string }): boolean {
