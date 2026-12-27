@@ -3472,9 +3472,17 @@ api.post("/browser/act", async (req, res) => {
 const printJobs = createPrintJobs();
 const printQueue = createPrintQueue();
 const insideStorage = async (file: string, sub?: string): Promise<string | null> => {
-  const base = await realpath(sub ? path.join(storageDir, sub) : storageDir).catch(() => "");
-  const real = await realpath(file).catch(() => "");
-  return base && real && real.startsWith(base + path.sep) ? real : null;
+  // A network path is never ours, and looking it up would make Windows sign in to that host.
+  if (/^[\\/]{2}/.test(file)) return null;
+  const root = path.resolve(sub ? path.join(storageDir, sub) : storageDir);
+  const base = await realpath(root).catch(() => "");
+  if (!base) return null;
+  // By its text first, so a path that is not under the folder is never looked up; then by
+  // its real place, which covers a link that leads out.
+  const plain = path.resolve(file);
+  if (!plain.startsWith(root + path.sep) && !plain.startsWith(base + path.sep)) return null;
+  const real = await realpath(plain).catch(() => "");
+  return real && real.startsWith(base + path.sep) ? real : null;
 };
 
 api.post("/print/pdf", async (req, res) => {
