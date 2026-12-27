@@ -31,6 +31,7 @@ import { GITHUB_KEY_MAX, addGithubKey, githubKeyIds, githubKeyOfProfile, githubK
 import { createRequire } from "node:module";
 import { resolveLatestRelease, type LatestFailure } from "./latest-release.js";
 import { changedAppFiles, STATUS_ARGS } from "./update-check.js";
+import { createPrintJobs, createPrintQueue, findPrintBrowser, printToPdf, NO_BROWSER_HELP, PRINT_LIMITS, type PrintImage } from "./print-pdf.js";
 import { LmStudioError, lmStudioBase, listLmStudioModels, switchLmStudioModel, parseLmStudioContext } from "./lmstudio.js";
 import { healEgressNames, healServicePorts, hasWebServices, engineStatus, managedContainers, installedServices, serviceSecrets, recipeChanges, changeServiceRecipe, recipeForAgent, withKept, providedSettings, installService, updateService, serviceUpdatePreview, myRecipeFor, recipeShaOf, myRecipes, saveMyRecipe, deleteMyRecipe, installMyRecipe, installAgentRecipe, serviceConnection, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus, installsInProgress } from "./docker-services.js";
 import { mountDrive } from "./drive.js";
@@ -282,6 +283,9 @@ app.use((req, res, next) => {
   const p = req.path;
   const guarded = PROTECTED_PREFIXES.some((pre) => p === pre || p.startsWith(pre + "/"));
   if (!guarded || AUTH_EXEMPT_PATHS.has(p)) return next();
+  // A print job is read by the windowless browser that prints it, which has no session:
+  // its ticket (256 random bits, one job, two minutes) is the credential. See print-pdf.ts.
+  if (p.startsWith("/api/print/job/")) return next();
   if (requestAuthState(req).authenticated) return next();
   res.status(401).json({ error: "Authentication required" });
 });
@@ -3460,6 +3464,86 @@ api.post("/browser/act", async (req, res) => {
     if (e?.code === "sensitive" || e?.code === "not_found" || e?.code === "bad_action") return res.status(422).json({ error: e.code, message: e.message });
     shellFailure(res, e);
   }
+});
+
+// --- Documents printed to PDF (make_pdf) ---
+// The tool posts the document; the API keeps it as a job, has a windowless browser open the
+// interface's print page for it and writes the PDF the browser returns. See print-pdf.ts.
+const printJobs = createPrintJobs();
+const printQueue = createPrintQueue();
+const insideStorage = async (file: string, sub?: string): Promise<string | null> => {
+  // A network path is never ours, and looking it up would make Windows sign in to that host.
+  if (/^[\\/]{2}/.test(file)) return null;
+  const root = path.resolve(sub ? path.join(storageDir, sub) : storageDir);
+  const base = await realpath(root).catch(() => "");
+  if (!base) return null;
+  // By its text first, so a path that is not under the folder is never looked up; then by
+  // its real place, which covers a link that leads out.
+  // The folder may be reached through a link: a path written either way is read from its real place.
+  const given = path.resolve(file);
+  const plain = path.resolve(given.startsWith(root + path.sep) ? path.join(base, given.slice(root.length)) : given);
+  if (!plain.startsWith(base + path.sep)) return null;
+  const real = await realpath(plain).catch(() => "");
+  return real && real.startsWith(base + path.sep) ? real : null;
+};
+
+api.post("/print/pdf", async (req, res) => {
+  if (!browserCallerOk(req, res)) return;
+  const b = req.body ?? {};
+  const markdown = typeof b.markdown === "string" ? b.markdown : "";
+  if (!markdown.trim()) return res.status(400).json({ error: "empty", message: "the document is empty" });
+  if (markdown.length > PRINT_LIMITS.maxChars) return res.status(413).json({ error: "too_long", message: `the document has more than ${PRINT_LIMITS.maxChars} characters` });
+  const given: unknown[] = Array.isArray(b.images) ? b.images : [];
+  if (given.length > PRINT_LIMITS.maxImages) return res.status(413).json({ error: "too_many_images", message: `more than ${PRINT_LIMITS.maxImages} pictures` });
+  // The PDF goes to a task's own folder and nowhere else; a picture comes from the storage folder.
+  const out = typeof b.out === "string" ? path.resolve(b.out) : "";
+  const outDir = out.toLowerCase().endsWith(".pdf") ? await insideStorage(path.dirname(out), "results") : null;
+  if (!outDir) return res.status(400).json({ error: "bad_out", message: "the PDF can only be written to a task's folder" });
+  const images: PrintImage[] = [];
+  for (const g of given as any[]) {
+    const real = typeof g?.absPath === "string" && typeof g?.ref === "string" ? await insideStorage(g.absPath) : null;
+    if (!real || !/\.(png|jpe?g|gif|webp)$/i.test(real)) return res.status(400).json({ error: "bad_image", message: `"${String(g?.ref ?? "").slice(0, 120)}" is not a picture of this installation` });
+    images.push({ ref: g.ref.slice(0, 1000), absPath: real });
+  }
+  const browser = findPrintBrowser();
+  if (!browser) return res.status(503).json({ error: "no_browser", message: NO_BROWSER_HELP[process.platform] ?? NO_BROWSER_HELP.linux });
+  if (!existsSync(path.join(uiDir, "index.html"))) return res.status(503).json({ error: "no_ui", message: "the interface is not built on this installation" });
+  const landscape = !!b.landscape;
+  const ticket = printJobs.add({
+    markdown, landscape, cover: !!b.cover, toc: !!b.toc,
+    title: String(b.title ?? "").slice(0, 300), subtitle: typeof b.subtitle === "string" ? b.subtitle.slice(0, 300) : undefined,
+  }, images);
+  try {
+    const { pdf, report } = await printQueue(() => printToPdf(browser, `http://127.0.0.1:${port}/print/${ticket}`, { landscape }));
+    if (pdf.length < 200 || pdf.subarray(0, 5).toString("latin1") !== "%PDF-") return res.status(502).json({ error: "no_pdf", message: "the browser returned no PDF" });
+    await writeFile(path.join(outDir, path.basename(out)), pdf);
+    console.log(`[api] make_pdf: ${Math.round(pdf.length / 1024)} KB, ${report.images - report.imagesFailed} of ${report.images} pictures, ${report.diagrams - report.diagramsFailed} of ${report.diagrams} diagrams, ${report.emojis} emojis, by ${path.basename(browser)}`);
+    res.json({ size: pdf.length, pages: (pdf.toString("latin1").match(/\/Type\s*\/Page(?![a-zA-Z])/g) ?? []).length, report, browser: path.basename(browser) });
+  } catch (e: any) {
+    const timeout = e?.message === "timeout";
+    console.warn(`[api] make_pdf: ${timeout ? "the print page did not finish in time" : e?.message}`);
+    res.status(timeout ? 504 : 502).json({ error: timeout ? "timeout" : "print_failed", message: timeout ? "the document did not finish drawing in time" : String(e?.message ?? e).slice(0, 300) });
+  } finally {
+    printJobs.end(ticket);
+  }
+});
+
+// Read by the print page inside the windowless browser. Loopback only: nothing else prints.
+api.get("/print/job/:ticket", (req, res) => {
+  if (!shellOnly(req, res)) return;
+  const job = printJobs.get(String(req.params.ticket));
+  if (!job) return res.status(404).json({ error: "no_job" });
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ ...job.doc, images: job.images.map((i, n) => ({ ref: i.ref, n })) });
+});
+
+api.get("/print/job/:ticket/img/:n", (req, res) => {
+  if (!shellOnly(req, res)) return;
+  const image = printJobs.get(String(req.params.ticket))?.images[Number(req.params.n)];
+  if (!image) return res.status(404).end();
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.sendFile(image.absPath, { dotfiles: "allow" });
 });
 
 // User profile lives in users/profile.json (single source); the workers read the
@@ -8954,6 +9038,15 @@ if (existsSync(path.join(uiDir, "index.html"))) {
   // página que el cliente no sabría interpretar.
   app.get(/.*/, (req, res, next) => {
     if (!req.accepts("html")) return next();
+    // The print page draws a document an agent wrote: it may load what this server gives it
+    // and nothing else, whatever the document holds.
+    // Pictures: only the job's own, by its ticket, so nothing in the document (a diagram's
+    // label included) can make the printing browser read another file this server keeps.
+    if (req.path.startsWith("/print/")) {
+      const ticket = /^\/print\/([0-9a-f]{64})$/.exec(req.path)?.[1];
+      const pictures = ticket ? ` http://127.0.0.1:${port}/api/print/job/${ticket}/img/` : "";
+      res.setHeader("Content-Security-Policy", `default-src 'self'; img-src${pictures} data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'`);
+    }
     res.sendFile(path.join(uiDir, "index.html"));
   });
   console.log(`[api] serving UI from ${uiDir}`);

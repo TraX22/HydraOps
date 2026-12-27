@@ -13,6 +13,7 @@ export const routes: Routes = [
   { path: 'stats', loadComponent: () => import('./views/stats/stats.component').then(m => m.StatsComponent) },
   { path: 'docs', loadComponent: () => import('./views/docs/docs.component').then(m => m.DocsComponent) },
   { path: 'me', loadComponent: () => import('./views/me/me.component').then(m => m.MeComponent) },
+  { path: 'print/:ticket', loadComponent: () => import('./views/print/print.component').then(m => m.PrintComponent) },
   { path: 'login', loadComponent: () => import('./views/login/login.component').then(m => m.LoginComponent) },
   { path: '**', redirectTo: '' },
 ];

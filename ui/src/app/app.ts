@@ -28,8 +28,12 @@ export class App implements OnInit {
   protected readonly isLogin = signal(false);
   // A project's tab has its own agent and three columns of its own: the agents' panel stays out.
   protected readonly isProjects = signal(false);
+  // The page a windowless browser prints a document from (views/print): the document and
+  // nothing else. No frame, no session, and none of the app's own requests.
+  protected readonly isPrint = location.pathname.startsWith('/print/');
 
   ngOnInit(): void {
+    if (this.isPrint) return;
     const savedLang = localStorage.getItem('hydra_lang');
     if (savedLang) this.translate.use(savedLang);
     // En el escritorio, arranca el menú nativo/Acerca de en el idioma de la UI.

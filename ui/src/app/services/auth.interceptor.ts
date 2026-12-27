@@ -13,7 +13,9 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
     catchError((err) => {
       if (
         err instanceof HttpErrorResponse && err.status === 401 &&
-        !req.url.endsWith('/login') && !router.url.startsWith('/login')
+        !req.url.endsWith('/login') && !router.url.startsWith('/login') &&
+        // The page that prints a document has no session and needs none.
+        !location.pathname.startsWith('/print/')
       ) {
         router.navigateByUrl('/login');
       }

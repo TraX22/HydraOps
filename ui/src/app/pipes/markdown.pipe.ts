@@ -96,6 +96,16 @@ marked.use({
   },
 });
 
+/**
+ * Markdown as the chat shows it, sanitized. `images`: only for the page that prints a
+ * document, the pictures it names and where its print job serves each.
+ */
+export function renderMarkdown(value: string, check?: LinkCheck | null, images?: ReadonlyMap<string, string> | null): string {
+  // Markdown passes raw HTML through and an agent's text is not trusted input:
+  // sanitize first (see sanitize-html.ts).
+  return sanitizeHtml(marked.parse(value) as string, check, images);
+}
+
 @Pipe({ name: 'markdown', standalone: true })
 export class MarkdownPipe implements PipeTransform {
   constructor(private sanitizer: DomSanitizer) {}
@@ -103,10 +113,8 @@ export class MarkdownPipe implements PipeTransform {
   // `check`: for an agent's reply, what it opened or saw — links outside it are flagged.
   transform(value: string, check?: LinkCheck | null): SafeHtml {
     if (!value) return '';
-    // Markdown passes raw HTML through and an agent's text is not trusted input:
-    // sanitize first (see sanitize-html.ts). The bypass below is then only telling
+    // The text is sanitized in renderMarkdown; the bypass below is then only telling
     // Angular not to strip the classes and attributes our own renderer relies on.
-    const html = sanitizeHtml(marked.parse(value) as string, check);
-    return this.sanitizer.bypassSecurityTrustHtml(html);
+    return this.sanitizer.bypassSecurityTrustHtml(renderMarkdown(value, check));
   }
 }

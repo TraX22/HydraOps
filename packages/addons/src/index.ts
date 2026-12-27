@@ -15,6 +15,7 @@ import { projectTools } from './native/project/index.js';
 import { huggingfaceTools } from './native/huggingface/index.js';
 import { civitaiTools } from './native/civitai/index.js';
 import { imageEditTool } from './native/image_edit/index.js';
+import { makePdfTool } from './native/make_pdf/index.js';
 import { calendarTools } from './native/calendar/index.js';
 import { browserTools } from './native/browser/index.js';
 import { sendToTelegramTool } from './native/send_to_telegram/index.js';
@@ -88,6 +89,7 @@ export async function createRegistry(): Promise<ToolRegistry> {
   for (const t of huggingfaceTools) registry.registerNative({ ...t, source: 'native' });
   for (const t of civitaiTools) registry.registerNative({ ...t, source: 'native' });
   registry.registerNative({ ...imageEditTool, source: 'native' });
+  registry.registerNative({ ...makePdfTool, source: 'native' });
   for (const t of calendarTools) registry.registerNative({ ...t, source: 'native' });
   for (const t of browserTools) registry.registerNative({ ...t, source: 'native' });
   for (const t of skillsTools) registry.registerNative({ ...t, source: 'native' });
