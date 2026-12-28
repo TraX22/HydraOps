@@ -334,6 +334,10 @@ Una llamada a una herramienta de un servidor MCP tiene 30 segundos para responde
 
 Vale para todas las herramientas de ese servidor y para ningún otro. Una conexión del catálogo que lo necesita ya trae su valor.
 
+### Un servicio que trabaja en segundo plano
+
+Algunos servicios responden «en curso» al instante y esperan que les vuelvan a preguntar. Si el agente pregunta de nuevo enseguida, con la misma llamada y los mismos argumentos, la app lo hace esperar antes: 5 segundos la primera repetición, después 10, 20, y 30 de ahí en más, contados desde la respuesta anterior. La respuesta dice cuánto esperó. Una llamada con cualquier otra cosa en el medio no espera, y una tarea espera así 3 minutos en total; si el trabajo dura más, el agente te avisa que sigue en curso.
+
 ## Qué herramientas ve cada agente
 
 Ninguna, hasta que se la concedas: una herramienta —nativa, add-on propio o servidor MCP— solo llega a un agente si su `tools.md` la nombra. Se gestiona con el selector de etiquetas de la vista Agentes (ver [Agentes](./05-agents.md)); los agentes nuevos vienen con `web_search`, `fetch_url`, `remember`, `recall` y `hydraops_docs` ya concedidas. Así tu agente de investigación puede tener buscador y tu agente de código no.

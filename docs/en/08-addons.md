@@ -334,6 +334,10 @@ A tool call of an MCP server is given 30 seconds to answer. That suits almost ev
 
 It applies to every tool of that server and to no other. A catalog connection that needs it already carries its value.
 
+### A service that works in the background
+
+Some services answer "in progress" at once and expect to be asked again. An agent that asks again right away, with the same call and the same arguments, is made to wait first: 5 seconds before the first repeat, then 10, 20, and 30 from there on, counted from the previous answer. The answer says how long it waited. A call with anything else in between does not wait, and a task waits this way for 3 minutes in all; a job longer than that ends with the agent telling you it is still running.
+
 ## Which tools each agent sees
 
 None, until you grant them: a tool — native, custom add-on or MCP server — reaches an agent only if its `tools.md` names it. It's managed with the tag selector in the Agents view (see [Agents](./05-agents.md)); new agents come with `web_search`, `fetch_url`, `remember`, `recall` and `hydraops_docs` already granted. That way your research agent can have a web search tool while your coding agent doesn't.
