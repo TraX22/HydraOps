@@ -63,15 +63,33 @@ export function linksIn(result: unknown): string[] {
   return [...out];
 }
 
+/**
+ * The host of an address, only when it is written in its plain form already: lower case or
+ * not, but with no other spelling of the same host (an international name, full-width
+ * letters, another kind of dot). An address written any other way is never one to send to.
+ */
+export function canonicalHost(url: string): string | null {
+  try {
+    const raw = /^https:\/\/([^\/?#]+)/i.exec(url)?.[1]?.toLowerCase();
+    const host = new URL(url).host;
+    return raw === host && /^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?$/.test(host) && !host.includes("xn--") ? host : null;
+  } catch { return null; }
+}
+
 /** Whether the call's own arguments name this host, in a key or a value, however it is written. */
 function namedInArgs(host: string, args: unknown): boolean {
   if (args === undefined || args === null) return false;
   let text: string;
   try { text = JSON.stringify(args) ?? ""; } catch { return true; }
-  let plain = text.toLowerCase();
-  for (let i = 0; i < 3 && /%[0-9a-f]{2}/i.test(plain); i++) { try { plain = decodeURIComponent(plain); } catch { break; } }
+  // Every spelling brought to one: compatibility forms, the other dots, invisible characters,
+  // and percent escapes, each decoded on its own so that a stray % stops nothing.
+  const fold = (t: string) => t.normalize("NFKC").replace(/[\u3002\uFF0E\uFF61]/g, ".").replace(/[\u00AD\u200B-\u200D\u2060\uFEFF]/g, "").toLowerCase();
+  let plain = fold(text);
+  for (let i = 0; i < 3; i++) plain = fold(plain.replace(/(?:%[0-9a-f]{2})+/gi, (m) => { try { return decodeURIComponent(m); } catch { return m; } }));
   const name = host.toLowerCase().replace(/:\d+$/, "").replace(/\.$/, "");
-  return !!name && (text.toLowerCase().includes(name) || plain.toLowerCase().includes(name));
+  // An international name in the arguments is compared in the form an address carries it.
+  const puny = [...plain.matchAll(/[^\s"'\\/:@?#,{}\[\]]+\.[^\s"'\\/:@?#,{}\[\]]+/g)].some((m) => { try { return new URL(`https://${m[0]}`).hostname === name; } catch { return false; } });
+  return !name || text.toLowerCase().includes(name) || plain.includes(name) || puny;
 }
 
 async function read(dir: string): Promise<ConnectionLink[]> {
@@ -100,7 +118,8 @@ export function noteConnectionLinks(dir: string | undefined, server: string | un
       // An address already recorded keeps what it was: one first seen without the permission
       // does not gain it later.
       if (known.has(url)) continue;
-      const issued = from.issuer === true && !namedInArgs(new URL(url).host, from.args);
+      const host = canonicalHost(url);
+      const issued = from.issuer === true && host !== null && !namedInArgs(host, from.args);
       have.push(issued ? { url, server, issued: true } : { url, server }); known.add(url);
     }
     const file = path.join(dir, FILE); const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
@@ -118,7 +137,7 @@ export function noteConnectionLinks(dir: string | undefined, server: string | un
  * the place (host and path); the address used is the recorded one, whole. So a signed address
  * works even though the model never holds it whole (the secret redaction strikes the key id
  * inside it), and nothing the model writes after the `?` is ever sent anywhere.
- * `sendable` only when a record of that place is marked issued.
+ * `sendable` only when every record of that place, in the whole chain, is marked issued.
  */
 export async function connectionLink(dirs: (string | undefined)[] | undefined, url: string): Promise<FoundLink | undefined> {
   const place = placeOf(url);
@@ -130,11 +149,11 @@ export async function connectionLink(dirs: (string | undefined)[] | undefined, u
     same.push(...(await read(dir)).filter((l) => placeOf(l.url) === place));
   }
   if (!same.length) return undefined;
-  // The same place more than once: an issued one first, then the exact one, then the most complete.
-  const best = (list: ConnectionLink[]) => list.find((l) => l.url === url) ?? [...list].sort((a, b) => b.url.length - a.url.length)[0];
-  const issued = same.filter((l) => l.issued === true);
-  const pick = issued.length ? best(issued) : best(same);
-  return { url: pick.url, server: pick.server, sendable: pick.issued === true };
+  // The same place more than once: the exact one, else the most complete.
+  const pick = same.find((l) => l.url === url) ?? [...same].sort((a, b) => b.url.length - a.url.length)[0];
+  // Every record of the place has to carry the permission: one that came without it, from
+  // any tool of the chain, at any time, and nothing is sent there.
+  return { url: pick.url, server: pick.server, sendable: same.every((l) => l.issued === true) };
 }
 
 /** The connection that gave the address `url` points at, if any. */
