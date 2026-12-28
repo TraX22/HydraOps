@@ -67,7 +67,18 @@ const PLAIN_HOST = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 const PLAIN_PREFIX = /^(\/[A-Za-z0-9._~-]+)+\/$/;
 // Storage where every customer's files are under the same host name, apart only by the first
 // part of the path: a host of this kind says nothing by itself, so it is named with its path.
-const SHARED_STORAGE = /^(s3([.-][a-z0-9-]+)*\.amazonaws\.com(\.cn)?|storage\.googleapis\.com|storage\.cloud\.google\.com|[a-z0-9-]+\.digitaloceanspaces\.com|s3\.[a-z0-9-]+\.backblazeb2\.com|s3\.[a-z0-9-]+\.wasabisys\.com|oss-[a-z0-9-]+\.aliyuncs\.com|cos\.[a-z0-9-]+\.myqcloud\.com)$/;
+function isSharedStorage(host: string): boolean {
+  const labels = host.split(".");
+  const tail = (n: number) => labels.slice(-n).join(".");
+  // The first label is the service, not a bucket: s3, s3-<region>, s3.<region>…
+  if (tail(2) === "amazonaws.com" || tail(3) === "amazonaws.com.cn") return labels[0] === "s3" || labels[0].startsWith("s3-");
+  if (host === "storage.googleapis.com" || host === "storage.cloud.google.com") return true;
+  if (tail(2) === "digitaloceanspaces.com") return labels.length === 3;
+  if (tail(2) === "backblazeb2.com" || tail(2) === "wasabisys.com") return labels[0] === "s3";
+  if (tail(2) === "aliyuncs.com") return labels.length === 3 && labels[0].startsWith("oss-");
+  if (tail(2) === "myqcloud.com") return labels[0] === "cos";
+  return false;
+}
 
 const partsOf = (entry: string): { host: string; prefix: string } => { const at = entry.indexOf("/"); return at < 0 ? { host: entry, prefix: "" } : { host: entry.slice(0, at), prefix: entry.slice(at) }; };
 
@@ -81,7 +92,7 @@ export function isUploadHost(h: unknown): h is string {
   const { host, prefix } = partsOf(h);
   if (host.length > 253 || !PLAIN_HOST.test(host) || host.includes("xn--")) return false;
   if (prefix && (!PLAIN_PREFIX.test(prefix) || prefix.includes("/../") || prefix.includes("/./"))) return false;
-  return !!prefix || !SHARED_STORAGE.test(host);
+  return !!prefix || !isSharedStorage(host);
 }
 
 /**
