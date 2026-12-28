@@ -282,6 +282,9 @@ export function setupToolsOnDemand(opts: {
   stablePreload?: string[];
   /** What the chat's previous task handed on (its `carry`, or the tools it called): preloaded unless the message names a connection they are not from. */
   previousTask?: string[];
+  /** This task continues the previous one after the user's decision: the same piece of work, so
+   *  everything it handed on stays, whatever connection the text of the continuation names. */
+  continues?: boolean;
   /** How many tools this task takes from the previous one and hands on (CARRY_MAX; fewer for a local model). */
   carryMax?: number;
   minTools?: number;
@@ -294,7 +297,10 @@ export function setupToolsOnDemand(opts: {
   const named = new Set(namedGroups(index, opts.text ?? ""));
   // "Mirá el modelo en Blender" after a ComfyUI task: the ComfyUI tools stay out.
   const carryMax = Math.max(0, opts.carryMax ?? CARRY_MAX);
-  const previous = (opts.previousTask ?? []).filter((n) => !named.size || named.has(groupOf.get(n) ?? "")).slice(0, carryMax);
+  // A continuation is not a new subject: its text names the tool that was just decided, and
+  // that must not drop the other tools the work was using (the one that saves the file a
+  // connection just linked to, for one).
+  const previous = (opts.previousTask ?? []).filter((n) => opts.continues || !named.size || named.has(groupOf.get(n) ?? "")).slice(0, carryMax);
   const loader = createToolLoader(index, [...ALWAYS_LOADED, ...(opts.stablePreload ?? []), ...(opts.preload ?? []), ...previous, ...preloadFromText(index, opts.text ?? "")],
     { carry: { max: carryMax, except: [...ALWAYS_LOADED, ...(opts.stablePreload ?? [])] } });
   // What every task of this agent in this chat starts with, whatever came before or is asked.

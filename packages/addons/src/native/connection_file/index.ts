@@ -183,7 +183,8 @@ export const connectionFileTool: HydraTool = {
     return args.action === "send" ? { sensitive: true, approval: "always" } : { readsExternal: true };
   },
   description:
-    "A file's exact size in bytes; send it to, or save one from, an address a connection gave. " +
+    "Put the file of a link a connection gave under your reply; send it a file; a file's size. " +
+    "The way to leave in the chat a file a connection delivers as a link (a model, a document), instead of pasting a link that expires. " +
     "For a service that takes or delivers files through addresses: an upload address for a picture, a download link of a finished model or document. " +
     "info: the exact size in bytes and the type of a file of this task (an attachment too); a service asks for them before it gives an upload address, so call it first and never guess a size. " +
     "save: brings the link's file into this task; the user gets it under your reply (a 3D model opens in the viewer), so save it instead of pasting a link that expires. Free, not held for approval. " +
