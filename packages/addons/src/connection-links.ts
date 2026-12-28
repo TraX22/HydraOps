@@ -64,20 +64,39 @@ export function linksIn(result: unknown): string[] {
 }
 
 const PLAIN_HOST = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
+const PLAIN_PREFIX = /^(\/[A-Za-z0-9._~-]+)+\/$/;
+// Storage where every customer's files are under the same host name, apart only by the first
+// part of the path: a host of this kind says nothing by itself, so it is named with its path.
+const SHARED_STORAGE = /^(s3([.-][a-z0-9-]+)*\.amazonaws\.com(\.cn)?|storage\.googleapis\.com|storage\.cloud\.google\.com|[a-z0-9-]+\.digitaloceanspaces\.com|s3\.[a-z0-9-]+\.backblazeb2\.com|s3\.[a-z0-9-]+\.wasabisys\.com|oss-[a-z0-9-]+\.aliyuncs\.com|cos\.[a-z0-9-]+\.myqcloud\.com)$/;
 
-/** A host as `uploadHosts` takes it: a plain name in lower case, no port, no other spelling. */
-export const isUploadHost = (h: unknown): h is string => typeof h === "string" && h.length <= 253 && PLAIN_HOST.test(h) && !h.includes("xn--");
+const partsOf = (entry: string): { host: string; prefix: string } => { const at = entry.indexOf("/"); return at < 0 ? { host: entry, prefix: "" } : { host: entry.slice(0, at), prefix: entry.slice(at) }; };
+
+/**
+ * An entry as `uploadHosts` takes it: a plain host name in lower case (no port, no wildcard,
+ * no other spelling), alone or followed by the folder the uploads go under ("host/bucket/").
+ * A host of shared storage is taken only with its folder.
+ */
+export function isUploadHost(h: unknown): h is string {
+  if (typeof h !== "string" || h.length > 400) return false;
+  const { host, prefix } = partsOf(h);
+  if (host.length > 253 || !PLAIN_HOST.test(host) || host.includes("xn--")) return false;
+  if (prefix && (!PLAIN_PREFIX.test(prefix) || prefix.includes("/../") || prefix.includes("/./"))) return false;
+  return !!prefix || !SHARED_STORAGE.test(host);
+}
 
 /**
  * Whether an address is on one of the hosts a file may be uploaded to: the same name, written
- * plainly in the address itself, on the default port, with no user in it.
+ * plainly in the address itself, on the default port, with no user in it, and under the
+ * entry's folder when it names one (the path is compared as the address carries it, with no
+ * escapes undone: one written another way is not under it).
  */
 export function onUploadHost(url: string, hosts: readonly string[] | undefined): boolean {
   if (!hosts?.length) return false;
   try {
     const u = new URL(url);
     const written = /^https:\/\/([^\/?#]+)/i.exec(url)?.[1]?.toLowerCase();
-    return u.protocol === "https:" && !u.port && !u.username && !u.password && written === u.hostname && isUploadHost(u.hostname) && hosts.includes(u.hostname);
+    if (u.protocol !== "https:" || u.port || u.username || u.password || written !== u.hostname) return false;
+    return hosts.some((entry) => { if (!isUploadHost(entry)) return false; const { host, prefix } = partsOf(entry); return host === u.hostname && (!prefix || u.pathname.startsWith(prefix)); });
   } catch { return false; }
 }
 
