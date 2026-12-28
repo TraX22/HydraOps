@@ -8,7 +8,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
  *
  * Issued is a fixed rule with two halves, both written in the connection's own entry by the
  * user or by a preset they installed: the address came from a tool named in `uploadTools`,
- * and it is on a host named in `uploadHosts`. Nothing is worked out from what a tool or an
+ * and it is on a host, under a folder, named in `uploadHosts`. Nothing is worked out from what a tool or an
  * address looks like, and nothing has to be noticed for the rule to hold: an address on any
  * other host, from any other tool, or that is not in the record, is not sent to.
  *
@@ -65,16 +65,17 @@ export function linksIn(result: unknown): string[] {
 
 const PLAIN_HOST = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 const PLAIN_PREFIX = /^(\/[A-Za-z0-9._~-]+)+\/$/;
+
 // Storage where every customer's files are under the same host name, apart only by the first
-// part of the path: a host of this kind says nothing by itself, so it is named with its path.
+// part of the path. Not the rule (the rule is below: every entry says how much of the host it
+// means); only a stop for the commonest way of writing "the whole host" by mistake.
 function isSharedStorage(host: string): boolean {
   const labels = host.split(".");
   const tail = (n: number) => labels.slice(-n).join(".");
-  // The first label is the service, not a bucket: s3, s3-<region>, s3.<region>…
   if (tail(2) === "amazonaws.com" || tail(3) === "amazonaws.com.cn") return labels[0] === "s3" || labels[0].startsWith("s3-");
-  if (host === "storage.googleapis.com" || host === "storage.cloud.google.com") return true;
-  if (tail(2) === "digitaloceanspaces.com") return labels.length === 3;
-  if (tail(2) === "backblazeb2.com" || tail(2) === "wasabisys.com") return labels[0] === "s3";
+  if (tail(2) === "googleapis.com" || host === "storage.cloud.google.com") return true;
+  if (tail(2) === "digitaloceanspaces.com" || tail(2) === "linodeobjects.com" || tail(2) === "vultrobjects.com") return labels.length === 3;
+  if (tail(2) === "backblazeb2.com" || tail(2) === "wasabisys.com" || tail(2) === "scw.cloud") return labels[0] === "s3";
   if (tail(2) === "aliyuncs.com") return labels.length === 3 && labels[0].startsWith("oss-");
   if (tail(2) === "myqcloud.com") return labels[0] === "cos";
   return false;
@@ -83,23 +84,25 @@ function isSharedStorage(host: string): boolean {
 const partsOf = (entry: string): { host: string; prefix: string } => { const at = entry.indexOf("/"); return at < 0 ? { host: entry, prefix: "" } : { host: entry.slice(0, at), prefix: entry.slice(at) }; };
 
 /**
- * An entry as `uploadHosts` takes it: a plain host name in lower case (no port, no wildcard,
- * no other spelling), alone or followed by the folder the uploads go under ("host/bucket/").
- * A host of shared storage is taken only with its folder.
+ * An entry as `uploadHosts` takes it. It always says how much of the host it means: the
+ * folder the uploads go under ("host/bucket/uploads/"), or the whole host, written on purpose
+ * with a bare slash ("host/"). A host name alone is not an entry, and the whole of a host
+ * known to be shared storage is not one either. The host is a plain name in lower case: no
+ * port, no wildcard, no other spelling.
  */
 export function isUploadHost(h: unknown): h is string {
   if (typeof h !== "string" || h.length > 400) return false;
   const { host, prefix } = partsOf(h);
   if (host.length > 253 || !PLAIN_HOST.test(host) || host.includes("xn--")) return false;
-  if (prefix && (!PLAIN_PREFIX.test(prefix) || prefix.includes("/../") || prefix.includes("/./"))) return false;
-  return !!prefix || !isSharedStorage(host);
+  if (prefix === "/") return !isSharedStorage(host);
+  return PLAIN_PREFIX.test(prefix) && !prefix.split("/").some((part) => part === "." || part === "..");
 }
 
 /**
  * Whether an address is on one of the hosts a file may be uploaded to: the same name, written
  * plainly in the address itself, on the default port, with no user in it, and under the
- * entry's folder when it names one (the path is compared as the address carries it, with no
- * escapes undone: one written another way is not under it).
+ * entry's folder. The path is taken as it will be requested, and one that could be read in
+ * two ways (a slash, a backslash or a dot hidden in an escape) is under no folder.
  */
 export function onUploadHost(url: string, hosts: readonly string[] | undefined): boolean {
   if (!hosts?.length) return false;
@@ -107,7 +110,9 @@ export function onUploadHost(url: string, hosts: readonly string[] | undefined):
     const u = new URL(url);
     const written = /^https:\/\/([^\/?#]+)/i.exec(url)?.[1]?.toLowerCase();
     if (u.protocol !== "https:" || u.port || u.username || u.password || written !== u.hostname) return false;
-    return hosts.some((entry) => { if (!isUploadHost(entry)) return false; const { host, prefix } = partsOf(entry); return host === u.hostname && (!prefix || u.pathname.startsWith(prefix)); });
+    const p = u.pathname;
+    if (/%2f|%5c|%2e|%25|\\/i.test(p) || p.split("/").some((part) => part === "." || part === "..")) return false;
+    return hosts.some((entry) => { if (!isUploadHost(entry)) return false; const { host, prefix } = partsOf(entry); return host === u.hostname && p.startsWith(prefix); });
   } catch { return false; }
 }
 

@@ -211,7 +211,7 @@ export function parsePreset(raw: unknown): { preset: ConnectionPreset } | { erro
     if (!Array.isArray(p.uploadHosts) || !p.uploadHosts.length || p.uploadHosts.length > 10) return { error: 'uploadHosts must list the hosts the upload addresses are on (with uploadTools)' };
     if (!uploadTools.length) return { error: 'uploadHosts needs uploadTools' };
     for (const host of p.uploadHosts) {
-      if (!isUploadHost(host) || uploadHosts.includes(host)) return { error: 'uploadHosts has a host that is not a plain name in lower case (shared storage is named with its folder: host/bucket/)' };
+      if (!isUploadHost(host) || uploadHosts.includes(host)) return { error: 'uploadHosts takes a plain host name in lower case with the folder of the uploads (host/folder/), or host/ for a whole host that is the service\'s own' };
       uploadHosts.push(host);
     }
   }
