@@ -63,6 +63,9 @@ export interface ToolContext {
   // Where the files the user attached are stored (storage/uploads): a tool resolves an
   // attachment the conversation names, the model never needs the folder itself.
   uploadsDir?: string;
+  // The folders of this task and of the tasks it continues: where the addresses their
+  // connections' tools gave are recorded (see connection-links.ts).
+  linkDirs?: string[];
   // The environment a connection (an MCP server entry) is configured with, by the server's
   // name: a native tool that works next to a connection reads the same address the user
   // set there instead of asking for it twice.

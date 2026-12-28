@@ -1,3 +1,4 @@
+import { noteConnectionLinks } from './connection-links.js';
 import type { AddonProblem } from './loader.js';
 import type { LoadedAddon } from './addon-manifest.js';
 import { harvestMediaFiles, connectionOrigins } from './harvest-files.js';
@@ -266,6 +267,8 @@ export class ToolRegistry {
               const c = ctx ?? context;
               const sent = local ? await resolveTaskPathsInArgs(args, { filesDir: c?.filesDir, uploadsDir: c?.uploadsDir, conversationFiles: c?.conversationFiles?.() }) : args;
               const r = await mt.execute(sent, ctx);
+              // The addresses the connection gave: connection_file takes no other.
+              await noteConnectionLinks(c?.filesDir, server, r);
               if (!c?.addResultFile) return r;
               await harvestMediaFiles(r, {
                 ...c,

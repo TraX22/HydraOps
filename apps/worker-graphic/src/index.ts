@@ -12,7 +12,7 @@ import { loadEnv, urlForLog, envFile, dataRoot, agentsDir, storageDir, logsDir, 
 
 loadDotenv({ path: envFile });
 
-import { createDb, processedEvents, tasks, agentConfigs, systemConfigs, workerStatus, recordToolUsage, recordSecurityEvents, createPendingAction, loadPendingAction, finishPendingAction, loadTaskActions, createContinuationTask, loadRecentChannelHistory, historyOptions, searchAgentTasks, isTaskCancelled, modelNeverAnswered, toolsNamedNotCalled, connectionsNamedNotCalled, linksCitedNotOpened, taskChainToolNames, lastTaskToolNames, taskChainAutoApproved, calendarAgendaBlock, isTimeZone, systemTimeZone, calendarTaskContext } from "@hydraops/db";
+import { taskChainIds, createDb, processedEvents, tasks, agentConfigs, systemConfigs, workerStatus, recordToolUsage, recordSecurityEvents, createPendingAction, loadPendingAction, finishPendingAction, loadTaskActions, createContinuationTask, loadRecentChannelHistory, historyOptions, searchAgentTasks, isTaskCancelled, modelNeverAnswered, toolsNamedNotCalled, connectionsNamedNotCalled, linksCitedNotOpened, taskChainToolNames, lastTaskToolNames, taskChainAutoApproved, calendarAgendaBlock, isTimeZone, systemTimeZone, calendarTaskContext } from "@hydraops/db";
 import { parseEnvelope, buildEnvelope } from "@hydraops/events";
 import { connectNats, ensureEventsStream, getJs, publishJson, subjectForType, createCancelRegistry } from "@hydraops/nats";
 import { and, desc, eq, ne } from "drizzle-orm";
@@ -357,6 +357,8 @@ async function runApprovedAction(actionId: string): Promise<void> {
       // approved download writes its progress note and reaches the configured ComfyUI, an
       // approved upload finds the task's files.
       ...taskFilesContext(storageDir, String(action.taskId), mcpServersConfigStr),
+      // The addresses the connections gave, in this task and in the ones it continues (connection_file).
+      linkDirs: (await taskChainIds(db, String(action.taskId)).catch(() => [String(action.taskId)])).map((id) => path.join(storageDir, "results", id)),
     },
   });
   if (!(await finishPendingAction(db, actionId, outcome.ok ? "executed" : "failed", outcome.result))) {
@@ -593,6 +595,8 @@ ${EXTERNAL_CONTENT_RULE}
       // comfy_workflows: where a prepared workflow and a collected result are written, where
       // the user's attachments are, and the address its connection is configured with.
       ...taskFilesContext(storageDir, String(taskId), mcpServersConfigStr),
+      // The addresses the connections gave, in this task and in the ones it continues (connection_file).
+      linkDirs: (await taskChainIds(db, String(taskId)).catch(() => [String(taskId)])).map((id) => path.join(storageDir, "results", id)),
       // Files a tool leaves for the user: stored with the result, shown in the chat.
       addResultFile: resultFiles.add, addResultView: resultViews.add,
       // Tools that take a file accept the conversation's recent files by the path the chat shows.
