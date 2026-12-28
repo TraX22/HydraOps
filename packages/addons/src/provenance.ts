@@ -30,6 +30,11 @@ export interface ToolRisk {
   /** With approval 'always': "approve for the rest of the task" covers the later calls of
    *  this tool in the task (a like after a like); without it, each call asks (a post). */
   taskApproval?: true;
+  /** A connection's tool that its entry names in `uploadTools`, with the hosts its entry names
+   *  in `uploadHosts`: a file may be sent to an address this tool returns on one of those hosts
+   *  (see connection-links.ts). Only ever set from the connection's entry: never worked out
+   *  from what the tool or the address looks like. */
+  uploadHosts?: string[];
   /** Why the tool is classified this way (shown in the security log). */
   basis?: 'declared' | 'annotations' | 'known-server' | 'configured' | 'unknown';
 }

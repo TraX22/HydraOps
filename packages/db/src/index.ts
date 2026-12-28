@@ -358,6 +358,18 @@ export function heldOutcomeNote(actions: { toolName: unknown; status: unknown }[
   return parts.length ? `[Note from HydraOps: ${parts.join(" ")} None of those calls ran.]` : "";
 }
 
+/** A task and the tasks it continues, newest first, up to 25 back. */
+export async function taskChainIds(db: any, taskId: string | null | undefined): Promise<string[]> {
+  const ids: string[] = [];
+  let id: string | null = taskId ? String(taskId) : null;
+  for (let hops = 0; id && hops < 25 && !ids.includes(id); hops++) {
+    ids.push(id);
+    const [t] = await db.select({ continuationOf: schema.tasks.continuationOf }).from(schema.tasks).where(eq(schema.tasks.id, id)).limit(1);
+    id = t?.continuationOf ? String(t.continuationOf) : null;
+  }
+  return ids;
+}
+
 /** The tools called by the tasks a task continues (their rounds and their held calls), up to 25 back. */
 export async function taskChainToolNames(db: any, continuationOf: string | null | undefined): Promise<string[]> {
   const names = new Set<string>();

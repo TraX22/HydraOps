@@ -65,6 +65,12 @@ export function progressRef(toolName: string, args: unknown): string | undefined
     const what = str('title') ?? str('id') ?? [str('from'), str('to')].filter(Boolean).join('→');
     return what ? clipRef(what) : undefined;
   }
+  if (toolName === 'connection_file') {
+    // The host, never the address: a signed address is a permission.
+    let host = ''; try { host = new URL(str('url') ?? '').host; } catch { /* no address */ }
+    const what = [str('action'), str('file') ?? str('name'), host && `(${host})`].filter(Boolean).join(' ');
+    return what ? clipRef(what) : undefined;
+  }
   if (toolName === 'make_pdf') {
     const what = str('filename') ?? str('title') ?? str('file');
     return what ? clipRef(what) : undefined;
