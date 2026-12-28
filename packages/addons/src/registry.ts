@@ -1,4 +1,5 @@
 import { noteConnectionLinks } from './connection-links.js';
+import { createRepeatSpacing } from './repeat-interval.js';
 import type { AddonProblem } from './loader.js';
 import type { LoadedAddon } from './addon-manifest.js';
 import { harvestMediaFiles, connectionOrigins } from './harvest-files.js';
@@ -241,8 +242,11 @@ export class ToolRegistry {
     };
     // Every tool leaves through instrumentTool, even with no sinks: it is where a long
     // result is capped (or vaulted) — the single exit point for size as well.
+    // The same call to a connection, repeated right after itself, waits a little (see repeat-interval.ts).
+    const spacing = createRepeatSpacing();
+    const unspaced = (t: HydraTool): HydraTool => ({ ...t, execute: (args: any, ctx?: ToolContext) => { spacing.other(); return t.execute(args, ctx); } });
     const finalize = (t: HydraTool, source: string) =>
-      instrumentTool(guardTool(bind(t)), source, sink, sourceSink, security, progress, vault);
+      instrumentTool(guardTool(source === 'mcp' ? spacing.spaced(bind(t)) : unspaced(bind(t))), source, sink, sourceSink, security, progress, vault);
 
     for (const name of allowedNames) {
       const nt = this.nativeTools.get(name);
