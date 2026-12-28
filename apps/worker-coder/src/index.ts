@@ -683,6 +683,7 @@ ${EXTERNAL_CONTENT_RULE}
       stablePreload: projectToolNames,
       preload: continuationOf ? (await loadTaskActions(db, continuationOf).catch(() => [] as any[])).map((a: any) => String(a.toolName)) : [],
       previousTask: await lastTaskToolNames(db, channel).catch(() => [] as string[]),
+      continues: !!continuationOf,
       carryMax: llmConfig.provider === "local" ? CARRY_MAX_LOCAL : CARRY_MAX,
     });
     if (onDemand) console.log(`[worker-coder] tools on demand: ${onDemand.loader.summary().total} in the index, ${onDemand.loader.active().length - 1} preloaded`);
