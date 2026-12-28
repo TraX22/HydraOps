@@ -268,10 +268,10 @@ export class ToolRegistry {
               const sent = local ? await resolveTaskPathsInArgs(args, { filesDir: c?.filesDir, uploadsDir: c?.uploadsDir, conversationFiles: c?.conversationFiles?.() }) : args;
               const r = await mt.execute(sent, ctx);
               // The addresses the connection gave: connection_file takes no other.
-              // A tool that only reads outside content returns somebody else's text: its addresses are
-              // marked, and nothing is sent to them.
+              // Only a tool that reads no outside content issues addresses of its own: a file is sent
+              // to those and to no other. Unclassified tools count as reading it.
               const risk = resolveToolRisk(mt, 'mcp', args);
-              await noteConnectionLinks(c?.filesDir, server, r, { args, reader: risk.readsExternal === true && risk.sensitive !== true && !risk.approval });
+              await noteConnectionLinks(c?.filesDir, server, r, { args, issuer: risk.readsExternal !== true && risk.basis !== 'unknown' });
               if (!c?.addResultFile) return r;
               await harvestMediaFiles(r, {
                 ...c,
