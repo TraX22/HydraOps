@@ -28,7 +28,7 @@ export interface McpServerStatus {
 }
 
 // --- Improved JSON Schema → Zod conversion ---
-function jsonSchemaToZod(jsonSchema: any): z.ZodType<any> {
+export function jsonSchemaToZod(jsonSchema: any): z.ZodType<any> {
   if (!jsonSchema || typeof jsonSchema !== 'object') return z.string();
 
   // Handle root-level non-object schemas
@@ -48,16 +48,52 @@ function jsonSchemaToZod(jsonSchema: any): z.ZodType<any> {
   return z.object(shape);
 }
 
-function convertType(val: any, required: string[], key?: string): z.ZodType<any> {
-  let zType: any = z.string();
-
-  if (val.enum && Array.isArray(val.enum)) {
-    // Enum support
-    if (val.enum.length === 1) {
-      zType = z.literal(val.enum[0]);
-    } else {
-      zType = z.enum(val.enum as [string, ...string[]]);
+/**
+ * A parameter that may also be null is written `type: ["null", "boolean"]`, or as an `anyOf` /
+ * `oneOf` of its type and null. Null only says "may be left out", which every optional
+ * parameter already is: the parameter is the other type. Read as text instead, a true/false
+ * or a number went to the server in quotes and was refused there.
+ */
+function withoutNull(val: any): any {
+  if (!val || typeof val !== 'object') return val;
+  if (Array.isArray(val.type)) {
+    const real = val.type.filter((t: unknown) => t !== 'null');
+    if (real.length === 1) return { ...val, type: real[0] };
+    // integer and number together are a number; anything wider stays text, as before.
+    if (real.length && real.every((t: unknown) => t === 'integer' || t === 'number')) return { ...val, type: 'number' };
+    const { type: _wide, ...rest } = val;
+    return rest;
+  }
+  const branches = val.anyOf ?? val.oneOf;
+  if (Array.isArray(branches)) {
+    const real = branches.filter((b: any) => b && typeof b === 'object' && b.type !== 'null');
+    if (real.length === 1 && real.length < branches.length) {
+      const { anyOf: _a, oneOf: _o, ...rest } = val;
+      return withoutNull({ ...real[0], ...rest });
     }
+  }
+  return val;
+}
+
+function convertType(raw: any, required: string[], key?: string): z.ZodType<any> {
+  let zType: any = z.string();
+  const val = withoutNull(raw) ?? {};
+  // The values left once null is taken out of an enum that allowed it.
+  const options: unknown[] | null = Array.isArray(val.enum) ? val.enum.filter((v: unknown) => v !== null) : null;
+
+  if (options && options.length && options.every((v) => typeof v === 'string')) {
+    // Enum support
+    if (options.length === 1) {
+      zType = z.literal(options[0] as string);
+    } else {
+      zType = z.enum(options as [string, ...string[]]);
+    }
+  } else if (options && options.length && options.every((v) => typeof v === 'number')) {
+    // A choice among numbers stays a number (the description names the choices): written as a
+    // union it becomes an anyOf, which some local parsers cannot read.
+    zType = z.number();
+  } else if (options && options.length && options.every((v) => typeof v === 'boolean')) {
+    zType = z.boolean();
   } else if (val.type === 'string') {
     zType = z.string();
   } else if (val.type === 'number' || val.type === 'integer') {
@@ -89,8 +125,10 @@ function convertType(val: any, required: string[], key?: string): z.ZodType<any>
     zType = zType.optional();
   }
 
-  if (val.description) {
-    zType = zType.describe(val.description);
+  const numbers = options && options.length > 1 && options.every((v) => typeof v === 'number') ? `One of: ${options.join(', ')}.` : '';
+  const description = [typeof val.description === 'string' ? val.description : '', numbers].filter(Boolean).join(' ');
+  if (description) {
+    zType = zType.describe(description);
   }
 
   if (key && !required.includes(key)) {
