@@ -36,6 +36,9 @@ export type ToolUsageSink = (toolName: string, source: string, status: 'ok' | 'b
  */
 const NO_VAULT_CAP = 8_000;
 
+/** The native tool an agent gets with a connection that may be sent files. */
+const UPLOAD_COMPANION = 'connection_file';
+
 function instrumentTool(t: HydraTool, source: string, sink?: ToolUsageSink, sourceSink?: ToolSourceSink, security?: TaskSecurity, progress?: ToolProgressSink, vault?: TaskVault): HydraTool {
   return {
     ...t,
@@ -167,6 +170,12 @@ export class ToolRegistry {
       }
       allowed.push(t);
     }
+    // A connection that may be sent files (its entry names uploadTools and uploadHosts) brings
+    // connection_file with it: its upload address reaches the agent with the credential struck
+    // out, and that tool is the only way to use it. Sending still asks the user every time,
+    // and the tool switched off in Add-ons stays off.
+    if (!allowed.includes(UPLOAD_COMPANION) && this.nativeTools.has(UPLOAD_COMPANION) && !this.nativeTools.get(UPLOAD_COMPANION)!.scope
+      && allowed.some((n) => { const risk = this.mcpManager.mcpTools.get(n)?.risk; return typeof risk === 'object' && !!risk?.uploadHosts?.length; })) allowed.push(UPLOAD_COMPANION);
     // A connection tool that an allowed native tool replaces is left out.
     const superseded = new Set(allowed.flatMap((n) => this.nativeTools.get(n)?.supersedes ?? []));
     return superseded.size ? allowed.filter((n) => !superseded.has(n)) : allowed;
