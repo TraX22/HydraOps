@@ -35,6 +35,8 @@ export interface ConnectionPreset {
   secrets?: ConnectionSecretInfo[];
   requires: { launcher: PresetLauncher; notes: string[]; setup: { run?: string; then?: string }[] };
   toolRisk: Record<string, McpToolClass>;
+  /** The tools that give an address to upload a file to (see connection-links.ts). */
+  uploadTools?: string[];
   /** The line an agent's tools.md needs to get every tool of this connection. */
   toolsMd: string;
   tips: string[];
@@ -191,6 +193,18 @@ export function parsePreset(raw: unknown): { preset: ConnectionPreset } | { erro
     }
   }
 
+  // The tools whose addresses a file may be sent to: each one classified here, and not as one
+  // that brings in outside content.
+  const uploadTools: string[] = [];
+  if (p.uploadTools !== undefined) {
+    if (!Array.isArray(p.uploadTools) || p.uploadTools.length > 20) return { error: 'uploadTools must be a short list of tool names' };
+    for (const tool of p.uploadTools) {
+      if (typeof tool !== 'string' || !TOOL_RE.test(tool) || uploadTools.includes(tool)) return { error: 'uploadTools has a name that is not valid' };
+      if (!['acts', 'approve'].includes(toolRisk[tool])) return { error: `uploadTools.${tool} must be classified in toolRisk as acts or approve` };
+      uploadTools.push(tool);
+    }
+  }
+
   const req = p.requires && typeof p.requires === 'object' ? p.requires : {};
   const setup = (Array.isArray(req.setup) ? req.setup : []).slice(0, 6)
     .map((s: any) => ({ ...(str(s?.run, 200) ? { run: str(s.run, 200) } : {}), ...(str(s?.then, 400) ? { then: str(s.then, 400) } : {}) }))
@@ -209,6 +223,7 @@ export function parsePreset(raw: unknown): { preset: ConnectionPreset } | { erro
       ...(secrets.length ? { secrets } : {}),
       requires: { launcher, notes: strList(req.notes, 6, 300), setup },
       toolRisk,
+      ...(uploadTools.length ? { uploadTools } : {}),
       // Always derived: the gate matches an agent's line against the server's name.
       toolsMd: normServer(p.title),
       tips: strList(p.tips, 6, 300),
@@ -271,7 +286,9 @@ export function presetEntryHash(entry: any): string {
   const headers = entry?.headers && typeof entry.headers === 'object' && Object.keys(entry.headers).length ? [Object.keys(entry.headers).sort().map((k) => [k, entry.headers[k]])] : [];
   // And so does the sign-in: an entry without one keeps the hash it had.
   const signIn = entry?.auth === 'oauth' ? [['auth', 'oauth', typeof entry.scope === 'string' ? entry.scope : '']] : [];
-  return createHash('sha256').update(JSON.stringify([entry?.command ?? null, entry?.args ?? null, entry?.url ?? null, sorted, ...(entry?.cwd ? [entry.cwd] : []), ...headers, ...signIn])).digest('hex');
+  // And the tools a file may be sent through: an entry without them keeps the hash it had.
+  const uploads = Array.isArray(entry?.uploadTools) && entry.uploadTools.length ? [['uploadTools', [...entry.uploadTools].map(String).sort()]] : [];
+  return createHash('sha256').update(JSON.stringify([entry?.command ?? null, entry?.args ?? null, entry?.url ?? null, sorted, ...(entry?.cwd ? [entry.cwd] : []), ...headers, ...signIn, ...uploads])).digest('hex');
 }
 
 /**
@@ -292,6 +309,7 @@ export function presetServerEntry(preset: ConnectionPreset, previous?: any): Rec
     ...(Object.keys(env).length ? { env } : {}),
     switch: previous?.switch === 'off' ? 'off' : 'on',
     toolRisk: { ...preset.toolRisk },
+    ...(preset.uploadTools?.length ? { uploadTools: [...preset.uploadTools] } : {}),
     ...(preset.server.toolTimeoutSeconds ? { toolTimeoutSeconds: preset.server.toolTimeoutSeconds } : {}),
   };
   const marker: PresetMarker = { name: preset.name, version: preset.version, hash: presetEntryHash(entry) };

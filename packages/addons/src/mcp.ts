@@ -424,6 +424,17 @@ export function mcpServerDirs(configStr: string, serverName: string): string[] {
  * call the user approved later both build their context from here, so an approved call
  * (a model download, an upload) works on the same task folder and the same ComfyUI.
  */
+/**
+ * Whether a connection's entry names this tool as one that gives upload addresses: the only
+ * way an address becomes one a file may be sent to. The entry is written by the user or by a
+ * preset they installed; a server nobody reviewed never gets it, nor a tool that brings in
+ * outside content, whatever the entry says.
+ */
+export function namedAsUploadTool(config: unknown, toolName: string, classified: { readsExternal?: boolean; basis?: string }, unreviewed: boolean): boolean {
+  const list = (config as any)?.uploadTools;
+  return !unreviewed && Array.isArray(list) && list.includes(toolName) && classified.readsExternal !== true && classified.basis === 'configured';
+}
+
 export function taskFilesContext(storageDir: string, taskId: string, mcpServersConfigStr: string) {
   return {
     filesDir: path.join(storageDir, "results", taskId),
@@ -793,7 +804,12 @@ export class McpClientManager {
               continue;
             }
             for (const [, names] of others) names.delete(toolName);
-            const risk = classifyMcpTool(serverName, t.annotations, config.toolRisk?.[t.name], unreviewed);
+            const classified = classifyMcpTool(serverName, t.annotations, config.toolRisk?.[t.name], unreviewed);
+            // The tools whose addresses a file may be sent to are the ones the entry names, and no
+            // other: written by the user or by a preset they installed, never by a server nobody
+            // reviewed, and never for a tool that brings in outside content.
+            const uploads = namedAsUploadTool(config, t.name, classified, unreviewed);
+            const risk = uploads ? { ...classified, issuesAddresses: true as const } : classified;
             if (risk.basis === 'unknown') unclassified++;
             registered.add(toolName);
 
