@@ -17,7 +17,13 @@ const MAX_URL = 8000;
 const MAX_SCAN = 2_000_000;
 const URL_RE = /https:\/\/[^\s"'<>\\`^{}|]+/g;
 
-export interface ConnectionLink { url: string; server: string }
+export interface ConnectionLink {
+  url: string; server: string;
+  /** From a tool that only reads outside content (a search, a page reader): what it returns is
+   *  somebody else's text, so an address in it was not issued by the connection. A file may be
+   *  saved from it, as from any public page; nothing is sent to it. */
+  reader?: true;
+}
 
 /** Every https address in a tool's result, whole (a signed address is its query). */
 export function linksIn(result: unknown): string[] {
@@ -57,14 +63,22 @@ async function read(dir: string): Promise<ConnectionLink[]> {
 const writing = new Map<string, Promise<void>>();
 
 /** Records the addresses in a result of one of `server`'s tools, in the task's folder. */
-export function noteConnectionLinks(dir: string | undefined, server: string | undefined, result: unknown): Promise<void> {
+export function noteConnectionLinks(dir: string | undefined, server: string | undefined, result: unknown, from: { args?: unknown; reader?: boolean } = {}): Promise<void> {
   if (!dir || !server) return Promise.resolve();
-  const urls = linksIn(result);
+  // An address the call itself carried is the caller's, echoed back: the connection did not give it.
+  const sent = new Set(linksIn(from.args));
+  const urls = linksIn(result).filter((u) => !sent.has(u));
   if (!urls.length) return Promise.resolve();
   const next = (writing.get(dir) ?? Promise.resolve()).then(async () => {
     const have = await read(dir);
-    const known = new Set(have.map((l) => l.url));
-    for (const url of urls) if (!known.has(url)) { have.push({ url, server }); known.add(url); }
+    const known = new Map(have.map((l) => [l.url, l]));
+    for (const url of urls) {
+      const had = known.get(url);
+      // Once read out of outside content, an address stays so, whoever repeats it later.
+      if (had) { if (from.reader && !had.reader) had.reader = true; continue; }
+      const link: ConnectionLink = from.reader ? { url, server, reader: true } : { url, server };
+      have.push(link); known.set(url, link);
+    }
     const file = path.join(dir, FILE);
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, JSON.stringify(have.slice(-MAX_LINKS)), { mode: 0o600 });
@@ -83,17 +97,19 @@ const placeOf = (url: string): string | null => { try { const u = new URL(url); 
  * `?` is ever sent anywhere.
  */
 export async function connectionLink(dirs: (string | undefined)[] | undefined, url: string): Promise<ConnectionLink | undefined> {
+  // Every record of the chain is read before choosing: one of them may say the place came from outside content.
   const place = placeOf(url);
   if (!place) return undefined;
+  let found: ConnectionLink | undefined; let reader = false;
   for (const dir of dirs ?? []) {
     if (!dir) continue;
     await writing.get(dir);
     const same = (await read(dir)).filter((l) => placeOf(l.url) === place);
-    if (!same.length) continue;
+    if (same.some((l) => l.reader)) reader = true;
     // The same place more than once: the exact one, else the most complete, the latest first.
-    return same.find((l) => l.url === url) ?? same.reverse().sort((a, b) => b.url.length - a.url.length)[0];
+    found ??= same.find((l) => l.url === url) ?? same.reverse().sort((a, b) => b.url.length - a.url.length)[0];
   }
-  return undefined;
+  return found && (reader ? { ...found, reader: true } : found);
 }
 
 /** The connection that gave the address `url` points at, if any. */

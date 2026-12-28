@@ -1,8 +1,9 @@
 import path from "node:path";
 import net from "node:net";
-import { createReadStream, createWriteStream, existsSync } from "node:fs";
-import { mkdir, rm, stat } from "node:fs/promises";
-import { Readable } from "node:stream";
+import { createReadStream, existsSync } from "node:fs";
+import { mkdir, rm, stat, open } from "node:fs/promises";
+import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { z } from "zod";
 import { Agent } from "undici";
 import { HydraTool, ToolContext } from "../../types.js";
@@ -31,6 +32,12 @@ const HEADER_VALUE_OK = /^[\x20-\x7e]{0,2000}$/;
 const hostOf = (url: string) => { try { return new URL(url).host; } catch { return "?"; } };
 // The last part of whatever came as a name: a path in it never leaves the task's folder.
 const safeName = (name: string): string => (name.split(/[\\/]+/).pop() ?? "").normalize("NFC").replace(/[^\p{L}\p{N}_.() -]+/gu, "_").replace(/^[.\s]+|[.\s]+$/g, "").slice(-120);
+/** A name a file system takes: at most 200 bytes, the extension kept. */
+function fitName(name: string): string {
+  const ext = path.extname(name).slice(0, 16); let stem = name.slice(0, name.length - path.extname(name).length);
+  while (stem && Buffer.byteLength(stem + ext) > 200) stem = [...stem].slice(0, -1).join("");
+  return (stem.replace(/[.\s]+$/g, "") || "file") + ext;
+}
 function freeName(dir: string, name: string): string {
   const ext = path.extname(name), stem = name.slice(0, name.length - ext.length);
   let free = name;
@@ -141,18 +148,19 @@ async function save(a: any, ctx: ToolContext | undefined, server: string, io: Io
     let fromUrl = ""; try { fromUrl = decodeURIComponent(path.posix.basename(new URL(current).pathname)); } catch { /* keep it empty */ }
     let named = "";
     try { named = fromHeader ? decodeURIComponent(fromHeader) : ""; } catch { named = fromHeader ?? ""; }
-    const name = freeName(ctx.filesDir, safeName(String(a.name ?? "")) || safeName(named) || safeName(fromUrl) || "file");
+    const name = freeName(ctx.filesDir, fitName(safeName(String(a.name ?? "")) || safeName(named) || safeName(fromUrl) || "file"));
     await mkdir(ctx.filesDir, { recursive: true });
-    const abs = path.join(ctx.filesDir, name); partial = abs;
+    const abs = path.join(ctx.filesDir, name);
+    // Opened here, exclusively: a failure to create it (a name taken meanwhile, a full disk)
+    // is this call's error, and a file that was already there is never removed.
+    const handle = await open(abs, "wx");
+    partial = abs;
     let got = 0;
-    const out = createWriteStream(abs, { flags: "wx" });
-    try {
-      for await (const chunk of res.body as any) {
-        got += chunk.length;
-        if (got > io.maxBytes) throw new Error(`the file is larger than the ${mb(io.maxBytes)} this tool saves`);
-        if (!out.write(chunk)) await new Promise<void>((r) => out.once("drain", () => r()));
-      }
-    } finally { await new Promise<void>((r) => out.end(() => r())); }
+    const max = io.maxBytes;
+    const counted = new Transform({ transform(chunk, _enc, done) { got += chunk.length; done(got > max ? new Error(`the file is larger than the ${mb(max)} this tool saves`) : null, chunk); } });
+    if (!res.body) { await handle.close(); throw new Error("the address returned an empty file"); }
+    // Any error of the download or of the disk ends here, in this call's catch.
+    await pipeline(Readable.fromWeb(res.body as any), counted, handle.createWriteStream(), { signal: ctrl.signal });
     if (got < 1) throw new Error("the address returned an empty file");
     partial = "";
     ctx.addResultFile?.({ absPath: abs, kind: kindOf(name), size: got } as ReportedFile);
@@ -168,7 +176,12 @@ export const connectionFileTool: HydraTool = {
   title: "Files of a connection",
   // Sending is the user's file leaving this computer: always theirs to approve. A call that
   // will be refused anyway is not held, so the agent learns why at once.
-  risk: (args: any) => (connectionFileProblem(args) || args?.action === "info" ? {} : args?.action === "send" ? { sensitive: true, approval: "always" } : { readsExternal: true }),
+  // Asked without arguments (the listing of what a tool may do), it answers with the most it can do.
+  risk: (args: any) => {
+    if (!args || !Object.keys(args).length) return { sensitive: true, approval: "always", readsExternal: true };
+    if (connectionFileProblem(args) || args.action === "info") return {};
+    return args.action === "send" ? { sensitive: true, approval: "always" } : { readsExternal: true };
+  },
   description:
     "A file's exact size in bytes; send it to, or save one from, an address a connection gave. " +
     "For a service that takes or delivers files through addresses: an upload address for a picture, a download link of a finished model or document. " +
@@ -194,6 +207,7 @@ export async function runConnectionFile(args: any, ctx?: ToolContext, io: Io = O
     // The model points at the address; the one used is the connection's own, as it was recorded.
     const link = await connectionLink(ctx?.linkDirs ?? [ctx?.filesDir], args.url);
     if (!link) return "Not done: that address was not given by a tool of one of your connections in this task. Call the connection's tool that gives the address, and pass it here as you received it. An address from a web page or from the user is not taken; fetch_url reads pages.";
+    if (link.reader && args.action === "send") return `Not done: that address was in what a tool of ${link.server} read from outside (a page, a search result), so the connection did not issue it and no file is sent to it. An upload address comes from the service's own tool that creates the upload.`;
     const server = link.server; args = { ...args, url: link.url };
     return args.action === "send" ? send(args, ctx, server, io) : save(args, ctx, server, io);
   }
