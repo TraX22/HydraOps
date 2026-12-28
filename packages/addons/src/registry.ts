@@ -268,8 +268,9 @@ export class ToolRegistry {
               const sent = local ? await resolveTaskPathsInArgs(args, { filesDir: c?.filesDir, uploadsDir: c?.uploadsDir, conversationFiles: c?.conversationFiles?.() }) : args;
               const r = await mt.execute(sent, ctx);
               // The addresses the connection gave: connection_file takes no other.
-              // A file is sent only to an address from a tool the connection's entry names in uploadTools.
-              await noteConnectionLinks(c?.filesDir, server, r, { args, issuer: resolveToolRisk(mt, 'mcp', args).issuesAddresses === true });
+              // A file is sent only to an address from a tool the connection's entry names in
+              // uploadTools, on a host it names in uploadHosts.
+              await noteConnectionLinks(c?.filesDir, server, r, { uploadHosts: resolveToolRisk(mt, 'mcp', args).uploadHosts });
               if (!c?.addResultFile) return r;
               await harvestMediaFiles(r, {
                 ...c,

@@ -6,11 +6,11 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
  * out, a download link of a finished file. `connection_file` saves a file from an address
  * only when it is here, and sends a file only to one marked ISSUED.
  *
- * Issued is a permission somebody gave, not something worked out from what a tool looks
- * like: the address came from a tool that the connection's own entry names in `uploadTools`
- * (the user wrote it, or a preset they installed did). It is a list of what is allowed and
- * nothing else: an address that is not on it, a record that was not written or cannot be
- * read, a tool nobody named, all end the same way, with nothing sent.
+ * Issued is a fixed rule with two halves, both written in the connection's own entry by the
+ * user or by a preset they installed: the address came from a tool named in `uploadTools`,
+ * and it is on a host named in `uploadHosts`. Nothing is worked out from what a tool or an
+ * address looks like, and nothing has to be noticed for the rule to hold: an address on any
+ * other host, from any other tool, or that is not in the record, is not sent to.
  *
  * Kept in the task's own folder, since the call that receives an address and the call that
  * uses it are often in different runs: an approved call runs outside its task, and the task
@@ -25,7 +25,7 @@ const URL_RE = /https:\/\/[^\s"'<>\\`^{}|]+/g;
 
 export interface ConnectionLink {
   url: string; server: string;
-  /** Returned by a tool the connection's entry names in `uploadTools`: a file may be sent to it. */
+  /** From a tool named in `uploadTools`, on a host named in `uploadHosts`: a file may be sent to it. */
   issued?: true;
 }
 /** A link as `connection_file` may use it. */
@@ -63,33 +63,22 @@ export function linksIn(result: unknown): string[] {
   return [...out];
 }
 
-/**
- * The host of an address, only when it is written in its plain form already: lower case or
- * not, but with no other spelling of the same host (an international name, full-width
- * letters, another kind of dot). An address written any other way is never one to send to.
- */
-export function canonicalHost(url: string): string | null {
-  try {
-    const raw = /^https:\/\/([^\/?#]+)/i.exec(url)?.[1]?.toLowerCase();
-    const host = new URL(url).host;
-    return raw === host && /^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?$/.test(host) && !host.includes("xn--") ? host : null;
-  } catch { return null; }
-}
+const PLAIN_HOST = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 
-/** Whether the call's own arguments name this host, in a key or a value, however it is written. */
-function namedInArgs(host: string, args: unknown): boolean {
-  if (args === undefined || args === null) return false;
-  let text: string;
-  try { text = JSON.stringify(args) ?? ""; } catch { return true; }
-  // Every spelling brought to one: compatibility forms, the other dots, invisible characters,
-  // and percent escapes, each decoded on its own so that a stray % stops nothing.
-  const fold = (t: string) => t.normalize("NFKC").replace(/[\u3002\uFF0E\uFF61]/g, ".").replace(/[\u00AD\u200B-\u200D\u2060\uFEFF]/g, "").toLowerCase();
-  let plain = fold(text);
-  for (let i = 0; i < 3; i++) plain = fold(plain.replace(/(?:%[0-9a-f]{2})+/gi, (m) => { try { return decodeURIComponent(m); } catch { return m; } }));
-  const name = host.toLowerCase().replace(/:\d+$/, "").replace(/\.$/, "");
-  // An international name in the arguments is compared in the form an address carries it.
-  const puny = [...plain.matchAll(/[^\s"'\\/:@?#,{}\[\]]+\.[^\s"'\\/:@?#,{}\[\]]+/g)].some((m) => { try { return new URL(`https://${m[0]}`).hostname === name; } catch { return false; } });
-  return !name || text.toLowerCase().includes(name) || plain.includes(name) || puny;
+/** A host as `uploadHosts` takes it: a plain name in lower case, no port, no other spelling. */
+export const isUploadHost = (h: unknown): h is string => typeof h === "string" && h.length <= 253 && PLAIN_HOST.test(h) && !h.includes("xn--");
+
+/**
+ * Whether an address is on one of the hosts a file may be uploaded to: the same name, written
+ * plainly in the address itself, on the default port, with no user in it.
+ */
+export function onUploadHost(url: string, hosts: readonly string[] | undefined): boolean {
+  if (!hosts?.length) return false;
+  try {
+    const u = new URL(url);
+    const written = /^https:\/\/([^\/?#]+)/i.exec(url)?.[1]?.toLowerCase();
+    return u.protocol === "https:" && !u.port && !u.username && !u.password && written === u.hostname && isUploadHost(u.hostname) && hosts.includes(u.hostname);
+  } catch { return false; }
 }
 
 async function read(dir: string): Promise<ConnectionLink[]> {
@@ -104,23 +93,21 @@ const writing = new Map<string, Promise<void>>();
 
 /**
  * Records the addresses in a result of one of `server`'s tools, in the task's folder.
- * `issuer`: the connection's entry names this tool in `uploadTools`. Even then, an address
- * on a host the call itself named is not issued: the tool gave back what it was handed.
+ * `uploadHosts`: given only for a tool the connection's entry names in `uploadTools`; an
+ * address of its result that is on one of them is issued.
  */
-export function noteConnectionLinks(dir: string | undefined, server: string | undefined, result: unknown, from: { args?: unknown; issuer?: boolean } = {}): Promise<void> {
+export function noteConnectionLinks(dir: string | undefined, server: string | undefined, result: unknown, from: { uploadHosts?: readonly string[] } = {}): Promise<void> {
   if (!dir || !server) return Promise.resolve();
   const urls = linksIn(result);
   if (!urls.length) return Promise.resolve();
   const next = (writing.get(dir) ?? Promise.resolve()).then(async () => {
     const have = await read(dir);
-    const known = new Set(have.map((l) => l.url));
+    const known = new Set(have.map((l) => `${l.issued ? 1 : 0} ${l.url}`));
     for (const url of urls) {
-      // An address already recorded keeps what it was: one first seen without the permission
-      // does not gain it later.
-      if (known.has(url)) continue;
-      const host = canonicalHost(url);
-      const issued = from.issuer === true && host !== null && !namedInArgs(host, from.args);
-      have.push(issued ? { url, server, issued: true } : { url, server }); known.add(url);
+      const issued = onUploadHost(url, from.uploadHosts);
+      const key = `${issued ? 1 : 0} ${url}`;
+      if (known.has(key)) continue;
+      have.push(issued ? { url, server, issued: true } : { url, server }); known.add(key);
     }
     const file = path.join(dir, FILE); const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
     await mkdir(path.dirname(file), { recursive: true });
@@ -137,9 +124,9 @@ export function noteConnectionLinks(dir: string | undefined, server: string | un
  * the place (host and path); the address used is the recorded one, whole. So a signed address
  * works even though the model never holds it whole (the secret redaction strikes the key id
  * inside it), and nothing the model writes after the `?` is ever sent anywhere.
- * `sendable` only when every record of that place, in the whole chain, is marked issued.
+ * With `toSend`, only an issued record of that place is taken, and it is the one used.
  */
-export async function connectionLink(dirs: (string | undefined)[] | undefined, url: string): Promise<FoundLink | undefined> {
+export async function connectionLink(dirs: (string | undefined)[] | undefined, url: string, toSend = false): Promise<FoundLink | undefined> {
   const place = placeOf(url);
   if (!place) return undefined;
   const same: ConnectionLink[] = [];
@@ -150,10 +137,12 @@ export async function connectionLink(dirs: (string | undefined)[] | undefined, u
   }
   if (!same.length) return undefined;
   // The same place more than once: the exact one, else the most complete.
-  const pick = same.find((l) => l.url === url) ?? [...same].sort((a, b) => b.url.length - a.url.length)[0];
-  // Every record of the place has to carry the permission: one that came without it, from
-  // any tool of the chain, at any time, and nothing is sent there.
-  return { url: pick.url, server: pick.server, sendable: same.every((l) => l.issued === true) };
+  const best = (list: ConnectionLink[]) => list.find((l) => l.url === url) ?? [...list].sort((a, b) => b.url.length - a.url.length)[0];
+  const issued = same.filter((l) => l.issued === true);
+  // To send: an issued record or none. What another tool said of the same place is not used.
+  if (toSend) return issued.length ? { url: best(issued).url, server: best(issued).server, sendable: true } : { url: best(same).url, server: best(same).server, sendable: false };
+  const pick = best(same);
+  return { url: pick.url, server: pick.server, sendable: issued.length > 0 };
 }
 
 /** The connection that gave the address `url` points at, if any. */

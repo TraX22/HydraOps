@@ -6,6 +6,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { HydraTool } from "./types.js";
 import { classifyMcpTool } from "./provenance.js";
+import { isUploadHost } from './connection-links.js';
 import { redactSecrets } from "./guard.js";
 import path from "node:path";
 import { readFile, stat } from "node:fs/promises";
@@ -425,14 +426,18 @@ export function mcpServerDirs(configStr: string, serverName: string): string[] {
  * (a model download, an upload) works on the same task folder and the same ComfyUI.
  */
 /**
- * Whether a connection's entry names this tool as one that gives upload addresses: the only
- * way an address becomes one a file may be sent to. The entry is written by the user or by a
- * preset they installed; a server nobody reviewed never gets it, nor a tool that brings in
- * outside content, whatever the entry says.
+ * The hosts a file may be uploaded to through this tool, or null: the tool is named in the
+ * entry's `uploadTools` and the entry names hosts in `uploadHosts`. The only way an address
+ * becomes one a file may be sent to. The entry is written by the user or by a preset they
+ * installed; a server nobody reviewed never gets it, nor a tool that brings in outside
+ * content or that nobody classified, whatever the entry says.
  */
-export function namedAsUploadTool(config: unknown, toolName: string, classified: { readsExternal?: boolean; basis?: string }, unreviewed: boolean): boolean {
-  const list = (config as any)?.uploadTools;
-  return !unreviewed && Array.isArray(list) && list.includes(toolName) && classified.readsExternal !== true && classified.basis === 'configured';
+export function uploadHostsOf(config: unknown, toolName: string, classified: { readsExternal?: boolean; basis?: string }, unreviewed: boolean): string[] | null {
+  const tools = (config as any)?.uploadTools; const hosts = (config as any)?.uploadHosts;
+  if (unreviewed || !Array.isArray(tools) || !tools.includes(toolName) || !Array.isArray(hosts)) return null;
+  if (classified.readsExternal === true || classified.basis !== 'configured') return null;
+  const plain = hosts.filter(isUploadHost).slice(0, 20);
+  return plain.length ? plain : null;
 }
 
 export function taskFilesContext(storageDir: string, taskId: string, mcpServersConfigStr: string) {
@@ -805,11 +810,9 @@ export class McpClientManager {
             }
             for (const [, names] of others) names.delete(toolName);
             const classified = classifyMcpTool(serverName, t.annotations, config.toolRisk?.[t.name], unreviewed);
-            // The tools whose addresses a file may be sent to are the ones the entry names, and no
-            // other: written by the user or by a preset they installed, never by a server nobody
-            // reviewed, and never for a tool that brings in outside content.
-            const uploads = namedAsUploadTool(config, t.name, classified, unreviewed);
-            const risk = uploads ? { ...classified, issuesAddresses: true as const } : classified;
+            // A file is sent only through a tool the entry names, to a host the entry names.
+            const uploadHosts = uploadHostsOf(config, t.name, classified, unreviewed);
+            const risk = uploadHosts ? { ...classified, uploadHosts } : classified;
             if (risk.basis === 'unknown') unclassified++;
             registered.add(toolName);
 

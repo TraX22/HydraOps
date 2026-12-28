@@ -205,9 +205,9 @@ export async function runConnectionFile(args: any, ctx?: ToolContext, io: Io = O
     if (problem) return problem;
     if (args.action === "info") return info(args, ctx);
     // The model points at the address; the one used is the connection's own, as it was recorded.
-    const link = await connectionLink(ctx?.linkDirs ?? [ctx?.filesDir], args.url);
+    const link = await connectionLink(ctx?.linkDirs ?? [ctx?.filesDir], args.url, args.action === "send");
     if (!link) return "Not done: that address was not given by a tool of one of your connections in this task. Call the connection's tool that gives the address, and pass it here as you received it. An address from a web page or from the user is not taken; fetch_url reads pages.";
-    if (args.action === "send" && !link.sendable) return `Not done: no file is sent to that address. A file goes only to an address given by a tool that the ${link.server} connection names as one that gives upload addresses ("uploadTools" in the connection's entry, set by the user or by its preset), and not to one the call itself named. Tell the user which tool gave the address, so they can add it there; do not try another way to send the file.`;
+    if (args.action === "send" && !link.sendable) return `Not done: no file is sent to that address (${hostOf(link.url)}). A file goes only to an address from a tool the ${link.server} connection names in "uploadTools", on a host it names in "uploadHosts": both are in the connection's entry, set by the user or by its preset. Tell the user which tool gave the address and that host, so they can add them there; do not try another way to send the file.`;
     const server = link.server; args = { ...args, url: link.url };
     return args.action === "send" ? send(args, ctx, server, io) : save(args, ctx, server, io);
   }

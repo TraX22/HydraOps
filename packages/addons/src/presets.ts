@@ -10,6 +10,7 @@
  * preset, so it changes only when the user updates the preset.
  */
 import { SECRET_NAME_RE, isConnectionHeaderName, isConnectionHeaderValue, secretRefsIn, signInScopeOf, type ConnectionSecretInfo } from '@hydraops/config';
+import { isUploadHost } from './connection-links.js';
 import { createHash } from 'node:crypto';
 import { isMcpToolClass, type McpToolClass } from './provenance.js';
 
@@ -35,8 +36,9 @@ export interface ConnectionPreset {
   secrets?: ConnectionSecretInfo[];
   requires: { launcher: PresetLauncher; notes: string[]; setup: { run?: string; then?: string }[] };
   toolRisk: Record<string, McpToolClass>;
-  /** The tools that give an address to upload a file to (see connection-links.ts). */
+  /** The tools that give an address to upload a file to, and the hosts those addresses are on (see connection-links.ts). */
   uploadTools?: string[];
+  uploadHosts?: string[];
   /** The line an agent's tools.md needs to get every tool of this connection. */
   toolsMd: string;
   tips: string[];
@@ -204,6 +206,15 @@ export function parsePreset(raw: unknown): { preset: ConnectionPreset } | { erro
       uploadTools.push(tool);
     }
   }
+  const uploadHosts: string[] = [];
+  if (p.uploadHosts !== undefined || uploadTools.length) {
+    if (!Array.isArray(p.uploadHosts) || !p.uploadHosts.length || p.uploadHosts.length > 10) return { error: 'uploadHosts must list the hosts the upload addresses are on (with uploadTools)' };
+    if (!uploadTools.length) return { error: 'uploadHosts needs uploadTools' };
+    for (const host of p.uploadHosts) {
+      if (!isUploadHost(host) || uploadHosts.includes(host)) return { error: 'uploadHosts has a host that is not a plain name in lower case' };
+      uploadHosts.push(host);
+    }
+  }
 
   const req = p.requires && typeof p.requires === 'object' ? p.requires : {};
   const setup = (Array.isArray(req.setup) ? req.setup : []).slice(0, 6)
@@ -223,7 +234,7 @@ export function parsePreset(raw: unknown): { preset: ConnectionPreset } | { erro
       ...(secrets.length ? { secrets } : {}),
       requires: { launcher, notes: strList(req.notes, 6, 300), setup },
       toolRisk,
-      ...(uploadTools.length ? { uploadTools } : {}),
+      ...(uploadTools.length ? { uploadTools, uploadHosts } : {}),
       // Always derived: the gate matches an agent's line against the server's name.
       toolsMd: normServer(p.title),
       tips: strList(p.tips, 6, 300),
@@ -287,7 +298,8 @@ export function presetEntryHash(entry: any): string {
   // And so does the sign-in: an entry without one keeps the hash it had.
   const signIn = entry?.auth === 'oauth' ? [['auth', 'oauth', typeof entry.scope === 'string' ? entry.scope : '']] : [];
   // And the tools a file may be sent through: an entry without them keeps the hash it had.
-  const uploads = Array.isArray(entry?.uploadTools) && entry.uploadTools.length ? [['uploadTools', [...entry.uploadTools].map(String).sort()]] : [];
+  const uploads = (Array.isArray(entry?.uploadTools) && entry.uploadTools.length) || (Array.isArray(entry?.uploadHosts) && entry.uploadHosts.length)
+    ? [['uploadTools', [...(entry.uploadTools ?? [])].map(String).sort(), [...(Array.isArray(entry.uploadHosts) ? entry.uploadHosts : [])].map(String).sort()]] : [];
   return createHash('sha256').update(JSON.stringify([entry?.command ?? null, entry?.args ?? null, entry?.url ?? null, sorted, ...(entry?.cwd ? [entry.cwd] : []), ...headers, ...signIn, ...uploads])).digest('hex');
 }
 
@@ -309,7 +321,7 @@ export function presetServerEntry(preset: ConnectionPreset, previous?: any): Rec
     ...(Object.keys(env).length ? { env } : {}),
     switch: previous?.switch === 'off' ? 'off' : 'on',
     toolRisk: { ...preset.toolRisk },
-    ...(preset.uploadTools?.length ? { uploadTools: [...preset.uploadTools] } : {}),
+    ...(preset.uploadTools?.length && preset.uploadHosts?.length ? { uploadTools: [...preset.uploadTools], uploadHosts: [...preset.uploadHosts] } : {}),
     ...(preset.server.toolTimeoutSeconds ? { toolTimeoutSeconds: preset.server.toolTimeoutSeconds } : {}),
   };
   const marker: PresetMarker = { name: preset.name, version: preset.version, hash: presetEntryHash(entry) };
