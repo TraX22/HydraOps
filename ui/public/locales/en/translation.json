@@ -829,7 +829,7 @@
       "refresh": "Refresh",
       "hint": "A copy of what makes this installation yours: agents, skills, add-ons, users, settings and the database. One is made on its own before every update. Copies are kept outside the data folder, so they survive that folder being deleted or set up again. Putting a copy back restarts the app; the state before it is kept as a copy too.",
       "withStorage": "Include task files (uploads, results)",
-      "withKeys": "Include API keys",
+      "withKeys": "Include API keys and signed-in accounts",
       "make": "Make a copy",
       "making": "Making the copy…",
       "empty": "No copies yet.",

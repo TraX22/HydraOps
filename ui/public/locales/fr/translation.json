@@ -829,7 +829,7 @@
       "refresh": "Actualiser",
       "hint": "Une copie de ce qui fait de cette installation la vôtre : agents, skills, modules, utilisateurs, réglages et base de données. Une copie est faite d'elle-même avant chaque mise à jour. Les copies sont conservées hors du dossier de données : elles survivent si ce dossier est supprimé ou réinstallé. Restaurer une copie redémarre l'application ; l'état précédent est lui aussi conservé comme copie.",
       "withStorage": "Inclure les fichiers des tâches (envois, résultats)",
-      "withKeys": "Inclure les clés API",
+      "withKeys": "Inclure les clés API et les comptes connectés",
       "make": "Faire une copie",
       "making": "Copie en cours…",
       "empty": "Pas encore de copie.",

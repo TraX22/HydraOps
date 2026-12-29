@@ -829,7 +829,7 @@
       "refresh": "Atualizar",
       "hint": "Uma cópia do que torna esta instalação sua: agentes, skills, complementos, usuários, configurações e o banco de dados. Antes de cada atualização uma é feita sozinha. As cópias ficam fora da pasta de dados, então sobrevivem se essa pasta for apagada ou reinstalada. Restaurar uma cópia reinicia o app; o estado anterior também fica guardado como cópia.",
       "withStorage": "Incluir arquivos das tarefas (envios, resultados)",
-      "withKeys": "Incluir chaves de API",
+      "withKeys": "Incluir chaves de API e contas conectadas",
       "make": "Fazer uma cópia",
       "making": "Fazendo a cópia…",
       "empty": "Ainda não há cópias.",

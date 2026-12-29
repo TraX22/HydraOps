@@ -7,8 +7,8 @@
  *
  * A copy is a folder <backups>/<name>/ with a manifest.json and the items it holds: the
  * database, agents/, skills/, my_addons/, addon_data/, users/ and .env always; storage/ (uploads,
- * results, scenes; never the logs) and the keys (keys.json and chatgpt.json, which live
- * outside the data folder) only when asked. A folder, not an archive: nothing to unpack,
+ * results, scenes; never the logs) and the keys (keys.json and the account stores beside
+ * it, see KEY_FILES, which live outside the data folder) only when asked. A folder, not an archive: nothing to unpack,
  * the user can look inside, copy it elsewhere or delete it.
  *
  * Copies live OUTSIDE the data folder, in the user's own configuration folder
@@ -54,8 +54,13 @@ const DB_FILE = "db.sqlite3";
 const BASE_ITEMS = ["agents", "skills", "my_addons", "addon_data", "users", ".env"];
 const STORAGE_ITEM = "storage";
 const STORAGE_SKIP = new Set(["logs"]);
-// The encrypted stores. master.key is never copied: a backup must not carry the key that opens it.
-const KEY_FILES = ["keys.json", "chatgpt.json", "x.json"];
+// The encrypted stores: the API keys and every account the user signed in to (ChatGPT, X,
+// Gmail, Drive, and the connections that sign in, such as a remote MCP server). master.key is
+// never copied: a backup must not carry the key that opens it.
+// Left out on purpose: connections.json and addon-services.json (written again from the
+// database at every start), proxy.token (new at every start), docker-services.json (the state
+// of this machine's containers, not of the copy's) and the gwscli program (downloaded again).
+const KEY_FILES = ["keys.json", "chatgpt.json", "x.json", "gmail.json", "drive.json", "connection-signin.json"];
 const KEYS_ITEM = "keys";
 const KINDS = new Set(["manual", "before-update", "before-restore"]);
 const KEEP_AUTO = 5;
