@@ -31,7 +31,7 @@ import { GITHUB_KEY_MAX, addGithubKey, githubKeyIds, githubKeyOfProfile, githubK
 import { createRequire } from "node:module";
 import { resolveLatestRelease, type LatestFailure } from "./latest-release.js";
 import { changedAppFiles, STATUS_ARGS } from "./update-check.js";
-import { createPrintJobs, createPrintQueue, findPrintBrowser, printToPdf, NO_BROWSER_HELP, PRINT_LIMITS, type PrintImage } from "./print-pdf.js";
+import { createPrintJobs, createPrintQueue, findPrintBrowser, printToPdf, choosePrintEngine, type PrintResult, NO_BROWSER_HELP, PRINT_LIMITS, type PrintImage } from "./print-pdf.js";
 import { LmStudioError, lmStudioBase, listLmStudioModels, switchLmStudioModel, parseLmStudioContext } from "./lmstudio.js";
 import { healEgressNames, healServicePorts, hasWebServices, engineStatus, managedContainers, installedServices, serviceSecrets, recipeChanges, changeServiceRecipe, recipeForAgent, withKept, providedSettings, installService, updateService, serviceUpdatePreview, myRecipeFor, recipeShaOf, myRecipes, saveMyRecipe, deleteMyRecipe, installMyRecipe, installAgentRecipe, serviceConnection, serviceStartStop, serviceLogs, uninstallService, parseServiceManifest, ServiceError, SERVICE_ID_RE, type ServiceManifest, type EngineStatus, installsInProgress } from "./docker-services.js";
 import { mountDrive } from "./drive.js";
@@ -3363,7 +3363,7 @@ setTimeout(() => void tickCalendar(), Math.min(5_000, CALENDAR_TICK_MS)).unref()
 // tab, open an address); the tool's call waits for the shell's answer. Both ends are on this
 // machine, so the shell's endpoints accept loopback only. Without a shell polling, the tools
 // get 503 and fall back to fetch_url.
-type ShellRequest = { id: string; kind: "read" | "open" | "act"; args: unknown; resolve: (v: unknown) => void; reject: (e: Error & { code?: string }) => void; timer: NodeJS.Timeout };
+type ShellRequest = { id: string; kind: "read" | "open" | "act" | "print"; blob?: Buffer; claimed?: boolean; args: unknown; resolve: (v: unknown) => void; reject: (e: Error & { code?: string }) => void; timer: NodeJS.Timeout };
 const SHELL_ALIVE_MS = 45_000;
 const SHELL_POLL_MS = 25_000;
 const browserShell = {
@@ -3408,10 +3408,39 @@ api.post("/browser/shell/result", async (req, res) => {
   if (!pending) return res.json({ ok: false, error: "unknown_request" });
   browserShell.pending.delete(id);
   clearTimeout(pending.timer);
-  if (req.body?.ok) pending.resolve(req.body.result);
+  if (req.body?.ok) pending.resolve(pending.kind === "print" ? { ...(req.body.result ?? {}), pdf: pending.blob } : req.body.result);
   else pending.reject(Object.assign(new Error(String(req.body?.error || "the shell failed")), { code: String(req.body?.code || "failed") }));
   res.json({ ok: true });
 });
+
+// A printed document comes apart from its answer, as bytes: it can weigh more than an answer may.
+// Only for a print request that is waiting, and once.
+const printUpload = (req: express.Request) => { const p = browserShell.pending.get(String(req.params.id)); return p && p.kind === "print" && !p.blob && !p.claimed ? p : null; };
+api.post("/browser/shell/pdf/:id",
+  // Before a byte of the body is read: this machine only, and a print request that waits for
+  // its PDF and has not been sent one. Claimed here, so a second upload for it reads nothing.
+  (req, res, next) => {
+    if (!shellOnly(req, res)) return;
+    const pending = printUpload(req);
+    if (!pending) return void res.status(404).json({ ok: false, error: "unknown_request" });
+    pending.claimed = true;
+    next();
+  },
+  express.raw({ type: "application/pdf", limit: "256mb", inflate: false }),
+  (req, res) => {
+    browserShell.lastSeen = Date.now();
+    const pending = browserShell.pending.get(String(req.params.id));
+    if (!pending || !Buffer.isBuffer(req.body)) return void res.status(400).json({ ok: false, error: "no_pdf" });
+    pending.blob = req.body;
+    res.json({ ok: true });
+  });
+
+/** make_pdf on the desktop: the app prints the page with its own browser (apps/desktop/src/print-pdf.js). */
+async function printWithApp(url: string, landscape: boolean): Promise<PrintResult> {
+  const r = (await askShell("print", { url, landscape }, PRINT_LIMITS.timeoutMs + 15_000)) as { report?: PrintResult["report"]; pdf?: Buffer };
+  if (!r?.pdf || !r.report) throw new Error("the app returned no PDF");
+  return { pdf: r.pdf, report: r.report };
+}
 
 /** For the interface and the tools: is a shell here, and which tabs may be read. */
 // The three routes the tools and the interface use: loopback only (the workers run here) and the
@@ -3505,8 +3534,8 @@ api.post("/print/pdf", async (req, res) => {
     if (!real || !/\.(png|jpe?g|gif|webp)$/i.test(real)) return res.status(400).json({ error: "bad_image", message: `"${String(g?.ref ?? "").slice(0, 120)}" is not a picture of this installation` });
     images.push({ ref: g.ref.slice(0, 1000), absPath: real });
   }
-  const browser = findPrintBrowser();
-  if (!browser) return res.status(503).json({ error: "no_browser", message: NO_BROWSER_HELP[process.platform] ?? NO_BROWSER_HELP.linux });
+  const engine = choosePrintEngine({ named: !!process.env.HYDRA_PDF_BROWSER?.trim(), app: shellConnected(), browser: findPrintBrowser() });
+  if (!engine) return res.status(503).json({ error: "no_browser", message: NO_BROWSER_HELP[process.platform] ?? NO_BROWSER_HELP.linux });
   if (!existsSync(path.join(uiDir, "index.html"))) return res.status(503).json({ error: "no_ui", message: "the interface is not built on this installation" });
   const landscape = !!b.landscape;
   const ticket = printJobs.add({
@@ -3514,11 +3543,24 @@ api.post("/print/pdf", async (req, res) => {
     title: String(b.title ?? "").slice(0, 300), subtitle: typeof b.subtitle === "string" ? b.subtitle.slice(0, 300) : undefined,
   }, images);
   try {
-    const { pdf, report } = await printQueue(() => printToPdf(browser, `http://127.0.0.1:${port}/print/${ticket}`, { landscape }));
+    const page = `http://127.0.0.1:${port}/print/${ticket}`;
+    let by = engine.kind === "app" ? "HydraOps" : path.basename(engine.path);
+    const { pdf, report } = await printQueue(async () => {
+      if (engine.kind === "browser") return printToPdf(engine.path, page, { landscape });
+      try {
+        return await printWithApp(page, landscape);
+      } catch (e: any) {
+        // The app went away or could not print: a browser of the machine, if there is one.
+        if (!engine.fallback) throw e;
+        console.warn(`[api] make_pdf: the app did not print (${String(e?.message ?? e).slice(0, 200)}); using ${path.basename(engine.fallback)}`);
+        by = path.basename(engine.fallback);
+        return printToPdf(engine.fallback, page, { landscape });
+      }
+    });
     if (pdf.length < 200 || pdf.subarray(0, 5).toString("latin1") !== "%PDF-") return res.status(502).json({ error: "no_pdf", message: "the browser returned no PDF" });
     await writeFile(path.join(outDir, path.basename(out)), pdf);
-    console.log(`[api] make_pdf: ${Math.round(pdf.length / 1024)} KB, ${report.images - report.imagesFailed} of ${report.images} pictures, ${report.diagrams - report.diagramsFailed} of ${report.diagrams} diagrams, ${report.emojis} emojis, by ${path.basename(browser)}`);
-    res.json({ size: pdf.length, pages: (pdf.toString("latin1").match(/\/Type\s*\/Page(?![a-zA-Z])/g) ?? []).length, report, browser: path.basename(browser) });
+    console.log(`[api] make_pdf: ${Math.round(pdf.length / 1024)} KB, ${report.images - report.imagesFailed} of ${report.images} pictures, ${report.diagrams - report.diagramsFailed} of ${report.diagrams} diagrams, ${report.emojis} emojis, by ${by}`);
+    res.json({ size: pdf.length, pages: (pdf.toString("latin1").match(/\/Type\s*\/Page(?![a-zA-Z])/g) ?? []).length, report, browser: by });
   } catch (e: any) {
     const timeout = e?.message === "timeout";
     console.warn(`[api] make_pdf: ${timeout ? "the print page did not finish in time" : e?.message}`);
@@ -9112,6 +9154,8 @@ if (existsSync(path.join(uiDir, "index.html"))) {
       const ticket = /^\/print\/([0-9a-f]{64})$/.exec(req.path)?.[1];
       const pictures = ticket ? ` http://127.0.0.1:${port}/api/print/job/${ticket}/img/` : "";
       res.setHeader("Content-Security-Policy", `default-src 'self'; img-src${pictures} data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'`);
+      // A link in the document is not looked up ahead of a click that never comes.
+      res.setHeader("X-DNS-Prefetch-Control", "off");
     }
     res.sendFile(path.join(uiDir, "index.html"));
   });

@@ -184,7 +184,7 @@ const SUBMIT_FORM = (box) => `(() => {
  * @param {(msg: string) => void} o.log
  * @param {() => void} o.showPanel   asks the interface to open the panel (the agent opened a page)
  */
-function startBrowserBridge({ apiBase, panel, log, showPanel }) {
+function startBrowserBridge({ apiBase, panel, log, showPanel, printer }) {
   let stopped = false;
   let failures = 0;
   /** The poll in flight: aborted when the panel's state changes, so the API gets the new state at once. */
@@ -210,7 +210,19 @@ function startBrowserBridge({ apiBase, panel, log, showPanel }) {
     if (polling) polling.abort();
   }
 
+  /** A document for make_pdf: printed by a window nobody sees, and the PDF handed to the API apart from the answer. */
+  async function print(req) {
+    if (!printer) throw Object.assign(new Error("this shell does not print"), { code: "no_browser" });
+    const { pdf, report } = await printer(req.args || {});
+    const base = apiBase();
+    const res = await fetch(`${base}/browser/shell/pdf/${encodeURIComponent(req.id)}`, { method: "POST", headers: { "content-type": "application/pdf" }, body: pdf, signal: AbortSignal.timeout(30_000) });
+    if (!res.ok) throw new Error(`the PDF could not be handed over (${res.status})`);
+    return { report, size: pdf.length };
+  }
+
   async function handle(req) {
+    // Printing needs no panel: it has a window of its own.
+    if (req.kind === "print") return print(req);
     const p = panel();
     if (!p) throw Object.assign(new Error("the browser panel is not running"), { code: "no_browser" });
     if (req.kind === "read") return read(p, req.args || {});

@@ -67,6 +67,7 @@ const { initAutoUpdate, checkForUpdatesNow, checkQuietly, restartToInstall, getS
 const shellI18n = require("./i18n");
 const { BrowserPanel } = require("./browser-panel");
 const { startBrowserBridge } = require("./browser-bridge");
+const { printPage } = require("./print-pdf");
 
 // Language of the native menu and of the About window. It starts on the same default
 // as the UI (en) and follows `hydra_lang`: read from the renderer on load, and every
@@ -427,6 +428,8 @@ function createMainWindow(url) {
     panel: () => browserPanel,
     log: shellLog,
     showPanel: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("browser:open-panel"); },
+    // make_pdf: the document is printed by this app's own browser (see print-pdf.js).
+    printer: (args) => printPage(args, { apiBase: appUrl ? `${appUrl.replace(/\/$/, "")}/api` : "" }),
   });
   if (startInTray) {
     // No splash, no page yet: the interface loads the first time the window is opened.

@@ -103,6 +103,19 @@ export const NO_BROWSER_HELP: Record<string, string> = {
   linux: "Install Chromium or Google Chrome (for example: sudo apt install chromium), and a colour emoji font (fonts-noto-color-emoji)",
 };
 
+/**
+ * Who prints. The desktop app, when it is here, with its own browser: the same result on every
+ * computer, and nothing to install. Without it (HydraOps as a server), a browser of the machine.
+ * `HYDRA_PDF_BROWSER` is the user's own choice and is never second-guessed. `fallback`: the
+ * machine's browser, for when the app does not answer.
+ */
+export type PrintEngine = { kind: "app"; fallback: string | null } | { kind: "browser"; path: string } | null;
+export function choosePrintEngine(o: { named: boolean; app: boolean; browser: string | null }): PrintEngine {
+  if (o.named) return o.browser ? { kind: "browser", path: o.browser } : null;
+  if (o.app) return { kind: "app", fallback: o.browser };
+  return o.browser ? { kind: "browser", path: o.browser } : null;
+}
+
 /** The browser's command line: no window, an empty profile, and no name but this machine's. */
 export function printBrowserArgs(profileDir: string, isRoot = false): string[] {
   return [
