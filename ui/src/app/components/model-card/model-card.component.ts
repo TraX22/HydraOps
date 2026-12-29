@@ -62,6 +62,11 @@ export class ModelCardComponent implements OnDestroy {
     return new Intl.NumberFormat(this.locale, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: 'always' } as Intl.NumberFormatOptions).format(n);
   }
   mb(bytes: number): string { return this.num(bytes / 1024 / 1024, 1); }
+  /** The file's size as the card says it: in MB, and a small file in KB (a light model is not "0.0 MB"). */
+  get size(): string {
+    const small = this.file.size < 1024 * 1024;
+    return this.i18n.instant(small ? 'chat.file.kb' : 'chat.model.mb', { n: small ? this.num(Math.max(1, Math.round(this.file.size / 1024))) : this.mb(this.file.size) });
+  }
   get triangles(): string { return this.num(this.stats()?.triangles ?? this.file.triangles ?? 0); }
   get hasTriangles(): boolean { return (this.stats()?.triangles ?? this.file.triangles ?? 0) > 0; }
   get vertices(): string { return this.num(this.stats()?.vertices ?? 0); }

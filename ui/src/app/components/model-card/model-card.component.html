@@ -8,7 +8,7 @@
       <div class="model-text">
         <div class="model-name" [title]="file.name">{{ file.name }}</div>
         <div class="model-meta">
-          {{ 'chat.model.kind' | translate }} · {{ 'chat.model.mb' | translate:{ n: mb(file.size) } }}
+          {{ 'chat.model.kind' | translate }} · {{ size }}
           @if (hasTriangles) { · {{ 'chat.model.triangles' | translate:{ n: triangles } }} }
         </div>
       </div>
