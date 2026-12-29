@@ -102,6 +102,10 @@ for (const level of ["log", "error"] as const) {
 const { db, pool, client: sqliteClient } = createDb(env.DATABASE_URL);
 
 const app = express();
+// A path is what it is written as: /API is not /api. The token check below reads the path,
+// so the router must not be more forgiving than the check (it was: /API/... reached the API
+// without a token on an installation open to the network).
+app.set("case sensitive routing", true);
 
 // ─── The names this server answers to ────────────────────────────────────────
 //
@@ -281,7 +285,10 @@ app.use(requestLimiter);
 
 app.use((req, res, next) => {
   const p = req.path;
-  const guarded = PROTECTED_PREFIXES.some((pre) => p === pre || p.startsWith(pre + "/"));
+  // Compared without regard to case, whatever the router does with it: a path is never left
+  // unguarded for how it is written.
+  const low = p.toLowerCase();
+  const guarded = PROTECTED_PREFIXES.some((pre) => low === pre || low.startsWith(pre + "/"));
   if (!guarded || AUTH_EXEMPT_PATHS.has(p)) return next();
   // A print job is read by the windowless browser that prints it, which has no session:
   // its ticket (256 random bits, one job, two minutes) is the credential. See print-pdf.ts.
@@ -300,7 +307,7 @@ app.use((req, res, next) => {
  * El router se registra más abajo, DESPUÉS de las rutas: en Express el orden de
  * declaración manda, y el fallback de la SPA tiene que ser el último de todos.
  */
-const api = express.Router();
+const api = express.Router({ caseSensitive: true });
 
 // --- Auth Endpoints ---
 
