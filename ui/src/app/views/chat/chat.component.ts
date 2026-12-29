@@ -838,6 +838,12 @@ export class ChatComponent implements OnInit, OnDestroy {
     ).slice(0, 12);
   }
 
+  /** Every other file this reply delivered (a document, a sound, a model the viewer does not draw): name, size and download. */
+  otherFiles(msg: ChatMessage): ResultFile[] {
+    const shown = new Set([...this.modelFiles(msg), ...this.mediaFiles(msg)].map((f) => f.path));
+    return this.resultFiles(msg).filter((f) => !shown.has(f.path) && ['file', 'audio', 'model', 'image', 'video'].includes(f.kind)).slice(0, 12);
+  }
+
   /** The tables, lists and charts this reply's tools handed the chat (result-views.ts), checked again. */
   resultViews(msg: ChatMessage): ResultViewData[] {
     const views = (msg.resultMeta as Record<string, unknown> | undefined)?.['views'];

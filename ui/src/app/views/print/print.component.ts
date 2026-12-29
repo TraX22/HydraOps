@@ -147,6 +147,11 @@ export class PrintComponent implements AfterViewInit {
     body.className = 'print-body';
     const images = new Map(job.images.map((i) => [i.ref, `${base}/img/${i.n}`] as const));
     body.innerHTML = renderMarkdown(job.markdown, null, images);
+    // The cover already says the title: a first heading that repeats it would print it again
+    // on the next page, and once more in the index.
+    const first = body.firstElementChild;
+    const same = (x: string) => x.replace(/\s+/g, ' ').trim().toLowerCase();
+    if (job.cover && first?.tagName === 'H1' && same(first.textContent ?? '') === same(job.title)) first.remove();
     // The chat's copy button has no use on paper.
     body.querySelectorAll('.code-copy').forEach((b) => b.remove());
 
