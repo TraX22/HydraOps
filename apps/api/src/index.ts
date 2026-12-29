@@ -283,16 +283,45 @@ const AUTH_EXEMPT_PATHS = new Set(["/api/login", "/api/auth/status"]);
 const requestLimiter = rateLimit({ windowMs: 60_000, limit: 6000, standardHeaders: "draft-7", legacyHeaders: false });
 app.use(requestLimiter);
 
+const underWall = (p: string) => PROTECTED_PREFIXES.some((pre) => p === pre || p.startsWith(pre + "/"));
+// The one protected address read without a session: a print job and its pictures, by its
+// ticket. The exact shape, not everything under the folder.
+const PRINT_JOB_PATH = /^\/api\/print\/job\/[0-9a-f]{64}(?:\/img\/\d{1,3})?$/;
+
+/**
+ * A path as a lenient reader would take it: escapes decoded (twice, for one escaped again),
+ * backslashes as slashes, `;parameters` dropped, empty and dot segments resolved, lower case.
+ * Nothing here routes by it. It is what the wall compares against, so that no way of writing
+ * a path leaves it on the open side: the routes and the wall reading a path alike is a
+ * coincidence, and the one time they did not (letter case) the token was skipped.
+ */
+function plainPath(raw: string): string {
+  let p = raw;
+  for (let i = 0; i < 2; i++) { try { p = decodeURIComponent(p); } catch { break; } }
+  const out: string[] = [];
+  for (const seg of p.replace(/\\/g, "/").toLowerCase().split("/")) {
+    const s = seg.replace(/;.*$/, "");
+    if (s === "" || s === ".") continue;
+    if (s === "..") out.pop(); else out.push(s);
+  }
+  return "/" + out.join("/");
+}
+
 app.use((req, res, next) => {
   const p = req.path;
   // Compared without regard to case, whatever the router does with it: a path is never left
   // unguarded for how it is written.
-  const low = p.toLowerCase();
-  const guarded = PROTECTED_PREFIXES.some((pre) => low === pre || low.startsWith(pre + "/"));
-  if (!guarded || AUTH_EXEMPT_PATHS.has(p)) return next();
+  const guarded = underWall(p.toLowerCase());
+  if (!guarded) {
+    // Written so that only a rewrite of it lands behind the wall (//api, /%61pi, /x/../api,
+    // /api;x): no route of this server answers that, and none ever should.
+    if (underWall(plainPath(p))) return res.status(400).json({ error: "Bad path" });
+    return next();
+  }
+  if (AUTH_EXEMPT_PATHS.has(p)) return next();
   // A print job is read by the windowless browser that prints it, which has no session:
   // its ticket (256 random bits, one job, two minutes) is the credential. See print-pdf.ts.
-  if (p.startsWith("/api/print/job/")) return next();
+  if (PRINT_JOB_PATH.test(p)) return next();
   if (requestAuthState(req).authenticated) return next();
   res.status(401).json({ error: "Authentication required" });
 });
@@ -9135,6 +9164,9 @@ app.get(/^\/addon-pages\/([^/]+)\/([^/]+)\/(.*)$/, async (req, res) => {
 });
 
 app.use("/api", api);
+// An address under /api that no route answers is an error, said as one: never the
+// interface's page with a 200, which would make a route left outside the wall look normal.
+app.use("/api", (_req, res) => { res.status(404).json({ error: "Not found" }); });
 
 // ─── La interfaz ─────────────────────────────────────────────────────────────
 //
