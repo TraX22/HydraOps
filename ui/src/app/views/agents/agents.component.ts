@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { relativeTime } from '../../shared/relative-time';
-import { ApiService, Agent, ModelOption, AgentToolsReport } from '../../services/api.service';
+import { ApiService, Agent, ModelOption, AgentToolsReport, AgentToolGranted } from '../../services/api.service';
 
 // One selectable entry of the tools tag editor. `name` is what gets written to
 // tools.md (the gate matches it exactly or as a `name_*` prefix).
@@ -188,6 +188,20 @@ export class AgentsComponent implements OnInit {
   usedNames = computed(() => new Set(this.agentTools()?.usage.map(u => u.toolName) ?? []));
   // Granted but never used in the window — candidates to prune from tools.md.
   unusedGranted = computed(() => (this.agentTools()?.granted ?? []).filter(g => !this.usedNames().has(g.name)));
+  // A connection can bring dozens of tools: its unused ones are listed under one chip with
+  // its name, opened on a click, so the tools granted one by one are not buried under them.
+  unusedOwn = computed(() => this.unusedGranted().filter(g => !g.server));
+  unusedByConnection = computed(() => {
+    const groups = new Map<string, AgentToolGranted[]>();
+    for (const g of this.unusedGranted()) if (g.server) groups.set(g.server, [...(groups.get(g.server) ?? []), g]);
+    return [...groups].map(([server, tools]) => ({ server, tools }));
+  });
+  openConnections = signal<ReadonlySet<string>>(new Set());
+  toggleConnection(server: string): void {
+    const next = new Set(this.openConnections());
+    if (!next.delete(server)) next.add(server);
+    this.openConnections.set(next);
+  }
   // Total blocked-by-guard calls in the window.
   blockedCount = computed(() => (this.agentTools()?.usage ?? []).reduce((n, u) => n + u.blocked, 0));
 

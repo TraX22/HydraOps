@@ -8390,15 +8390,15 @@ async function mcpStatusByServer(): Promise<Map<string, any> & { lastUpdatedAt?:
  * gate needs to answer here what it answers in a worker. A connection nobody has started yet
  * (no agent was given it, or the app has just started) has none to report.
  */
-async function reportedConnectionTools(): Promise<{ name: string; description?: string; upload?: boolean }[]> {
+async function reportedConnectionTools(): Promise<{ name: string; description?: string; upload?: boolean; server: string }[]> {
   const cfgRows = await (db as any).select().from(systemConfigs).where(eq(systemConfigs.key, "mcp_servers_config")).limit(1);
   let servers: Record<string, any> = {};
   try { servers = (cfgRows[0] ? JSON.parse(cfgRows[0].value) : {})?.mcpServers ?? {}; } catch { /* no connections */ }
-  const out: { name: string; description?: string; upload?: boolean }[] = [];
+  const out: { name: string; description?: string; upload?: boolean; server: string }[] = [];
   for (const [name, st] of await mcpStatusByServer()) {
     // A report outlives the entry for a while: a connection removed or switched off gives nothing.
     if (!servers[name] || servers[name]?.switch === "off" || st?.state !== "connected" || !Array.isArray(st.tools)) continue;
-    for (const t of st.tools) if (typeof t?.name === "string") out.push({ name: t.name, description: typeof t.description === "string" ? t.description : undefined, upload: t.upload === true });
+    for (const t of st.tools) if (typeof t?.name === "string") out.push({ name: t.name, description: typeof t.description === "string" ? t.description : undefined, upload: t.upload === true, server: name });
   }
   return out;
 }
@@ -8865,6 +8865,8 @@ api.get("/agents/:id/tools", async (req, res) => {
         name,
         source: m?.source ?? (fromConnection.has(name) ? "mcp" : "native"),
         description: (m ? (ADDON_DESCRIPTION_OVERRIDES[name] ?? m.description) : fromConnection.get(name)?.description ?? "") || "",
+        // The connection a tool comes from, so the interface can list a connection's tools together.
+        ...(!m && fromConnection.has(name) ? { server: fromConnection.get(name)!.server } : {}),
       };
     });
 

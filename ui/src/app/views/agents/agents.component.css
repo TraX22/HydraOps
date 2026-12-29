@@ -215,6 +215,14 @@
   background: var(--bg-surface-alt); border: 1px dashed var(--border-color);
 }
 
+/* A connection's unused tools under one chip: a button that opens their list below. */
+.tool-chip-group { cursor: pointer; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; background: var(--bg-surface-alt); }
+.tool-chip-group:hover, .tool-chip-group.open { background: color-mix(in srgb, var(--kind, var(--border-color)) 14%, transparent); }
+.tool-chip-group:focus-visible { outline: 2px solid var(--kind, var(--accent-color)); outline-offset: 1px; }
+.tool-chip-caret { display: inline-block; font-size: 9px; transition: transform .12s; }
+.tool-chip-group.open .tool-chip-caret { transform: rotate(90deg); }
+.tools-unused-of { margin-top: 6px; padding: 6px 8px; border-left: 2px solid var(--border-color); }
+
 /* ── Tools tag editor ── */
 .tools-editor { position: relative; display: flex; flex-direction: column; gap: 8px; min-height: 220px; }
 .tag-box {

@@ -229,10 +229,27 @@
               @if (unusedGranted().length > 0) {
                 <div class="tools-unused">
                   <span class="tools-unused-label">{{ 'agents.tools.grantedUnused' | translate }}:</span>
-                  @for (g of unusedGranted(); track g.name) {
+                  @for (g of unusedOwn(); track g.name) {
                     <span class="tool-chip" [class]="'tool-chip kind-' + (toolKind(g.name) ?? 'none')" [title]="g.description">{{ g.name }}</span>
                   }
+                  @for (c of unusedByConnection(); track c.server) {
+                    <button type="button" class="tool-chip tool-chip-group kind-mcp" [class.open]="openConnections().has(c.server)"
+                            [attr.aria-expanded]="openConnections().has(c.server)" [attr.data-connection]="c.server"
+                            [title]="'agents.tools.connectionUnused' | translate" (click)="toggleConnection(c.server)">
+                      <span class="tool-chip-caret" aria-hidden="true">▸</span>{{ c.server }} · {{ c.tools.length }}
+                    </button>
+                  }
                 </div>
+                @for (c of unusedByConnection(); track c.server) {
+                  @if (openConnections().has(c.server)) {
+                    <div class="tools-unused tools-unused-of" [attr.data-connection-tools]="c.server">
+                      <span class="tools-unused-label">{{ c.server }}:</span>
+                      @for (g of c.tools; track g.name) {
+                        <span class="tool-chip kind-mcp" [title]="g.description">{{ g.name }}</span>
+                      }
+                    </div>
+                  }
+                }
               }
             }
           }
