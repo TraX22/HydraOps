@@ -839,8 +839,10 @@ export class McpClientManager {
               risk,
             });
             registeredCount++;
-            if (reported.length < REPORTED_TOOLS_MAX) {
-              const about = redactSecrets(String(t.description ?? '').replace(/\s+/g, ' ').trim());
+            // What is reported leaves this process for the database and the interface: the
+            // connection's own keys are struck out first, and a name that holds one is not reported.
+            if (reported.length < REPORTED_TOOLS_MAX && redactSecrets(this.withoutSecrets(serverName, toolName)) === toolName) {
+              const about = redactSecrets(this.withoutSecrets(serverName, String(t.description ?? ''))).replace(/\s+/g, ' ').trim();
               reported.push({ name: toolName, ...(about ? { description: about.length > REPORTED_DESCRIPTION_MAX ? about.slice(0, REPORTED_DESCRIPTION_MAX - 1) + '…' : about } : {}), ...(uploadHosts ? { upload: true as const } : {}) });
             }
             console.log(`[MCP] Registered tool: ${toolName}`);
