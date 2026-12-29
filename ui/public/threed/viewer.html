@@ -98,7 +98,12 @@
     if (!(buffer instanceof ArrayBuffer)) return fail("not_a_model");
     clear();
     let loader;
-    try { loader = new T.GLTFLoader(); } catch (err) { return fail(err?.message || err); }
+    try {
+      loader = new T.GLTFLoader();
+      // A service may deliver its glb with the geometry packed (EXT_meshopt_compression): without
+      // the decoder the loader refuses the whole file.
+      if (T.MeshoptDecoder) loader.setMeshoptDecoder(T.MeshoptDecoder);
+    } catch (err) { return fail(err?.message || err); }
     // A file that is not glTF makes the loader throw at once instead of calling back.
     try {
       loader.parse(buffer, "", (gltf) => {
