@@ -335,6 +335,26 @@ export function sensitiveLiteralsOf(entry: unknown): string[] {
   return out;
 }
 
+/**
+ * The same for a remote connection: the values its entry sends in headers, written by hand
+ * (`Authorization: Bearer …`, `X-Api-Key: …`), whole and without the scheme word in front. A
+ * header that only names a key (`{{secret:NAME}}`) is filled by the key-proxy and never
+ * reaches this process, so there is nothing of it to take out here.
+ */
+export function headerLiteralsOf(entry: unknown): string[] {
+  const e = entry && typeof entry === "object" ? (entry as Record<string, unknown>) : {};
+  const headers = e.headers && typeof e.headers === "object" && !Array.isArray(e.headers) ? (e.headers as Record<string, unknown>) : {};
+  const out: string[] = [];
+  const take = (v: string) => { const t = v.trim(); if (t.length >= 8 && !t.includes("{{") && !out.includes(t)) out.push(t); };
+  for (const value of Object.values(headers)) {
+    if (typeof value !== "string") continue;
+    take(value);
+    const bare = /^\s*[A-Za-z][\w-]*\s+(\S.*)$/.exec(value)?.[1];
+    if (bare) take(bare);
+  }
+  return out;
+}
+
 /** How much of what a program wrote to its error output is kept, to say why it did not start. */
 const STDERR_TAIL_CHARS = 4000;
 const NOISE_HAS_WORD = /[A-Za-z0-9]{2}/;
@@ -756,6 +776,9 @@ export class McpClientManager {
             client = new Client({ name: "hydraops", version: "1.0.0" }, { capabilities: {} });
             await client.connect(transport);
           } else if (config.url) {
+            // What a remote server must never get back out through its tools' names,
+            // descriptions, results or errors: the keys its entry sends it, written by hand.
+            this.handedSecrets.set(serverName, headerLiteralsOf(config));
             // Remote servers: Streamable HTTP first (current spec), SSE as legacy fallback.
             // config.headers (e.g. Authorization) is forwarded on both transports.
             // A connection whose headers name a key ({{secret:NAME}}), or that the user signs in to
@@ -841,7 +864,10 @@ export class McpClientManager {
             registeredCount++;
             // What is reported leaves this process for the database and the interface: the
             // connection's own keys are struck out first, and a name that holds one is not reported.
-            if (reported.length < REPORTED_TOOLS_MAX && redactSecrets(this.withoutSecrets(serverName, toolName)) === toolName) {
+            // Checked on the server's own name for the tool as well as on the one composed with
+            // the connection's: the prefix and its underscore must not hide a key from the check.
+            const clean = (v: string) => redactSecrets(this.withoutSecrets(serverName, v)) === v;
+            if (reported.length < REPORTED_TOOLS_MAX && clean(String(t.name)) && clean(toolName)) {
               const about = redactSecrets(this.withoutSecrets(serverName, String(t.description ?? ''))).replace(/\s+/g, ' ').trim();
               reported.push({ name: toolName, ...(about ? { description: about.length > REPORTED_DESCRIPTION_MAX ? about.slice(0, REPORTED_DESCRIPTION_MAX - 1) + '…' : about } : {}), ...(uploadHosts ? { upload: true as const } : {}) });
             }
