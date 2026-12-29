@@ -15,7 +15,7 @@ import { watchMermaid } from '../../pipes/mermaid-render';
  * reads the same everywhere.
  */
 interface PrintJobDoc {
-  markdown: string; title: string; subtitle?: string; cover: boolean; toc: boolean; tocTitle?: string; breakBefore?: string[]; landscape: boolean;
+  markdown: string; title: string; subtitle?: string; cover: boolean; coverAlways?: boolean; toc: boolean; tocTitle?: string; breakBefore?: string[]; landscape: boolean;
   images: { ref: string; n: number }[];
 }
 interface PrintReport {
@@ -27,6 +27,8 @@ interface PrintReport {
   breakHeads: number;
   /** The document's # and ## headings, as written: what a page break or the index can name. */
   headings: string[];
+  /** True when the text fits one page and the cover was put at its top, with no page of its own (nor one for the index). */
+  folded: boolean;
 }
 
 const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
@@ -107,7 +109,7 @@ export class PrintComponent implements AfterViewInit {
   ngAfterViewInit(): void {
     const report = (r: Partial<PrintReport>) => {
       (window as unknown as { __hydraPrint: PrintReport }).__hydraPrint = {
-        ready: false, diagrams: 0, diagramsFailed: 0, images: 0, imagesFailed: 0, emojis: 0, colourEmojis: true, tocEntries: 0, breaks: 0, breakHeads: 0, headings: [], ...r,
+        ready: false, diagrams: 0, diagramsFailed: 0, images: 0, imagesFailed: 0, emojis: 0, colourEmojis: true, tocEntries: 0, breaks: 0, breakHeads: 0, headings: [], folded: false, ...r,
       };
     };
     this.draw().then((r) => report({ ...r, ready: true }), (e) => report({ error: String(e?.message ?? e) }));
@@ -134,8 +136,11 @@ export class PrintComponent implements AfterViewInit {
 
     const root = this.host.nativeElement;
     root.classList.add('print-doc');
+    let coverEl: HTMLElement | null = null;
+    let tocEl: HTMLElement | null = null;
     if (job.cover) {
       const cover = document.createElement('section');
+      coverEl = cover;
       cover.className = 'print-cover';
       const h = document.createElement('div');
       h.className = 'print-cover-title';
@@ -211,6 +216,7 @@ export class PrintComponent implements AfterViewInit {
         });
         toc.append(list);
         root.append(toc);
+        tocEl = toc;
       }
     }
     root.append(body);
@@ -230,6 +236,32 @@ export class PrintComponent implements AfterViewInit {
     const pictures = [...body.querySelectorAll<HTMLImageElement>('img:not(.emoji)')];
     await Promise.all([...root.querySelectorAll('img')].map((i) => i.decode().catch(() => undefined)));
     const imagesFailed = pictures.filter((i) => !i.naturalWidth).length;
-    return { diagrams, diagramsFailed, images: pictures.length, imagesFailed, emojis, colourEmojis, tocEntries, breaks, breakHeads, headings };
+
+    // A cover for a text of less than a page is a sheet with a title and another half empty:
+    // the title goes at the top of the text's own page instead, and an index of one page is
+    // left out. Measured now, with diagrams and pictures in place, at the width the paper
+    // gives the text. A document that asks for page breaks, or for its cover whatever its
+    // length, is left as asked.
+    let folded = false;
+    if (coverEl && !job.coverAlways && !breaks && !breakHeads) {
+      const MM = 96 / 25.4;
+      const paper = job.landscape ? { w: 297 - 36, h: 210 - 42 } : { w: 210 - 36, h: 297 - 42 };
+      const before = { width: root.style.width, cls: coverEl.className, toc: tocEl?.style.display ?? '' };
+      root.style.width = `${paper.w}mm`;
+      coverEl.className = 'print-cover print-cover-top';
+      if (tocEl) tocEl.style.display = 'none';
+      // Short of the whole page: a browser's printed lines are not placed exactly as on screen.
+      folded = coverEl.getBoundingClientRect().height + body.getBoundingClientRect().height <= paper.h * MM * 0.9;
+      root.style.width = before.width;
+      if (folded) {
+        tocEl?.remove();
+        tocEntries = 0;
+        page.textContent = page.textContent!.replace(/ @page :first \{[^]*$/, '');
+      } else {
+        coverEl.className = before.cls;
+        if (tocEl) tocEl.style.display = before.toc;
+      }
+    }
+    return { diagrams, diagramsFailed, images: pictures.length, imagesFailed, emojis, colourEmojis, tocEntries, breaks, breakHeads, headings, folded };
   }
 }

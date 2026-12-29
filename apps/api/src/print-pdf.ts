@@ -27,6 +27,8 @@ export interface PrintDoc {
   title: string;
   subtitle?: string;
   cover: boolean;
+  /** The cover keeps a page of its own even when the text fits one page. */
+  coverAlways?: boolean;
   toc: boolean;
   /** The index's heading, in the document's language. */
   tocTitle?: string;
@@ -52,6 +54,8 @@ export interface PrintReport {
   breaks?: number;
   breakHeads?: number;
   headings?: string[];
+  /** The text fits one page: the cover is at its top and there is no index. */
+  folded?: boolean;
 }
 
 /** Print jobs, each behind a ticket only the browser we start is given. In memory on purpose. */

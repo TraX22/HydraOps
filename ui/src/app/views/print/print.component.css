@@ -25,6 +25,10 @@ body.print-page {
   break-after: page;
 }
 .print-cover-title { font-size: 30pt; font-weight: 700; line-height: 1.2; color: #312e81; border-left: 6px solid #6366f1; padding-left: 6mm; }
+/* The cover of a text that fits one page: at the top of that page, not on one of its own. */
+.print-cover.print-cover-top { height: auto; display: block; break-after: auto; margin: 0 0 9mm; }
+.print-cover-top .print-cover-title { font-size: 22pt; padding-left: 5mm; }
+.print-cover-top .print-cover-sub { font-size: 11.5pt; margin-top: 3mm; padding-left: calc(5mm + 6px); }
 .print-cover-sub { font-size: 14pt; color: #555; margin-top: 6mm; padding-left: calc(6mm + 6px); }
 
 .print-toc { break-after: page; }

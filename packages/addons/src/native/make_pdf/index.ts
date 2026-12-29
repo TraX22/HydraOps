@@ -26,7 +26,8 @@ const schema = z.object({
   title: z.string().min(1).max(300).describe("The document's title: shown on the cover and saved in the PDF."),
   subtitle: z.string().max(300).optional().describe("A second line for the cover: author, date, version."),
   filename: z.string().max(120).optional().describe("Name of the PDF file (default: from the title)."),
-  cover: z.boolean().optional().describe("Start with a cover page (title and subtitle). For reports and manuals; leave it out for a short document."),
+  cover: z.boolean().optional().describe("Start with a cover page (title and subtitle). For reports and manuals. When the text fits one page, the title goes at the top of that page instead and no contents page is made."),
+  cover_always: z.boolean().optional().describe("Keep the cover on a page of its own even when the text fits one page. Only when the user asks for a separate cover page."),
   toc: z.boolean().optional().describe("Add a table of contents built from the # and ## headings, on a page of its own before the text. For documents of several sections. Do not write an index yourself."),
   toc_title: z.string().max(80).optional().describe("The heading of the table of contents. Set it whenever the document is not in English (Índice, Sommaire, Inhalt…); the default is Contents."),
   new_page_before: z.array(z.string().max(300)).max(40).optional().describe("Headings that must start a new page, each by its exact text (without the #). The way to add a page break to a document printed from `file`."),
@@ -74,7 +75,9 @@ function explain(status: number, data: any): string {
 }
 
 /** What the tool can say for certain about the pages, for an agent that cannot see them. */
-export function layout(o: { cover: boolean; toc: boolean; tocEntries: number; breaks: number; heads?: number; headsFound?: number }): string {
+export function layout(o: { cover: boolean; toc: boolean; tocEntries: number; breaks: number; heads?: number; headsFound?: number; folded?: boolean }): string {
+  // A text of less than a page: one sheet, whatever was asked for around it.
+  if (o.folded) return `the whole text fits one page, so the document is that one page: the title${o.toc ? " and subtitle head it, as its cover, and it has no table of contents (there is nothing to look up in one page)" : " and subtitle head it, as its cover"}. This is the finished document: tell the user it is a single page headed by its title.`;
   const parts: string[] = [];
   if (o.cover) parts.push("page 1 is the cover");
   if (o.toc && o.tocEntries) parts.push(`the table of contents (${o.tocEntries} entries) is on a page of its own ${o.cover ? "after the cover" : "at the start"}, and the text begins on the page after it`);
@@ -142,7 +145,7 @@ export const makePdfTool: HydraTool = {
     try {
       const res = await fetch(`${apiUrl()}/api/print/pdf`, {
         method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(170_000),
-        body: JSON.stringify({ markdown, title: args.title, subtitle: args.subtitle, cover: !!args.cover, toc: !!args.toc, tocTitle: args.toc_title, breakBefore: args.new_page_before, landscape: !!args.landscape, images, out }),
+        body: JSON.stringify({ markdown, title: args.title, subtitle: args.subtitle, cover: !!args.cover, coverAlways: !!args.cover_always, toc: !!args.toc, tocTitle: args.toc_title, breakBefore: args.new_page_before, landscape: !!args.landscape, images, out }),
       });
       status = res.status;
       data = await res.json().catch(() => ({}));
@@ -155,7 +158,7 @@ export const makePdfTool: HydraTool = {
     ctx.addResultFile?.({ absPath: out, kind: "file", size } as ReportedFile);
     const r = data.report ?? {};
     const lines = [`PDF made: ${path.basename(out)} (${data.pages || "?"} pages, ${Math.max(1, Math.round(size / 1024))} KB). It is shown under your reply with a download button: do not paste its contents or a link to it.`];
-    lines.push(`How it is laid out: ${layout({ cover: !!args.cover, toc: !!args.toc, tocEntries: Number(r.tocEntries) || 0, breaks: Number(r.breaks) || 0, heads: args.new_page_before?.length ?? 0, headsFound: Number(r.breakHeads) || 0 })}`);
+    lines.push(`How it is laid out: ${layout({ cover: !!args.cover, toc: !!args.toc, tocEntries: Number(r.tocEntries) || 0, breaks: Number(r.breaks) || 0, heads: args.new_page_before?.length ?? 0, headsFound: Number(r.breakHeads) || 0, folded: r.folded === true })}`);
     if (args.toc && Number(r.tocEntries) > 0) lines.push(`The table of contents is headed "${args.toc_title?.trim() || "Contents"}"${args.toc_title?.trim() ? "" : " (set toc_title if the document is in another language)"}.`);
     const heads = Array.isArray(r.headings) ? r.headings.filter((h: unknown) => typeof h === "string").slice(0, 40) : [];
     if (heads.length) {
