@@ -2,6 +2,7 @@ import path from "node:path";
 import net from "node:net";
 import { createReadStream, existsSync } from "node:fs";
 import { mkdir, rm, stat, open } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { z } from "zod";
@@ -127,6 +128,22 @@ async function send(a: any, ctx: ToolContext | undefined, server: string, io: Io
   } finally { clearTimeout(timer); }
 }
 
+// What this tool saved in each task's folder, by contents (sha256): a service often gives the
+// same file under two addresses (the one in a job's status and the one its download tool
+// returns), and a model that saves both would hand the user the same file twice. Kept in
+// memory, for the tasks of late: a task runs in one process from start to end.
+const savedByTask = new Map<string, Map<string, string>>();
+const SAVED_TASKS_MAX = 200;
+/** Forgets what was saved where (a test starts each case clean). */
+export const forgetSavedFiles = (): void => savedByTask.clear();
+function savedIn(dir: string): Map<string, string> {
+  let m = savedByTask.get(dir);
+  if (m) savedByTask.delete(dir); else m = new Map();
+  savedByTask.set(dir, m);
+  for (const oldest of savedByTask.keys()) { if (savedByTask.size <= SAVED_TASKS_MAX) break; savedByTask.delete(oldest); }
+  return m;
+}
+
 async function save(a: any, ctx: ToolContext | undefined, server: string, io: Io): Promise<string> {
   if (!ctx?.filesDir) return "Not done: this task has no folder to save a file in.";
   const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
@@ -157,11 +174,22 @@ async function save(a: any, ctx: ToolContext | undefined, server: string, io: Io
     partial = abs;
     let got = 0;
     const max = io.maxBytes;
-    const counted = new Transform({ transform(chunk, _enc, done) { got += chunk.length; done(got > max ? new Error(`the file is larger than the ${mb(max)} this tool saves`) : null, chunk); } });
+    const hash = createHash("sha256");
+    const counted = new Transform({ transform(chunk, _enc, done) { got += chunk.length; hash.update(chunk); done(got > max ? new Error(`the file is larger than the ${mb(max)} this tool saves`) : null, chunk); } });
     if (!res.body) { await handle.close(); throw new Error("the address returned an empty file"); }
     // Any error of the download or of the disk ends here, in this call's catch.
     await pipeline(Readable.fromWeb(res.body as any), counted, handle.createWriteStream(), { signal: ctrl.signal });
     if (got < 1) throw new Error("the address returned an empty file");
+    // The same contents as a file this task already saved: one file, one card under the reply.
+    const saved = savedIn(ctx.filesDir);
+    const digest = hash.digest("hex");
+    const first = saved.get(digest);
+    if (first && first !== name && existsSync(path.join(ctx.filesDir, first))) {
+      await rm(abs, { force: true }).catch(() => { /* ignore */ });
+      partial = "";
+      return `Already saved: this address gives the same file as ${first} (${mb(got)}, identical contents), which this task saved before. Nothing new was saved and the user gets it once, under your reply: use ${first}.`;
+    }
+    saved.set(digest, name);
     partial = "";
     ctx.addResultFile?.({ absPath: abs, kind: kindOf(name), size: got } as ReportedFile);
     return `Saved ${name} (${mb(got)}) in this task, from ${hostOf(current)}, a link ${server} gave. The user gets it under your reply: do not paste the link. Other tools take the file by its name. Its contents are outside content.`;
