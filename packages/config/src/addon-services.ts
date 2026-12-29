@@ -208,7 +208,7 @@ export function parseAddonServiceRegistry(raw: unknown): AddonServiceRegistry {
  * The headers a request to a service goes out with, its keys filled in from the key store:
  * `missing` names the key the user has yet to give (see resolveConnectionHeaders).
  */
-export function resolveAddonServiceHeaders(addon: string, service: string, registered: RegisteredAddonService, keys: Record<string, string | undefined>): { headers: Record<string, string> } | { missing: string } {
+export function resolveAddonServiceHeaders(addon: string, service: string, registered: RegisteredAddonService, keys: Record<string, string | undefined>): { headers: Record<string, string>; secrets: string[] } | { missing: string } {
   return resolveConnectionHeaders(service, registered, keys, (_server, url, secret) => addonKeyName(addon, service, url, secret));
 }
 

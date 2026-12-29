@@ -30,7 +30,7 @@ import {
   CONNECTIONS_REGISTRY_FILE, CONNECTION_ROUTE, KeystoreError, PROXY_TOKEN_FILE, PROXY_TOKEN_HEADER, keyStoreDir, parseConnectionRegistry, parseLocalConnectionRegistry,
   readStore, resolveConnectionHeaders, resolveLocalSecrets, writePrivateFile, type ConnectionRegistry, type LocalConnectionRegistry,
 } from "@hydraops/config";
-import { fetchForCaller, relayBody } from "./upstream.js";
+import { fetchForCaller, relayBody, secretSpellings, withoutKeys, answerWithoutKeys } from "./upstream.js";
 import { accessTokenFor, pruneSignIns } from "./connection-signin.js";
 
 const REGISTRY_PATH = path.join(keyStoreDir, CONNECTIONS_REGISTRY_FILE);
@@ -206,12 +206,12 @@ export async function proxyConnection(req: http.IncomingMessage, res: http.Serve
     sub.pathname = subPath; sub.search = query; sub.hash = "";
     // Said again where the key is about to go: the same origin as the entry, the path as announced.
     if (sub.origin !== new URL(connection.url).origin || sub.pathname !== subPath) return sendJson(res, 404, { error: "Unknown connection path" });
-    return forwardWithKey(req, res, sub.href, resolved.headers, undefined, renewed);
+    return forwardWithKey(req, res, sub.href, resolved.headers, undefined, renewed, resolved.secrets);
   }
   const target = new URL(connection.url);
   // The caller's query is kept only when the entry's address has none of its own.
   if (query && !target.search) target.search = query;
-  await forwardWithKey(req, res, target.href, resolved.headers, { name, url: connection.url }, renewed);
+  await forwardWithKey(req, res, target.href, resolved.headers, { name, url: connection.url }, renewed, resolved.secrets);
 }
 
 /**
@@ -223,6 +223,8 @@ export async function forwardWithKey(
   req: http.IncomingMessage, res: http.ServerResponse, target: string, keyed: Record<string, string>, stream?: { name: string; url: string },
   // For a sign-in: the headers with a renewed permission, asked for once when the service answers 401; null when there is none.
   renewed?: () => Promise<Record<string, string> | null>,
+  // The stored values those headers were filled with, each by itself (see resolveConnectionHeaders).
+  secrets: string[] = [],
 ): Promise<void> {
   const resolved = { headers: keyed };
   const headers: Record<string, string> = {};
@@ -246,23 +248,29 @@ export async function forwardWithKey(
   }
 
   let upstream = await fetchForCaller(res, target, init);
+  // Every key this request carried, a renewed one included: none of them goes back in the answer.
+  const sent: Record<string, string>[] = [keyed, Object.fromEntries(secrets.map((v, i) => [`secret-${i}`, v]))];
   if (upstream.status === 401 && renewed) {
     const again = await renewed().catch(() => null);
     if (again) {
+      sent.push(again);
       await upstream.body?.cancel().catch(() => {});
       for (const h of Object.keys(headers)) if (Object.keys(again).some((k) => k.toLowerCase() === h.toLowerCase())) delete headers[h];
       Object.assign(headers, again);
       upstream = await fetchForCaller(res, target, init);
     }
   }
+  const spellings = secretSpellings(...sent);
   const out: Record<string, string> = {};
   upstream.headers.forEach((value, h) => {
     // A redirect's address is the service's own business: handed back, never followed with the key.
-    if (!DROPPED_RESPONSE_HEADERS.has(h.toLowerCase())) out[h] = value;
+    if (!DROPPED_RESPONSE_HEADERS.has(h.toLowerCase())) out[h] = withoutKeys(value, spellings);
   });
   res.writeHead(upstream.status, out);
+  const ok = upstream.ok; const type = upstream.headers.get("content-type") ?? "";
+  upstream = answerWithoutKeys(upstream, spellings);
   // The stream a client opens with GET may be the older transport's: its `endpoint` event is rewritten.
-  if (stream && req.method === "GET" && upstream.ok && /^text\/event-stream\b/i.test(upstream.headers.get("content-type") ?? "")) return relayEventStream(res, upstream, stream.name, stream.url);
+  if (stream && req.method === "GET" && ok && /^text\/event-stream\b/i.test(type)) return relayEventStream(res, upstream, stream.name, stream.url);
   relayBody(res, upstream);
 }
 
