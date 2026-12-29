@@ -8385,6 +8385,23 @@ async function mcpStatusByServer(): Promise<Map<string, any> & { lastUpdatedAt?:
   }
   return best;
 }
+/**
+ * The tools of every connection that is switched on, as the workers reported them: what the
+ * gate needs to answer here what it answers in a worker. A connection nobody has started yet
+ * (no agent was given it, or the app has just started) has none to report.
+ */
+async function reportedConnectionTools(): Promise<{ name: string; description?: string; upload?: boolean }[]> {
+  const cfgRows = await (db as any).select().from(systemConfigs).where(eq(systemConfigs.key, "mcp_servers_config")).limit(1);
+  let servers: Record<string, any> = {};
+  try { servers = (cfgRows[0] ? JSON.parse(cfgRows[0].value) : {})?.mcpServers ?? {}; } catch { /* no connections */ }
+  const out: { name: string; description?: string; upload?: boolean }[] = [];
+  for (const [name, st] of await mcpStatusByServer()) {
+    // A report outlives the entry for a while: a connection removed or switched off gives nothing.
+    if (!servers[name] || servers[name]?.switch === "off" || st?.state !== "connected" || !Array.isArray(st.tools)) continue;
+    for (const t of st.tools) if (typeof t?.name === "string") out.push({ name: t.name, description: typeof t.description === "string" ? t.description : undefined, upload: t.upload === true });
+  }
+  return out;
+}
 /** Which agents were given each server: the same rule the gate applies to tools.md. */
 async function agentsByServer(names: string[]): Promise<Map<string, string[]>> {
   const dirs = await readdir(agentsDir, { withFileTypes: true }).catch(() => []);
@@ -8837,14 +8854,17 @@ api.get("/agents/:id/tools", async (req, res) => {
     const { days, since } = usageWindowSince(req.query.days);
 
     const declared = await readAgentRequestedTools(id);
-    const grantedNames = addonsRegistry.resolveAllowedToolNames(declared, []);
+    // The connections' tools too, as the workers see them: this process holds none of its own.
+    const reported = await reportedConnectionTools().catch(() => []);
+    const fromConnection = new Map(reported.map((t) => [t.name, t]));
+    const grantedNames = addonsRegistry.resolveAllowedToolNames(declared, [], reported);
     const meta = new Map(addonsRegistry.listNative().map((a) => [a.name, a]));
     const granted = grantedNames.map((name) => {
       const m = meta.get(name);
       return {
         name,
-        source: m?.source ?? (name.startsWith("mcp_") ? "mcp" : "native"),
-        description: (m ? (ADDON_DESCRIPTION_OVERRIDES[name] ?? m.description) : "") || "",
+        source: m?.source ?? (fromConnection.has(name) ? "mcp" : "native"),
+        description: (m ? (ADDON_DESCRIPTION_OVERRIDES[name] ?? m.description) : fromConnection.get(name)?.description ?? "") || "",
       };
     });
 
@@ -9303,7 +9323,7 @@ const commandApi: CommandApi = {
   },
   async agentTools(agentId) {
     const declared = await readAgentRequestedTools(agentId);
-    return { declared, granted: addonsRegistry.resolveAllowedToolNames(declared, []) };
+    return { declared, granted: addonsRegistry.resolveAllowedToolNames(declared, [], await reportedConnectionTools().catch(() => [])) };
   },
   async editAgentTools(agentId, change) {
     const filePath = safeJoin(agentsDir, agentId, `${agentId}.tools.md`);

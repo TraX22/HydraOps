@@ -48,7 +48,7 @@ export { parseAddonPage, addonPageCsp, addonPageFileType, ADDON_PAGE_DIR, ADDON_
 export { proposedAddon, PROPOSAL_LIMITS, type ProposedAddon } from './addon-proposal.js';
 export { ADDON_MANIFEST_FILE, ADDON_SCHEMA, isValidAddonName, parseAddonManifest, readAddonManifest, type AddonManifest, type LoadedAddon } from './addon-manifest.js';
 export { guardTool, checkToolArgs, redactSecrets, assertPublicUrl } from './guard.js';
-export type { McpServerState, McpServerStatus } from './mcp.js';
+export type { McpServerState, McpServerStatus, ReportedMcpTool } from './mcp.js';
 export { filterMcpConfigForTools, mcpServerEnv, mcpServerDirs, taskFilesContext } from './mcp.js';
 
 // User addons live in <dataRoot>/my_addons/<name>/index.ts, each exporting a

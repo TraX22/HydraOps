@@ -17,12 +17,24 @@ import { LOCAL_SECRETS_ROUTE, PROXY_TOKEN_FILE, PROXY_TOKEN_HEADER, fillLocalSec
 // --- Server state types ---
 export type McpServerState = 'connecting' | 'connected' | 'failed' | 'timeout' | 'disconnected';
 
+/** One tool of a connection, as a worker reports it. */
+export interface ReportedMcpTool {
+  name: string;
+  description?: string;
+  /** Its entry lets a file be sent to an address this tool returns: it brings connection_file. */
+  upload?: true;
+}
+const REPORTED_TOOLS_MAX = 300;
+const REPORTED_DESCRIPTION_MAX = 160;
+
 export interface McpServerStatus {
   name: string;
   state: McpServerState;
   toolCount: number;
   /** Tools nobody classified (no toolRisk entry, known server or annotation): they ask for approval. */
   unclassified?: number;
+  /** A connected server's tools, by the name an agent calls them: what the interface lists as granted (the server never talks to a connection itself). */
+  tools?: ReportedMcpTool[];
   error?: string;
   connectedAt?: string;
   transport: 'stdio' | 'sse' | 'http' | 'unknown';
@@ -795,6 +807,7 @@ export class McpClientManager {
 
           let registeredCount = 0;
           let unclassified = 0;
+          const reported: ReportedMcpTool[] = [];
           const registered = new Set<string>();
           for (const t of tools) {
             const toolName = `${serverName.replace(/\s+/g, '_').toLowerCase()}_${t.name}`;
@@ -826,6 +839,10 @@ export class McpClientManager {
               risk,
             });
             registeredCount++;
+            if (reported.length < REPORTED_TOOLS_MAX) {
+              const about = redactSecrets(String(t.description ?? '').replace(/\s+/g, ' ').trim());
+              reported.push({ name: toolName, ...(about ? { description: about.length > REPORTED_DESCRIPTION_MAX ? about.slice(0, REPORTED_DESCRIPTION_MAX - 1) + '…' : about } : {}), ...(uploadHosts ? { upload: true as const } : {}) });
+            }
             console.log(`[MCP] Registered tool: ${toolName}`);
           }
 
@@ -837,6 +854,7 @@ export class McpClientManager {
             state: 'connected',
             toolCount: registeredCount,
             ...(unclassified ? { unclassified } : {}),
+            tools: reported,
             connectedAt: new Date().toISOString(),
             transport: transportKind
           });
