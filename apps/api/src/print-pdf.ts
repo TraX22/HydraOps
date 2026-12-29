@@ -28,6 +28,10 @@ export interface PrintDoc {
   subtitle?: string;
   cover: boolean;
   toc: boolean;
+  /** The index's heading, in the document's language. */
+  tocTitle?: string;
+  /** Headings that start a new page. */
+  breakBefore?: string[];
   landscape: boolean;
 }
 export interface PrintJob { doc: PrintDoc; images: PrintImage[]; expires: number }
@@ -43,6 +47,11 @@ export interface PrintReport {
   emojis: number;
   /** False when this machine has no colour emoji font: emojis print as plain glyphs or boxes. */
   colourEmojis: boolean;
+  /** Entries of the index (0: none was made) and page breaks the document asked for. */
+  tocEntries?: number;
+  breaks?: number;
+  breakHeads?: number;
+  headings?: string[];
 }
 
 /** Print jobs, each behind a ticket only the browser we start is given. In memory on purpose. */
