@@ -3363,7 +3363,7 @@ setTimeout(() => void tickCalendar(), Math.min(5_000, CALENDAR_TICK_MS)).unref()
 // tab, open an address); the tool's call waits for the shell's answer. Both ends are on this
 // machine, so the shell's endpoints accept loopback only. Without a shell polling, the tools
 // get 503 and fall back to fetch_url.
-type ShellRequest = { id: string; kind: "read" | "open" | "act" | "print"; blob?: Buffer; args: unknown; resolve: (v: unknown) => void; reject: (e: Error & { code?: string }) => void; timer: NodeJS.Timeout };
+type ShellRequest = { id: string; kind: "read" | "open" | "act" | "print"; blob?: Buffer; claimed?: boolean; args: unknown; resolve: (v: unknown) => void; reject: (e: Error & { code?: string }) => void; timer: NodeJS.Timeout };
 const SHELL_ALIVE_MS = 45_000;
 const SHELL_POLL_MS = 25_000;
 const browserShell = {
@@ -3415,14 +3415,25 @@ api.post("/browser/shell/result", async (req, res) => {
 
 // A printed document comes apart from its answer, as bytes: it can weigh more than an answer may.
 // Only for a print request that is waiting, and once.
-api.post("/browser/shell/pdf/:id", express.raw({ type: "application/pdf", limit: "256mb" }), (req, res) => {
-  if (!shellOnly(req, res)) return;
-  browserShell.lastSeen = Date.now();
-  const pending = browserShell.pending.get(String(req.params.id));
-  if (!pending || pending.kind !== "print" || pending.blob || !Buffer.isBuffer(req.body)) return res.status(404).json({ ok: false, error: "unknown_request" });
-  pending.blob = req.body;
-  res.json({ ok: true });
-});
+const printUpload = (req: express.Request) => { const p = browserShell.pending.get(String(req.params.id)); return p && p.kind === "print" && !p.blob && !p.claimed ? p : null; };
+api.post("/browser/shell/pdf/:id",
+  // Before a byte of the body is read: this machine only, and a print request that waits for
+  // its PDF and has not been sent one. Claimed here, so a second upload for it reads nothing.
+  (req, res, next) => {
+    if (!shellOnly(req, res)) return;
+    const pending = printUpload(req);
+    if (!pending) return void res.status(404).json({ ok: false, error: "unknown_request" });
+    pending.claimed = true;
+    next();
+  },
+  express.raw({ type: "application/pdf", limit: "256mb", inflate: false }),
+  (req, res) => {
+    browserShell.lastSeen = Date.now();
+    const pending = browserShell.pending.get(String(req.params.id));
+    if (!pending || !Buffer.isBuffer(req.body)) return void res.status(400).json({ ok: false, error: "no_pdf" });
+    pending.blob = req.body;
+    res.json({ ok: true });
+  });
 
 /** make_pdf on the desktop: the app prints the page with its own browser (apps/desktop/src/print-pdf.js). */
 async function printWithApp(url: string, landscape: boolean): Promise<PrintResult> {
@@ -9143,6 +9154,8 @@ if (existsSync(path.join(uiDir, "index.html"))) {
       const ticket = /^\/print\/([0-9a-f]{64})$/.exec(req.path)?.[1];
       const pictures = ticket ? ` http://127.0.0.1:${port}/api/print/job/${ticket}/img/` : "";
       res.setHeader("Content-Security-Policy", `default-src 'self'; img-src${pictures} data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'`);
+      // A link in the document is not looked up ahead of a click that never comes.
+      res.setHeader("X-DNS-Prefetch-Control", "off");
     }
     res.sendFile(path.join(uiDir, "index.html"));
   });

@@ -57,8 +57,16 @@ async function printPage({ url, landscape }, { apiBase, timeoutMs = PRINT_TIMEOU
   wc.setWindowOpenHandler(() => ({ action: "deny" }));
   wc.on("will-navigate", (e) => e.preventDefault());
   wc.setAudioMuted(true);
+  // One clock for the whole job, loading and printing included: a page that hangs the
+  // renderer answers nothing, and only this ends it.
+  let timer;
+  const timedOut = new Promise((_, reject) => { timer = setTimeout(() => reject(Object.assign(new Error("timeout"), { code: "timeout" })), timeoutMs); });
+  const gone = new Promise((_, reject) => wc.once("render-process-gone", (_e, d) => reject(new Error(`the print page stopped (${d && d.reason})`))));
   const deadline = Date.now() + timeoutMs;
-  try {
+  const work = (async () => {
+    // No name is looked up for this session: every address but this machine's goes to a
+    // proxy that is not there, as the windowless browser of apps/api resolves none.
+    await ses.setProxy({ proxyRules: "http=127.0.0.1:9;https=127.0.0.1:9;socks=127.0.0.1:9", proxyBypassRules: "127.0.0.1" });
     await wc.loadURL(url);
     let report = null;
     while (Date.now() < deadline) {
@@ -74,7 +82,15 @@ async function printPage({ url, landscape }, { apiBase, timeoutMs = PRINT_TIMEOU
       generateTaggedPDF: true, generateDocumentOutline: true,
     });
     return { pdf, report };
+  })();
+  work.catch(() => {});
+  gone.catch(() => {});
+  try {
+    return await Promise.race([work, timedOut, gone]);
   } finally {
+    clearTimeout(timer);
+    // A renderer that is still busy does not go away with its window.
+    try { if (!wc.isDestroyed()) wc.forcefullyCrashRenderer(); } catch {}
     if (!win.isDestroyed()) win.destroy();
     ses.clearStorageData().catch(() => {});
   }
