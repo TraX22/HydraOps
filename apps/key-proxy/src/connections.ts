@@ -30,7 +30,7 @@ import {
   CONNECTIONS_REGISTRY_FILE, CONNECTION_ROUTE, KeystoreError, PROXY_TOKEN_FILE, PROXY_TOKEN_HEADER, keyStoreDir, parseConnectionRegistry, parseLocalConnectionRegistry,
   readStore, resolveConnectionHeaders, resolveLocalSecrets, writePrivateFile, type ConnectionRegistry, type LocalConnectionRegistry,
 } from "@hydraops/config";
-import { fetchForCaller, relayBody } from "./upstream.js";
+import { fetchForCaller, relayBody, secretSpellings, withoutKeys, answerWithoutKeys } from "./upstream.js";
 import { accessTokenFor, pruneSignIns } from "./connection-signin.js";
 
 const REGISTRY_PATH = path.join(keyStoreDir, CONNECTIONS_REGISTRY_FILE);
@@ -246,23 +246,29 @@ export async function forwardWithKey(
   }
 
   let upstream = await fetchForCaller(res, target, init);
+  // Every key this request carried, a renewed one included: none of them goes back in the answer.
+  const sent: Record<string, string>[] = [keyed];
   if (upstream.status === 401 && renewed) {
     const again = await renewed().catch(() => null);
     if (again) {
+      sent.push(again);
       await upstream.body?.cancel().catch(() => {});
       for (const h of Object.keys(headers)) if (Object.keys(again).some((k) => k.toLowerCase() === h.toLowerCase())) delete headers[h];
       Object.assign(headers, again);
       upstream = await fetchForCaller(res, target, init);
     }
   }
+  const spellings = secretSpellings(...sent);
   const out: Record<string, string> = {};
   upstream.headers.forEach((value, h) => {
     // A redirect's address is the service's own business: handed back, never followed with the key.
-    if (!DROPPED_RESPONSE_HEADERS.has(h.toLowerCase())) out[h] = value;
+    if (!DROPPED_RESPONSE_HEADERS.has(h.toLowerCase())) out[h] = withoutKeys(value, spellings);
   });
   res.writeHead(upstream.status, out);
+  const ok = upstream.ok; const type = upstream.headers.get("content-type") ?? "";
+  upstream = answerWithoutKeys(upstream, spellings);
   // The stream a client opens with GET may be the older transport's: its `endpoint` event is rewritten.
-  if (stream && req.method === "GET" && upstream.ok && /^text\/event-stream\b/i.test(upstream.headers.get("content-type") ?? "")) return relayEventStream(res, upstream, stream.name, stream.url);
+  if (stream && req.method === "GET" && ok && /^text\/event-stream\b/i.test(type)) return relayEventStream(res, upstream, stream.name, stream.url);
   relayBody(res, upstream);
 }
 
