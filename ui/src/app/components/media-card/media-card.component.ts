@@ -3,10 +3,11 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { ApiService, ResultFile } from '../../services/api.service';
 import { IconComponent } from '../icon/icon.component';
 
-// An image or a video a task produced for the user (a tool brought it into the task's
-// folder; see result-files.ts in @hydraops/addons), under the reply that delivered it:
-// its name and size, a preview and a download button. The 3D counterpart is
-// model-card.component.ts.
+// A file a task produced for the user (a tool brought it into the task's folder; see
+// result-files.ts in @hydraops/addons), under the reply that delivered it: its name and
+// size and a download button; an image, a video or a sound also gets a preview, any other
+// file (a document, a 3D model the viewer does not draw) only the button. The 3D
+// counterpart is model-card.component.ts.
 @Component({
   selector: 'app-media-card',
   standalone: true,
@@ -14,10 +15,10 @@ import { IconComponent } from '../icon/icon.component';
   template: `
     <div class="media-card" [attr.data-kind]="file.kind">
       <div class="media-head">
-        <div class="media-icon"><app-icon [name]="file.kind === 'video' ? 'film' : 'image'" /></div>
+        <div class="media-icon"><app-icon [name]="icon" /></div>
         <div class="media-text">
           <div class="media-name" [title]="file.name">{{ file.name }}</div>
-          <div class="media-meta">{{ ('chat.file.kind.' + file.kind) | translate }} · {{ 'chat.model.mb' | translate:{ n: mb } }}</div>
+          <div class="media-meta">{{ ('chat.file.kind.' + file.kind) | translate }} · {{ size }}</div>
         </div>
         <a class="media-btn" [href]="url" [attr.download]="file.name"
            [title]="'chat.file.download' | translate" [attr.aria-label]="'chat.file.download' | translate">
@@ -28,8 +29,10 @@ import { IconComponent } from '../icon/icon.component';
         <button class="media-preview" type="button" (click)="zoom.emit(url)" [title]="'chat.imageHint' | translate">
           <img [src]="url" [alt]="file.name" loading="lazy" decoding="async" />
         </button>
-      } @else {
+      } @else if (file.kind === 'video') {
         <video class="media-video" [src]="url" controls preload="metadata"></video>
+      } @else if (file.kind === 'audio') {
+        <audio class="media-audio" [src]="url" controls preload="metadata"></audio>
       }
     </div>
   `,
@@ -61,6 +64,7 @@ import { IconComponent } from '../icon/icon.component';
       background: var(--bg-surface-alt); cursor: zoom-in;
     }
     .media-preview img { display: block; width: 100%; max-height: 420px; object-fit: contain; }
+    .media-audio { display: block; width: 100%; border-top: 1px solid var(--border-color); }
     .media-video { display: block; width: 100%; max-height: 420px; background: #000; border-top: 1px solid var(--border-color); }
   `],
 })
@@ -73,8 +77,15 @@ export class MediaCardComponent {
   private i18n = inject(TranslateService);
 
   get url(): string { return this.api.storageUrl(this.file.path); }
-  get mb(): string {
-    return new Intl.NumberFormat(this.i18n.currentLang() || 'en', { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: 'always' } as Intl.NumberFormatOptions)
-      .format(this.file.size / 1024 / 1024);
+  get icon(): string {
+    const k = this.file.kind;
+    return k === 'video' ? 'film' : k === 'image' ? 'image' : k === 'audio' ? 'audio' : 'file';
+  }
+  /** In MB as the other cards say it; a small file, a document mostly, in KB. */
+  get size(): string {
+    const small = this.file.size < 1024 * 1024;
+    const n = small ? Math.max(1, Math.round(this.file.size / 1024)) : this.file.size / 1024 / 1024;
+    const text = new Intl.NumberFormat(this.i18n.currentLang() || 'en', { minimumFractionDigits: small ? 0 : 1, maximumFractionDigits: small ? 0 : 1, useGrouping: 'always' } as Intl.NumberFormatOptions).format(n);
+    return this.i18n.instant(small ? 'chat.file.kb' : 'chat.model.mb', { n: text });
   }
 }

@@ -288,6 +288,9 @@
               @for (media of mediaFiles(msg); track media.path) {
                 <app-media-card [file]="media" (zoom)="lightboxUrl.set($event)" />
               }
+              @for (other of otherFiles(msg); track other.path) {
+                <app-media-card [file]="other" />
+              }
               @for (view of resultViews(msg); track $index) {
                 <app-result-view [data]="view" />
               }

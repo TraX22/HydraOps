@@ -146,8 +146,12 @@
     "file": {
       "kind": {
         "image": "Image",
-        "video": "Vidéo"
+        "video": "Vidéo",
+        "audio": "Audio",
+        "file": "Fichier",
+        "model": "Modèle 3D"
       },
+      "kb": "{{n}} Ko",
       "download": "Télécharger le fichier"
     },
     "model": {
