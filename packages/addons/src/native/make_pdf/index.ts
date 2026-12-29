@@ -1,4 +1,4 @@
-import { mkdir, readFile, stat } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import type { HydraTool, ToolContext } from "../../types.js";
@@ -21,13 +21,15 @@ const PICTURE_RE = /\.(png|jpe?g|gif|webp)$/i;
 const apiUrl = () => (process.env.HYDRA_API_URL || `http://127.0.0.1:${process.env.PORT || 3000}`).replace(/\/$/, "");
 
 const schema = z.object({
-  markdown: z.string().max(MAX_CHARS).optional().describe("The document, in Markdown: headings, lists, tables, code blocks, ```mermaid diagrams, ![pictures](file of this task), emojis. Either this or `file`."),
-  file: z.string().max(500).optional().describe("A .md or .txt file of this task, an attachment or a file from earlier in the conversation, to print instead of `markdown`."),
+  markdown: z.string().max(MAX_CHARS).optional().describe("The document, in Markdown: headings, lists, tables, code blocks, ```mermaid diagrams, ![pictures](file of this task), emojis. A line that says only \\newpage starts a new page. Either this or `file`."),
+  file: z.string().max(500).optional().describe("A .md or .txt file to print instead of `markdown`: the .md this tool saved for an earlier PDF, an attachment or a file of this task. Use it to print the same document again with other options, without writing it again."),
   title: z.string().min(1).max(300).describe("The document's title: shown on the cover and saved in the PDF."),
   subtitle: z.string().max(300).optional().describe("A second line for the cover: author, date, version."),
   filename: z.string().max(120).optional().describe("Name of the PDF file (default: from the title)."),
   cover: z.boolean().optional().describe("Start with a cover page (title and subtitle). For reports and manuals; leave it out for a short document."),
-  toc: z.boolean().optional().describe("Add a table of contents built from the # and ## headings. For documents of several sections."),
+  toc: z.boolean().optional().describe("Add a table of contents built from the # and ## headings, on a page of its own before the text. For documents of several sections. Do not write an index yourself."),
+  toc_title: z.string().max(80).optional().describe("The heading of the table of contents. Set it whenever the document is not in English (Índice, Sommaire, Inhalt…); the default is Contents."),
+  new_page_before: z.array(z.string().max(300)).max(40).optional().describe("Headings that must start a new page, each by its exact text (without the #). The way to add a page break to a document printed from `file`."),
   landscape: z.boolean().optional().describe("Landscape pages, for wide tables."),
 });
 type Args = z.infer<typeof schema>;
@@ -71,6 +73,18 @@ function explain(status: number, data: any): string {
   return `The PDF was not made: ${said}.`;
 }
 
+/** What the tool can say for certain about the pages, for an agent that cannot see them. */
+export function layout(o: { cover: boolean; toc: boolean; tocEntries: number; breaks: number; heads?: number; headsFound?: number }): string {
+  const parts: string[] = [];
+  if (o.cover) parts.push("page 1 is the cover");
+  if (o.toc && o.tocEntries) parts.push(`the table of contents (${o.tocEntries} entries) is on a page of its own ${o.cover ? "after the cover" : "at the start"}, and the text begins on the page after it`);
+  else if (o.toc) parts.push("no table of contents was made: the document has no # or ## heading");
+  else parts.push(o.cover ? "the text begins on page 2, with no table of contents" : "the text begins on page 1, with no cover and no table of contents");
+  parts.push(o.breaks ? `${o.breaks} page break${o.breaks === 1 ? "" : "s"} asked for with \\newpage ${o.breaks === 1 ? "was" : "were"} applied` : o.heads ? "no \\newpage line in the text" : "no \\newpage line was found, so pages break only where the text fills them");
+  if (o.heads) parts.push(o.headsFound === o.heads ? `${o.heads === 1 ? "the heading" : `the ${o.heads} headings`} named in new_page_before ${o.heads === 1 ? "starts" : "start"} a new page` : `only ${o.headsFound ?? 0} of the ${o.heads} headings named in new_page_before ${o.heads === 1 ? "is" : "are"} in the document (write each exactly as its heading)`);
+  return parts.join("; ") + ".";
+}
+
 export const makePdfTool: HydraTool = {
   name: "make_pdf",
   title: "Make PDF",
@@ -78,11 +92,13 @@ export const makePdfTool: HydraTool = {
   description:
     "Make a PDF document from Markdown you write (a report, a manual, a summary to hand over): it is saved in this task and shown under your reply with a download button. " +
     "The Markdown is drawn as the chat draws it: headings, lists, tables, code blocks, ```mermaid diagrams, colour emojis and pictures. A picture is `![caption](file)` with a file of this task, an attachment or a file from earlier in the conversation; pictures from the web are not loaded, save them to the task first. " +
-    "`cover` and `toc` add a cover page and a table of contents; `landscape` turns the pages for wide tables. Pages are A4 and numbered. Write the whole document in one call.",
+    "`cover` adds a cover page and `toc` a table of contents on a page of its own; `landscape` turns the pages for wide tables. Pages are A4 and numbered. A line that says only \\newpage starts a new page; HTML and styles do not. " +
+    "Write the whole document in one call. Its Markdown is saved beside the PDF as a .md file: to change only the cover, the contents page, the orientation or where a page starts (`new_page_before`), pass that file in `file` and do not write the document again. You cannot see the PDF: tell the user what this tool reports, not what you expect.",
   schema,
   execute: async (args: Args, ctx?: ToolContext) => {
     if (!ctx?.filesDir) return "make_pdf: this task has no folder to write the PDF to.";
     let markdown = args.markdown ?? "";
+    let source = "";
     if (args.file) {
       if (markdown.trim()) return "make_pdf: give `markdown` or `file`, not both.";
       const found = await documentFile(args.file, ctx);
@@ -91,6 +107,7 @@ export const makePdfTool: HydraTool = {
       const st = await stat(found);
       if (st.size > MAX_CHARS * 4) return `make_pdf: "${path.basename(found)}" is too long (${MAX_CHARS} characters at most).`;
       markdown = await readFile(found, "utf-8");
+      source = found;
     }
     if (!markdown.trim()) return "make_pdf: the document is empty. Pass it in `markdown`, or a file in `file`.";
     if (markdown.length > MAX_CHARS) return `make_pdf: the document has ${markdown.length} characters; ${MAX_CHARS} at most. Split it in two documents.`;
@@ -122,7 +139,7 @@ export const makePdfTool: HydraTool = {
     try {
       const res = await fetch(`${apiUrl()}/api/print/pdf`, {
         method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(170_000),
-        body: JSON.stringify({ markdown, title: args.title, subtitle: args.subtitle, cover: !!args.cover, toc: !!args.toc, landscape: !!args.landscape, images, out }),
+        body: JSON.stringify({ markdown, title: args.title, subtitle: args.subtitle, cover: !!args.cover, toc: !!args.toc, tocTitle: args.toc_title, breakBefore: args.new_page_before, landscape: !!args.landscape, images, out }),
       });
       status = res.status;
       data = await res.json().catch(() => ({}));
@@ -135,6 +152,21 @@ export const makePdfTool: HydraTool = {
     ctx.addResultFile?.({ absPath: out, kind: "file", size } as ReportedFile);
     const r = data.report ?? {};
     const lines = [`PDF made: ${path.basename(out)} (${data.pages || "?"} pages, ${Math.max(1, Math.round(size / 1024))} KB). It is shown under your reply with a download button: do not paste its contents or a link to it.`];
+    lines.push(`How it is laid out: ${layout({ cover: !!args.cover, toc: !!args.toc, tocEntries: Number(r.tocEntries) || 0, breaks: Number(r.breaks) || 0, heads: args.new_page_before?.length ?? 0, headsFound: Number(r.breakHeads) || 0 })}`);
+    if (args.toc && Number(r.tocEntries) > 0) lines.push(`The table of contents is headed "${args.toc_title?.trim() || "Contents"}"${args.toc_title?.trim() ? "" : " (set toc_title if the document is in another language)"}.`);
+    const heads = Array.isArray(r.headings) ? r.headings.filter((h: unknown) => typeof h === "string").slice(0, 40) : [];
+    if (heads.length) lines.push(`Its headings, as new_page_before takes them: ${heads.map((h: string) => JSON.stringify(h)).join(", ")}.`);
+    // The document as written, beside its PDF: the user can take it, and a second PDF with
+    // other options is made from it without the model writing the document again.
+    if (source) lines.push(`Printed from ${path.basename(source)}.`);
+    else {
+      const md = out.replace(/\.pdf$/i, ".md");
+      const kept = await writeFile(md, markdown, "utf-8").then(() => true, () => false);
+      if (kept) {
+        ctx.addResultFile?.({ absPath: md, kind: "file", size: Buffer.byteLength(markdown, "utf-8") } as ReportedFile);
+        lines.push(`Its Markdown is saved as ${path.basename(md)}, also under your reply. To print it again with other options, call make_pdf with file "${path.basename(md)}" and no \`markdown\`.`);
+      }
+    }
     if (r.diagramsFailed) lines.push(`${r.diagramsFailed} of ${r.diagrams} diagrams could not be drawn and were left as their source text: fix the Mermaid syntax and make the PDF again.`);
     const missing = [...left, ...(r.imagesFailed ? [`${r.imagesFailed} picture(s) that could not be read`] : [])];
     if (missing.length) lines.push(`NOT in the PDF as pictures (${missing.slice(0, 8).join(", ")}${missing.length > 8 ? ", …" : ""}): only files of this task, attachments and files from earlier in the conversation can be. Name each by its file name and make the PDF again, or tell the user it is missing.`);

@@ -15,12 +15,18 @@ import { watchMermaid } from '../../pipes/mermaid-render';
  * reads the same everywhere.
  */
 interface PrintJobDoc {
-  markdown: string; title: string; subtitle?: string; cover: boolean; toc: boolean; landscape: boolean;
+  markdown: string; title: string; subtitle?: string; cover: boolean; toc: boolean; tocTitle?: string; breakBefore?: string[]; landscape: boolean;
   images: { ref: string; n: number }[];
 }
 interface PrintReport {
   ready: boolean; error?: string;
   diagrams: number; diagramsFailed: number; images: number; imagesFailed: number; emojis: number; colourEmojis: boolean;
+  /** Entries of the index (0: none was made) and page breaks the document asked for. */
+  tocEntries: number; breaks: number;
+  /** Of the headings the job asked to start a page at, how many the document has. */
+  breakHeads: number;
+  /** The document's # and ## headings, as written: what a page break or the index can name. */
+  headings: string[];
 }
 
 const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
@@ -101,7 +107,7 @@ export class PrintComponent implements AfterViewInit {
   ngAfterViewInit(): void {
     const report = (r: Partial<PrintReport>) => {
       (window as unknown as { __hydraPrint: PrintReport }).__hydraPrint = {
-        ready: false, diagrams: 0, diagramsFailed: 0, images: 0, imagesFailed: 0, emojis: 0, colourEmojis: true, ...r,
+        ready: false, diagrams: 0, diagramsFailed: 0, images: 0, imagesFailed: 0, emojis: 0, colourEmojis: true, tocEntries: 0, breaks: 0, breakHeads: 0, headings: [], ...r,
       };
     };
     this.draw().then((r) => report({ ...r, ready: true }), (e) => report({ error: String(e?.message ?? e) }));
@@ -152,14 +158,46 @@ export class PrintComponent implements AfterViewInit {
     const first = body.firstElementChild;
     const same = (x: string) => x.replace(/\s+/g, ' ').trim().toLowerCase();
     if (job.cover && first?.tagName === 'H1' && same(first.textContent ?? '') === same(job.title)) first.remove();
+    // A line that says only \newpage (or \pagebreak) starts a new page. Markdown has no word
+    // for it and the document's own HTML is cleaned of styles, so this is the one way; a code
+    // block is not a paragraph and keeps its text.
+    let breaks = 0;
+    for (const p of [...body.querySelectorAll('p')]) {
+      if (!/^\\(newpage|pagebreak)$/.test((p.textContent ?? '').trim()) || p.children.length) continue;
+      const br = document.createElement('div');
+      br.className = 'print-break';
+      p.replaceWith(br);
+      breaks++;
+    }
+    // And the headings the job names start a page each: the same, for a document that is
+    // printed again from its file and cannot be written to.
+    let breakHeads = 0;
+    const wanted = new Set((job.breakBefore ?? []).map(same).filter(Boolean));
+    if (wanted.size) for (const h of [...body.querySelectorAll<HTMLElement>('h1, h2, h3')]) {
+      if (!wanted.has(same(h.textContent ?? ''))) continue;
+      wanted.delete(same(h.textContent ?? ''));
+      breakHeads++;
+      if (!h.previousElementSibling || h.previousElementSibling.className === 'print-break') continue;
+      const br = document.createElement('div');
+      br.className = 'print-break';
+      h.before(br);
+    }
     // The chat's copy button has no use on paper.
     body.querySelectorAll('.code-copy').forEach((b) => b.remove());
 
+    const headings = [...body.querySelectorAll<HTMLElement>('h1, h2')].slice(0, 40).map((h) => (h.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 120)).filter(Boolean);
+    let tocEntries = 0;
     if (job.toc) {
       const heads = [...body.querySelectorAll<HTMLElement>('h1, h2')];
       if (heads.length) {
+        tocEntries = heads.length;
+        // A page of its own, under its own heading: glued to the text it reads as part of it.
         const toc = document.createElement('nav');
         toc.className = 'print-toc';
+        const name = document.createElement('div');
+        name.className = 'print-toc-title';
+        name.textContent = job.tocTitle?.trim() || 'Contents';
+        toc.append(name);
         const list = document.createElement('ol');
         heads.forEach((h, i) => {
           h.id = `sec-${i + 1}`;
@@ -192,6 +230,6 @@ export class PrintComponent implements AfterViewInit {
     const pictures = [...body.querySelectorAll<HTMLImageElement>('img:not(.emoji)')];
     await Promise.all([...root.querySelectorAll('img')].map((i) => i.decode().catch(() => undefined)));
     const imagesFailed = pictures.filter((i) => !i.naturalWidth).length;
-    return { diagrams, diagramsFailed, images: pictures.length, imagesFailed, emojis, colourEmojis };
+    return { diagrams, diagramsFailed, images: pictures.length, imagesFailed, emojis, colourEmojis, tocEntries, breaks, breakHeads, headings };
   }
 }

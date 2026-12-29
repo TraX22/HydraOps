@@ -3546,7 +3546,8 @@ api.post("/print/pdf", async (req, res) => {
   if (!existsSync(path.join(uiDir, "index.html"))) return res.status(503).json({ error: "no_ui", message: "the interface is not built on this installation" });
   const landscape = !!b.landscape;
   const ticket = printJobs.add({
-    markdown, landscape, cover: !!b.cover, toc: !!b.toc,
+    markdown, landscape, cover: !!b.cover, toc: !!b.toc, tocTitle: typeof b.tocTitle === "string" ? b.tocTitle.slice(0, 80) : undefined,
+    breakBefore: Array.isArray(b.breakBefore) ? b.breakBefore.filter((x: unknown) => typeof x === "string").slice(0, 40).map((x: string) => x.slice(0, 300)) : undefined,
     title: String(b.title ?? "").slice(0, 300), subtitle: typeof b.subtitle === "string" ? b.subtitle.slice(0, 300) : undefined,
   }, images);
   try {
