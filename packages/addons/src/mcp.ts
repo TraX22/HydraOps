@@ -778,7 +778,7 @@ export class McpClientManager {
           } else if (config.url) {
             // What a remote server must never get back out through its tools' names,
             // descriptions, results or errors: the keys its entry sends it, written by hand.
-            this.handedSecrets.set(serverName, headerLiteralsOf(config));
+            this.handedSecrets.set(serverName, withTheirLines(headerLiteralsOf(config)));
             // Remote servers: Streamable HTTP first (current spec), SSE as legacy fallback.
             // config.headers (e.g. Authorization) is forwarded on both transports.
             // A connection whose headers name a key ({{secret:NAME}}), or that the user signs in to
