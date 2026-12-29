@@ -107,7 +107,7 @@ Leonardo, Google's Gemini image and video models, xAI Grok Imagine, or from your
 - **Image edits without a GPU.** `image_edit` crops, flips, rotates, resizes and composes
   the task's images, and shows the agent the result.
 - **PDF documents.** `make_pdf` turns a report or a manual the agent writes into a PDF with
-  tables, diagrams, pictures and colour emojis, printed by a browser already on your computer.
+  tables, diagrams, pictures and colour emojis, printed by the app's own browser.
 - **One Shot.** Draw a task as a diagram of nodes and connections and have your model
   compile it into one complete prompt.
 
