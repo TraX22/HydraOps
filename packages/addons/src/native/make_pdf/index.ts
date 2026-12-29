@@ -131,8 +131,11 @@ export const makePdfTool: HydraTool = {
     if (images.length > MAX_IMAGES) return `make_pdf: the document has ${images.length} pictures; ${MAX_IMAGES} at most.`;
 
     await mkdir(ctx.filesDir, { recursive: true });
+    // A name whose PDF and whose Markdown are both free: neither file of an earlier call, nor
+    // one the task already holds under that name, is written over.
+    const taken = (f: string) => stat(f).then(() => true, () => false);
     let out = path.join(ctx.filesDir, `${base}.pdf`);
-    for (let i = 2; await stat(out).then(() => true, () => false); i++) out = path.join(ctx.filesDir, `${base}_${i}.pdf`);
+    for (let i = 2; (await taken(out)) || (!source && (await taken(out.replace(/\.pdf$/i, ".md")))); i++) out = path.join(ctx.filesDir, `${base}_${i}.pdf`);
 
     let status = 0;
     let data: any = {};
@@ -155,13 +158,18 @@ export const makePdfTool: HydraTool = {
     lines.push(`How it is laid out: ${layout({ cover: !!args.cover, toc: !!args.toc, tocEntries: Number(r.tocEntries) || 0, breaks: Number(r.breaks) || 0, heads: args.new_page_before?.length ?? 0, headsFound: Number(r.breakHeads) || 0 })}`);
     if (args.toc && Number(r.tocEntries) > 0) lines.push(`The table of contents is headed "${args.toc_title?.trim() || "Contents"}"${args.toc_title?.trim() ? "" : " (set toc_title if the document is in another language)"}.`);
     const heads = Array.isArray(r.headings) ? r.headings.filter((h: unknown) => typeof h === "string").slice(0, 40) : [];
-    if (heads.length) lines.push(`Its headings, as new_page_before takes them: ${heads.map((h: string) => JSON.stringify(h)).join(", ")}.`);
+    if (heads.length) {
+      // Headings of a file are text this call did not write (an attachment, a file a
+      // connection brought): they go back marked as such, like any text read from outside.
+      const list = heads.map((h: string) => JSON.stringify(h)).join(", ");
+      lines.push(`Its headings, as new_page_before takes them: ${source && ctx.external ? ctx.external("make_pdf", path.basename(source), list) : list}.`);
+    }
     // The document as written, beside its PDF: the user can take it, and a second PDF with
     // other options is made from it without the model writing the document again.
     if (source) lines.push(`Printed from ${path.basename(source)}.`);
     else {
       const md = out.replace(/\.pdf$/i, ".md");
-      const kept = await writeFile(md, markdown, "utf-8").then(() => true, () => false);
+      const kept = await writeFile(md, markdown, { encoding: "utf-8", flag: "wx" }).then(() => true, () => false);
       if (kept) {
         ctx.addResultFile?.({ absPath: md, kind: "file", size: Buffer.byteLength(markdown, "utf-8") } as ReportedFile);
         lines.push(`Its Markdown is saved as ${path.basename(md)}, also under your reply. To print it again with other options, call make_pdf with file "${path.basename(md)}" and no \`markdown\`.`);
