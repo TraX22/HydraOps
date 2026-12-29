@@ -191,7 +191,7 @@ export interface Plan {
 }
 
 export interface ProgressStep {
-  kind: 'thinking' | 'tool' | 'held';
+  kind: 'thinking' | 'tool' | 'held' | 'wait';
   tool?: string;
   ref?: string;
   at: string;

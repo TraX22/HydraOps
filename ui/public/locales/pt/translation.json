@@ -492,6 +492,8 @@
     "linkUnverified": "⚠ Não verificado: o agente não abriu nem viu este endereço nesta conversa. Pode existir, mas veio da memória dele, não de uma consulta.",
     "progress": {
       "queued": "Preparando…",
+      "wait": "Aguardando o trabalho terminar ({{tool}}): {{ref}}",
+      "waitNoRef": "Aguardando o trabalho terminar ({{tool}})",
       "thinking": "Pensando…",
       "held": "Aguardando sua aprovação ({{tool}})",
       "search": "Buscando “{{ref}}”",

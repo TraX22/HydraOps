@@ -602,6 +602,7 @@ export class ChatComponent implements OnInit, OnDestroy {
   private stepKind(step: ProgressStep): string {
     if (step.kind === 'thinking') return 'thinking';
     if (step.kind === 'held') return 'held';
+    if (step.kind === 'wait') return 'wait';
     const t = (step.tool ?? '').toLowerCase();
     if (t === 'vault_read') return 'vaultRead';
     if (t === 'vault_find') return 'vaultFind';
@@ -628,7 +629,7 @@ export class ChatComponent implements OnInit, OnDestroy {
   }
 
   private static readonly STEP_ICONS: Record<string, string> = {
-    thinking: '💭', held: '⏸', skill: '🧩', createSkill: '✨', github: '🐙', git: '🌿', project: '📁', huggingface: '🤗', civitai: '🧬', youtube: '▶️', telegram: '📨',
+    thinking: '💭', held: '⏸', wait: '⏳', skill: '🧩', createSkill: '✨', github: '🐙', git: '🌿', project: '📁', huggingface: '🤗', civitai: '🧬', youtube: '▶️', telegram: '📨',
     remember: '🧠', recall: '🗂️', manual: '📘', delegate: '🤝', image: '🎨', video: '🎬', search: '🔎', read: '📄', tool: '🛠️',
     vaultRead: '🗄️', vaultFind: '🗄️', vaultNote: '📝',
   };
@@ -641,7 +642,7 @@ export class ChatComponent implements OnInit, OnDestroy {
     const kind = this.stepKind(step);
     const params = { ref: step.ref ?? '', tool: step.tool ?? '' };
     // Steps that name what they work on have a plain variant for when there is nothing to name.
-    const withRef = ['search', 'read', 'skill', 'createSkill', 'github', 'git', 'project', 'huggingface', 'civitai', 'recall', 'delegate', 'youtube', 'vaultRead', 'vaultFind', 'vaultNote'];
+    const withRef = ['search', 'read', 'skill', 'createSkill', 'github', 'git', 'project', 'huggingface', 'civitai', 'recall', 'delegate', 'youtube', 'vaultRead', 'vaultFind', 'vaultNote', 'wait'];
     const key = withRef.includes(kind) && !step.ref ? `chat.progress.${kind}NoRef` : `chat.progress.${kind}`;
     return this.translate.instant(key, params);
   }
