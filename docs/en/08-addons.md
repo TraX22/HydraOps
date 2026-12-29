@@ -336,7 +336,9 @@ It applies to every tool of that server and to no other. A catalog connection th
 
 ### A service that works in the background
 
-Some services answer "in progress" at once and expect to be asked again. An agent that asks again right away, with the same call and the same arguments, is made to wait first: 5 seconds before the first repeat, then 10, 20, and 30 from there on, counted from the previous answer. The answer says how long it waited. A call with anything else in between does not wait, and a task waits this way for 3 minutes in all; a job longer than that ends with the agent telling you it is still running.
+Some services answer "in progress" at once and expect to be asked again. An agent that asks again right away, with the same call and the same arguments, is made to wait first: 5 seconds before the first repeat, then 10, 20, and 30 from there on, counted from the previous answer. The answer says how long it waited. A call with anything else in between does not wait.
+
+When the repeat brings the same answer, still saying the job is under way, HydraOps keeps asking by itself every 15 to 30 seconds, without the model, and gives the agent the answer once it changes: a ten-minute job costs the agent two or three rounds instead of twenty. Meanwhile the chat's working row shows how far the job is, and cancelling the task stops the wait at once. Only a tool classified as a plain read is asked again this way; a tool that changes something, or one nobody classified, is never called more times than the agent called it. A task waits 15 minutes in all; a job longer than that ends with the agent telling you it is still running.
 
 ## Which tools each agent sees
 

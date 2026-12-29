@@ -11,8 +11,8 @@ import { redactSecrets } from './guard.js';
 import type { VaultSummary } from './vault.js';
 
 export interface ProgressStep {
-  kind: 'thinking' | 'tool' | 'held';
-  /** Tool name for tool / held steps. */
+  kind: 'thinking' | 'tool' | 'held' | 'wait';
+  /** Tool name for tool / held / wait steps. */
   tool?: string;
   /** What the tool works on: the search query, the page, the skill, the repo… */
   ref?: string;
@@ -154,6 +154,13 @@ export function createProgressTracker(persist: (p: TaskProgress) => unknown) {
   return {
     sink,
     snapshot,
+    /** A tool is waiting for a job to finish (see repeat-interval.ts): one step, kept up to date. */
+    wait: (toolName: string, status: string) => {
+      const step: ProgressStep = { kind: 'wait', tool: toolName, ref: status ? clipRef(status) : undefined, at: now() };
+      const tail = state.steps.at(-1);
+      if (tail?.kind === 'wait' && tail.tool === toolName) { state.steps[state.steps.length - 1] = { ...step, at: tail.at }; schedule(); }
+      else push(step);
+    },
     /** The vault grew: the chat's counter follows. */
     vault: (summary: VaultSummary) => { state.vault = { ...summary }; schedule(); },
     /** Stops pending writes (the task finished; the final result replaces the typing row). */

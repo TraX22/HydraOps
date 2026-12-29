@@ -57,6 +57,10 @@ export interface ToolContext {
   // task's outside content came from, so it can pass the taint on.
   external?: (toolName: string, ref: string | undefined, content: string) => string;
   taintOrigins?: () => { tool: string; ref?: string }[];
+  // Aborted when the user cancels the task: a tool that waits stops waiting.
+  signal?: AbortSignal;
+  // A tool that is waiting for a job to finish says how far it is, for the chat's working row.
+  waiting?: (toolName: string, status: string) => void;
   // This task's own folder (storage/results/<task>): where a tool leaves a file the agent
   // will hand to another tool or to the user.
   filesDir?: string;

@@ -336,7 +336,9 @@ Vale para todas las herramientas de ese servidor y para ningún otro. Una conexi
 
 ### Un servicio que trabaja en segundo plano
 
-Algunos servicios responden «en curso» al instante y esperan que les vuelvan a preguntar. Si el agente pregunta de nuevo enseguida, con la misma llamada y los mismos argumentos, la app lo hace esperar antes: 5 segundos la primera repetición, después 10, 20, y 30 de ahí en más, contados desde la respuesta anterior. La respuesta dice cuánto esperó. Una llamada con cualquier otra cosa en el medio no espera, y una tarea espera así 3 minutos en total; si el trabajo dura más, el agente te avisa que sigue en curso.
+Algunos servicios responden «en curso» al instante y esperan que les vuelvan a preguntar. Si el agente pregunta de nuevo enseguida, con la misma llamada y los mismos argumentos, la app lo hace esperar antes: 5 segundos la primera repetición, después 10, 20, y 30 de ahí en más, contados desde la respuesta anterior. La respuesta dice cuánto esperó. Una llamada con cualquier otra cosa en el medio no espera.
+
+Cuando la repetición trae la misma respuesta, que sigue diciendo que el trabajo está en curso, HydraOps sigue preguntando solo cada 15 a 30 segundos, sin el modelo, y le da la respuesta al agente recién cuando cambia: un trabajo de diez minutos le cuesta al agente dos o tres vueltas en vez de veinte. Mientras tanto la fila de trabajo del chat muestra por dónde va, y cancelar la tarea corta la espera en el momento. Solo se vuelve a preguntar así con una herramienta clasificada como de lectura; una que cambia algo, o una que nadie clasificó, nunca se llama más veces de las que la llamó el agente. Una tarea espera 15 minutos en total; si el trabajo dura más, el agente te avisa que sigue en curso.
 
 ## Qué herramientas ve cada agente
 

@@ -492,6 +492,8 @@
     "linkUnverified": "⚠ Non vérifié : l'agent n'a ni ouvert ni vu cette adresse dans cette conversation. Elle peut exister, mais elle vient de sa mémoire, pas d'une consultation.",
     "progress": {
       "queued": "Préparation…",
+      "wait": "En attente de la fin du travail ({{tool}}) : {{ref}}",
+      "waitNoRef": "En attente de la fin du travail ({{tool}})",
       "thinking": "Réflexion…",
       "held": "En attente de votre approbation ({{tool}})",
       "search": "Recherche « {{ref}} »",

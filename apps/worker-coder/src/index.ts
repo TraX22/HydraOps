@@ -745,6 +745,9 @@ ${EXTERNAL_CONTENT_RULE}
 
     console.log(`[worker-coder] [LLM] Calling generateText with ${llmConfig.provider}:${llmConfig.model}...`);
     const controller = cancels.track(taskId);
+    // A tool that waits for a job stops waiting when the task is cancelled, and says how far the job is.
+    (toolContext as any).signal = controller.signal;
+    (toolContext as any).waiting = (tool: string, status: string) => progress.wait(tool, status);
     // What each model step carried (see @hydraops/llm StepBreakdown), kept with the result.
     let stepBreakdown: any[] = [];
     const modelTools = { ...(planTools ? { ...aiTools, ...planTools.ai } : aiTools), ...(onDemand?.tools ?? {}) };
