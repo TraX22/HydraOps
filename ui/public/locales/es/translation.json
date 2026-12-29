@@ -765,6 +765,7 @@
       "calls": "llamadas",
       "blocked": "Bloqueadas por el guard de seguridad",
       "grantedUnused": "Concedidas sin usar",
+      "connectionUnused": "Herramientas sin usar de una conexión: hacé clic para verlas",
       "days": "{{count}} días",
       "orderCount": "Más usadas",
       "orderRecent": "Más recientes",

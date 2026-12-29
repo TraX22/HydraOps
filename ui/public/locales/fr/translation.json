@@ -765,6 +765,7 @@
       "calls": "appels",
       "blocked": "Bloquées par le garde de sécurité",
       "grantedUnused": "Accordés, non utilisés",
+      "connectionUnused": "Outils non utilisés d'une connexion : cliquez pour les afficher",
       "days": "{{count}} jours",
       "orderCount": "Les plus utilisés",
       "orderRecent": "Les plus récents",

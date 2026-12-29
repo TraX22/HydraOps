@@ -1010,7 +1010,7 @@ export interface ConnectionPreview {
 }
 
 // Tool usage tracking (Agents + Stats)
-export interface AgentToolGranted { name: string; source: string; description: string; }
+export interface AgentToolGranted { name: string; source: string; description: string; /** The connection the tool comes from, when it is a connection's. */ server?: string; }
 export interface ToolUsageStat { toolName: string; source: string; count: number; blocked: number; errors: number; lastUsedAt: number; }
 export interface AgentToolsReport {
   agentId: string;
