@@ -150,8 +150,12 @@ export class ToolRegistry {
    * `enabledMcpServers` (from the chat UI) further NARROWS which MCP servers may
    * run this turn — a tool must be BOTH named in tools.md AND, when that list is
    * non-empty, belong to an enabled server.
+   *
+   * `reported` are connection tools this process does not hold itself: the server that draws
+   * the interface never connects to an MCP server, so it passes what the workers reported
+   * and gets the same answer a worker would give.
    */
-  resolveAllowedToolNames(requested: string[], enabledMcpServers: string[] = []): string[] {
+  resolveAllowedToolNames(requested: string[], enabledMcpServers: string[] = [], reported: { name: string; upload?: boolean }[] = []): string[] {
     // `github_key_02` is one of the user's GitHub keys: it gives the github_* tools, which
     // then work with that key (see native/github/keys.ts).
     const norm = requested.map((r) => r.replace(/\s+/g, "_").toLowerCase()).filter(Boolean).map((c) => (githubKeyEntry(c) ? "github" : c));
@@ -162,7 +166,8 @@ export class ToolRegistry {
       // A project's tools are given by the project's chat, never by tools.md.
       if (named(name) && !t.scope) allowed.push(name);
     }
-    for (const t of this.mcpManager.mcpTools.keys()) {
+    const sendsFiles = new Set(reported.filter((r) => r.upload).map((r) => r.name));
+    for (const t of new Set([...this.mcpManager.mcpTools.keys(), ...reported.map((r) => r.name)])) {
       if (!named(t)) continue;
       if (enabledMcpServers.length > 0) {
         const onEnabledServer = enabledMcpServers.some((s) => t.startsWith(s.replace(/\s+/g, "_").toLowerCase() + "_"));
@@ -175,7 +180,7 @@ export class ToolRegistry {
     // out, and that tool is the only way to use it. Sending still asks the user every time,
     // and the tool switched off in Add-ons stays off.
     if (!allowed.includes(UPLOAD_COMPANION) && this.nativeTools.has(UPLOAD_COMPANION) && !this.nativeTools.get(UPLOAD_COMPANION)!.scope
-      && allowed.some((n) => { const risk = this.mcpManager.mcpTools.get(n)?.risk; return typeof risk === 'object' && !!risk?.uploadHosts?.length; })) allowed.push(UPLOAD_COMPANION);
+      && allowed.some((n) => { const risk = this.mcpManager.mcpTools.get(n)?.risk; return sendsFiles.has(n) || (typeof risk === 'object' && !!risk?.uploadHosts?.length); })) allowed.push(UPLOAD_COMPANION);
     // A connection tool that an allowed native tool replaces is left out.
     const superseded = new Set(allowed.flatMap((n) => this.nativeTools.get(n)?.supersedes ?? []));
     return superseded.size ? allowed.filter((n) => !superseded.has(n)) : allowed;
