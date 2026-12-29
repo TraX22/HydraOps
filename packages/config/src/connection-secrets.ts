@@ -369,14 +369,18 @@ export function resolveConnectionHeaders(
   server: string, connection: RegisteredConnection, keys: Record<string, string | undefined>,
   // What a key is saved under: a connection's by default; an add-on's service gives its own (see addon-services.ts).
   keyName: (server: string, url: string, secret: string) => string = connectionKeyName,
-): { headers: Record<string, string> } | { missing: string } {
+  // `secrets` are the stored values put into those headers, each by itself: a header may hold
+  // a key inside other text (`token=…; v=2`), and whoever must recognize the key needs it bare.
+): { headers: Record<string, string>; secrets: string[] } | { missing: string } {
   const headers: Record<string, string> = {};
+  const secrets: string[] = [];
   for (const [name, template] of Object.entries(connection.headers)) {
+    const used: string[] = [];
     let lacking: string | null = null;
     let required: string | null = null;
     const value = template.replace(SECRET_REF_RE, (_m, secret: string) => {
       const stored = String(keys[keyName(server, connection.url, secret)] ?? "").trim();
-      if (stored) return stored;
+      if (stored) { used.push(stored); return stored; }
       lacking = secret;
       if (!connection.optional.includes(secret)) required = secret;
       return "";
@@ -386,8 +390,9 @@ export function resolveConnectionHeaders(
     // A key with a line break in it would end the header and start another.
     if (/[\u0000-\u001f\u007f]/.test(value)) return { missing: secretRefsIn(template)[0] ?? "" };
     headers[name] = value;
+    for (const u of used) if (!secrets.includes(u)) secrets.push(u);
   }
-  return { headers };
+  return { headers, secrets };
 }
 
 /**

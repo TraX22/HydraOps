@@ -70,5 +70,5 @@ export async function proxyAddonService(req: http.IncomingMessage, res: http.Ser
   if ("missing" in resolved) {
     return sendJson(res, 401, { error: `The add-on '${addon}' has no key stored for '${service}' (${resolved.missing}). Add it in HydraOps, in Add-ons, on the add-on's card.`, missing: resolved.missing });
   }
-  await forwardWithKey(req, res, target, resolved.headers);
+  await forwardWithKey(req, res, target, resolved.headers, undefined, undefined, resolved.secrets);
 }

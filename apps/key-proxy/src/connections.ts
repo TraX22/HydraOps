@@ -206,12 +206,12 @@ export async function proxyConnection(req: http.IncomingMessage, res: http.Serve
     sub.pathname = subPath; sub.search = query; sub.hash = "";
     // Said again where the key is about to go: the same origin as the entry, the path as announced.
     if (sub.origin !== new URL(connection.url).origin || sub.pathname !== subPath) return sendJson(res, 404, { error: "Unknown connection path" });
-    return forwardWithKey(req, res, sub.href, resolved.headers, undefined, renewed);
+    return forwardWithKey(req, res, sub.href, resolved.headers, undefined, renewed, resolved.secrets);
   }
   const target = new URL(connection.url);
   // The caller's query is kept only when the entry's address has none of its own.
   if (query && !target.search) target.search = query;
-  await forwardWithKey(req, res, target.href, resolved.headers, { name, url: connection.url }, renewed);
+  await forwardWithKey(req, res, target.href, resolved.headers, { name, url: connection.url }, renewed, resolved.secrets);
 }
 
 /**
@@ -223,6 +223,8 @@ export async function forwardWithKey(
   req: http.IncomingMessage, res: http.ServerResponse, target: string, keyed: Record<string, string>, stream?: { name: string; url: string },
   // For a sign-in: the headers with a renewed permission, asked for once when the service answers 401; null when there is none.
   renewed?: () => Promise<Record<string, string> | null>,
+  // The stored values those headers were filled with, each by itself (see resolveConnectionHeaders).
+  secrets: string[] = [],
 ): Promise<void> {
   const resolved = { headers: keyed };
   const headers: Record<string, string> = {};
@@ -247,7 +249,7 @@ export async function forwardWithKey(
 
   let upstream = await fetchForCaller(res, target, init);
   // Every key this request carried, a renewed one included: none of them goes back in the answer.
-  const sent: Record<string, string>[] = [keyed];
+  const sent: Record<string, string>[] = [keyed, Object.fromEntries(secrets.map((v, i) => [`secret-${i}`, v]))];
   if (upstream.status === 401 && renewed) {
     const again = await renewed().catch(() => null);
     if (again) {
