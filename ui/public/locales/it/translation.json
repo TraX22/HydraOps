@@ -611,6 +611,25 @@
         "unknown": "Non è stato possibile salvare il progetto."
       }
     },
+    "author": {
+      "title": "Autore dei commit",
+      "hint": "Con quale nome vengono fatti i commit di questo progetto: quelli fatti quando accetti le modifiche, quelli dell'agente e quelli che fai tu da un terminale in questa cartella. Viene scritto nelle impostazioni del repository stesso; le impostazioni Git del tuo computer non vengono toccate, e i commit già fatti restano come sono.",
+      "git": "Il Git di questo computer",
+      "key": "L'account di una chiave GitHub",
+      "custom": "Un nome e un indirizzo e-mail",
+      "keyHint": "Il nome è quello dell'account, e l'indirizzo è quello che GitHub gli assegna per i commit: li collega all'account senza mostrare nessun tuo indirizzo.",
+      "name": "Nome",
+      "email": "Indirizzo e-mail",
+      "now": "Un commit fatto adesso esce come",
+      "none": "Git non ha ancora un nome e un'e-mail d'autore per questo progetto: scegline uno qui.",
+      "error": {
+        "invalid_author": "Scrivi un nome e un indirizzo e-mail valido per l'autore.",
+        "author_key_missing": "Quella chiave GitHub non ha più un token. Scegline un'altra.",
+        "author_key_rejected": "GitHub non accetta il token di quella chiave. Rinnovalo in Strumenti, o scegli un'altra chiave.",
+        "author_key_unreachable": "Non è stato possibile chiedere a GitHub l'account di quella chiave. Riprova tra un momento.",
+        "author_not_written": "Non è stato possibile scrivere l'autore nel repository del progetto."
+      }
+    },
     "settings": {
       "title": "Impostazioni del progetto",
       "agentMemory": "Carica anche la memoria personale dell'agente",
@@ -697,7 +716,7 @@
       "diffFailed": "Non è stato possibile leggere le differenze.",
       "diffCut": "Le differenze sono più lunghe di quanto mostrato.",
       "refused": {
-        "identity": "Git non ha nome ed e-mail dell'autore su questo computer. Impostali una volta in un terminale: git config --global user.name \"Il Tuo Nome\" e git config --global user.email \"tu@esempio.com\". Poi accetta di nuovo.",
+        "identity": "Git non ha nome ed e-mail dell'autore su questo computer. Impostali una volta in un terminale: git config --global user.name \"Il Tuo Nome\" e git config --global user.email \"tu@esempio.com\". Oppure scegli un autore per questo progetto nelle sue impostazioni (Autore dei commit). Poi accetta di nuovo.",
         "detached": "Nella tua cartella non c'è alcun ramo attivo, quindi non c'è dove salvare le modifiche. Passa a un ramo e accetta di nuovo.",
         "conflict": "Nel frattempo il tuo ramo ha modificato le stesse righe, quindi non è stato toccato nulla. Scarta queste modifiche e chiedilo di nuovo all'agente: partirà dalla tua ultima versione. File:",
         "local_changes": "La tua cartella ha lavoro non salvato negli stessi file, quindi non è stato toccato nulla. Fai un commit delle tue modifiche o mettile da parte, poi accetta di nuovo.",

@@ -6,7 +6,7 @@ Each project has its own tab in the **Projects** section of the sidebar, with th
 
 ## What you need
 
-- **Git** installed on your computer (version 2.28 or newer), with your name and e-mail set. The [Tools page](./09-tools.md#1-install-git) has the steps. Without Git the Projects view says so.
+- **Git** installed on your computer (version 2.28 or newer), with your name and e-mail set (or an author chosen for the project, see [Author of the commits](#author-of-the-commits)). The [Tools page](./09-tools.md#1-install-git) has the steps. Without Git the Projects view says so.
 - An **agent**. Any agent works; in a project it gets the tools for the project's files on top of its own.
 - **Write access to the project's folder.** On your own computer you have it. If HydraOps runs as a service on a server, the folder has to be listed in the service's unit first: see [Server mode](./12-server-mode.md#starting-on-boot-linux-systemd).
 
@@ -147,7 +147,21 @@ The slash commands work here too, including `/plan` (see [Commands](./15-command
 
 ## Settings and deleting
 
-The gear next to the agent opens the project's settings: its name, its agent, the memory switch and whether its approvals are announced on Telegram. Under **Commands** it says how the agent's commands run on this computer and with which shell, and under **Secrets files for the project's servers** you choose which of your secrets files a server gets.
+The gear next to the agent opens the project's settings: its name, its agent, the memory switch, whether its approvals are announced on Telegram and who its commits are made as. Under **Commands** it says how the agent's commands run on this computer and with which shell, and under **Secrets files for the project's servers** you choose which of your secrets files a server gets.
+
+### Author of the commits
+
+By default a project's commits are made as whoever your computer's Git says: the name and e-mail you set when you installed it. **Author of the commits** lets one project use another author, which matters when the project is published under a different account than the rest of your work. There are three choices:
+
+- **The Git of this computer**: nothing is set for the project.
+- **The account of a GitHub key**: pick one of the keys you saved in Tools → GitHub. The name is the account's, and the address is the one GitHub gives that account for commits (it ends in `users.noreply.github.com`): GitHub links the commits to the account and no address of yours is shown.
+- **A name and an e-mail address** that you type.
+
+The author is written in the settings of the project's own repository (every repository of the project, when it has several). So it holds for the commits made when you accept changes, for the agent's own commits, and for the ones you make yourself in a terminal in that folder. Your computer's Git settings are not touched. Going back to **The Git of this computer** takes it out of the repository again. Deleting the project does not: the repository is yours and keeps the author you chose.
+
+Under the choice, the panel shows who a commit made now would be made as, as Git itself answers.
+
+Commits that already exist keep their author: HydraOps does not rewrite history. If a project has commits you do not want under an account, fix that before you publish it.
 
 **Delete the project** removes the agent's copies and their branch. Your folder, its files, the two project files and the chat's history stay. If changes are still waiting, deleting warns you that they will be lost.
 

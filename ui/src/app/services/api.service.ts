@@ -747,6 +747,16 @@ export interface Project {
   /** HydraOps.md: none in the folder, the one the user accepted, or one waiting to be accepted. */
   instructions: 'none' | 'accepted' | 'pending';
   createdAt: string;
+  /** Who the project's commits are made as, when the user chose it. Absent: the computer's Git says. */
+  commitAuthor?: ProjectCommitAuthor;
+}
+
+/** A project's commit author: the account of a GitHub key (`key`: 01, 02…) or a name and an address typed in. */
+export interface ProjectCommitAuthor {
+  source: 'key' | 'custom';
+  key?: string;
+  name: string;
+  email: string;
 }
 
 export interface ProjectServer {
@@ -789,6 +799,8 @@ export interface ProjectDetail {
   memoryChars: number;
   /** What the agent says its pending change does, in one line: offered as the commit's message. */
   suggestedMessage?: string;
+  /** Who a commit made in the project is made as now, as Git answers (`own`: set in the repository itself), and the GitHub keys an author can be taken from. */
+  author?: { now: { name: string; email: string; own: boolean } | null; keys: { id: string; account?: string }[] };
 }
 
 /** One file of the agent's copy, as the editor of the project's tab gets it. */
@@ -1890,7 +1902,7 @@ export class ApiService {
     return this.http.get<ProjectDetail>(`${this.base}/projects/${id}`);
   }
 
-  updateProject(id: string, p: { name?: string; agentId?: string; agentMemory?: boolean; telegramApprovals?: boolean; serverSecrets?: string[] }): Observable<{ project: Project }> {
+  updateProject(id: string, p: { name?: string; agentId?: string; agentMemory?: boolean; telegramApprovals?: boolean; serverSecrets?: string[]; commitAuthor?: { source: 'git' } | { source: 'key'; key: string } | { source: 'custom'; name: string; email: string } }): Observable<{ project: Project }> {
     return this.http.patch<{ project: Project }>(`${this.base}/projects/${id}`, p);
   }
 

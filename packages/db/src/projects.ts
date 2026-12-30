@@ -24,7 +24,41 @@ export interface ProjectRecord {
   instructionsHash: string | null;
   /** Secrets files of the user's folder (.env, .dev.vars) copied into the agents' copy while a server of the project runs. */
   serverSecrets: string[];
+  /** Who this project's commits are made as. Absent: whoever the computer's Git says. */
+  commitAuthor?: ProjectCommitAuthor;
   createdAt: string;
+}
+
+/**
+ * The author of a project's commits, when the user chose one: the account of one of their
+ * GitHub keys (`key`: 01, 02…; the name is the account's and the address the one GitHub gives
+ * it for commits, which shows no address of the user's), or a name and an address they typed.
+ */
+export interface ProjectCommitAuthor {
+  source: "key" | "custom";
+  key?: string;
+  name: string;
+  email: string;
+}
+
+/** A name as Git takes it for an author: one line, without the marks that frame an address. */
+export const authorName = (v: unknown): string =>
+  typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 100) : "";
+/** An address for an author, or "" when it is not one. */
+export const authorEmail = (v: unknown): string => {
+  const e = typeof v === "string" ? v.trim() : "";
+  return e.length <= 200 && /^[^\s<>@"',;]+@[^\s<>@"',;]+\.[^\s<>@"',;]+$/.test(e) ? e : "";
+};
+/** The address GitHub gives an account for its commits: it links them to the account and shows no other. */
+export const githubNoreply = (id: number, login: string): string => `${id}+${login}@users.noreply.github.com`;
+
+/** A stored author, or undefined when what is stored is not a whole one. */
+export function commitAuthorOf(v: any): ProjectCommitAuthor | undefined {
+  if (!v || (v.source !== "key" && v.source !== "custom")) return undefined;
+  const name = authorName(v.name), email = authorEmail(v.email);
+  if (!name || !email) return undefined;
+  if (v.source === "custom") return { source: "custom", name, email };
+  return typeof v.key === "string" && /^\d{2}$/.test(v.key) ? { source: "key", key: v.key, name, email } : undefined;
 }
 
 export const PROJECTS_KEY = "projects";
@@ -63,6 +97,7 @@ export async function loadProjects(db: any): Promise<ProjectRecord[]> {
       telegramApprovals: (p as any).telegramApprovals !== false,
       instructionsHash: typeof p.instructionsHash === "string" ? p.instructionsHash : null,
       serverSecrets: Array.isArray((p as any).serverSecrets) ? (p as any).serverSecrets.filter((x: unknown) => typeof x === "string").slice(0, 20) : [],
+      ...(commitAuthorOf((p as any).commitAuthor) ? { commitAuthor: commitAuthorOf((p as any).commitAuthor) } : {}),
       createdAt: typeof p.createdAt === "string" ? p.createdAt : new Date(0).toISOString(),
     }));
   } catch { return []; }

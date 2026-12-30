@@ -54,6 +54,7 @@ import {
   blenderImportCode, parseBlenderImportResult, BLENDER_SERVERS, BLENDER_CODE_TOOL,
   pushPreview, checkGitFolder, gitVersions, gitFolderStates,
   openProject, pendingChanges, fileDiff, acceptChanges, discardChanges, repoState, removeWorkingCopies, removeLeftoverCopies, initRepository,
+  discoverRepos, repoAuthor, setRepoAuthor, clearRepoAuthor,
   commandsInfo, listServers, stopServer, serverLog, stopAllServers, secretCandidates, secretsPlan, commandDownloads, runFolder,
   readInstructions, writeInstructions, readMemory, listFiles, INSTRUCTIONS_FILE, MEMORY_FILE,
   readProjectFile, writeProjectFile, isSensitivePath, getChangeSummary, clearChangeSummary, logProjectEvent,
@@ -68,7 +69,7 @@ import {
   syncOwnAddons, clearAddonCopies, type AddonReload,
 } from "@hydraops/addons";
 import { catalog as commandCatalog, dispatch as dispatchCommand, type CommandApi, type CommandContext } from "@hydraops/commands";
-import { askAboutPendingAction, callOutcomeForUser, createPendingAction, createDb, events as eventsTable, outbox as outboxTable, tasks, agentConfigs, systemConfigs, cronJobs, workerStatus, toolUsage, purgeOldToolUsage, securityEvents, purgeOldSecurityEvents, pendingActions, expirePendingActions, createContinuationTask, searchAgentTasks, taskChainAutoApproved, HISTORY_DAYS, isHistoryLevel, calendarEntries, listCalendarEntries, zonedToUtc, advance as calendarAdvance, oneLine as calendarOneLine, isTainted as calendarIsTainted, localParts, isTimeZone, listTimeZones, systemTimeZone, isCalendarDate, isCalendarTime, isCalendarRepeat, isCalendarKind, CALENDAR_LIMITS, formatWhen, toDate, userLocale, loadProjects, saveProjects, findProject, projectChannel, projectIdOfChannel, answerStartsUnread, MAX_PROJECTS, type ProjectRecord } from "@hydraops/db";
+import { askAboutPendingAction, callOutcomeForUser, createPendingAction, createDb, events as eventsTable, outbox as outboxTable, tasks, agentConfigs, systemConfigs, cronJobs, workerStatus, toolUsage, purgeOldToolUsage, securityEvents, purgeOldSecurityEvents, pendingActions, expirePendingActions, createContinuationTask, searchAgentTasks, taskChainAutoApproved, HISTORY_DAYS, isHistoryLevel, calendarEntries, listCalendarEntries, zonedToUtc, advance as calendarAdvance, oneLine as calendarOneLine, isTainted as calendarIsTainted, localParts, isTimeZone, listTimeZones, systemTimeZone, isCalendarDate, isCalendarTime, isCalendarRepeat, isCalendarKind, CALENDAR_LIMITS, formatWhen, toDate, userLocale, loadProjects, saveProjects, findProject, projectChannel, projectIdOfChannel, answerStartsUnread, MAX_PROJECTS, type ProjectRecord, type ProjectCommitAuthor, authorName, authorEmail, githubNoreply } from "@hydraops/db";
 import { buildEnvelope } from "@hydraops/events";
 import { eq, and, gte, lt, asc, desc, like, inArray, isNull, count, sql } from "drizzle-orm";
 import os from "node:os";
@@ -7274,7 +7275,7 @@ function integrationRoutes(slug: string, prefix: string, keyName: string, extra?
 const keyProxyBase = () => (process.env.KEY_PROXY_URL || "http://127.0.0.1:9099").replace(/\/$/, "");
 
 /** The account a key's token belongs to, asked through the key-proxy (the API never sends the token itself). */
-async function githubAccountOf(id: string): Promise<{ tokenValid?: boolean; account?: string }> {
+async function githubAccountOf(id: string): Promise<{ tokenValid?: boolean; account?: string; accountId?: number }> {
   try {
     const r = await fetch(`${keyProxyBase()}/githubkey/${id}/user`, {
       headers: { Accept: "application/vnd.github+json", "User-Agent": "HydraOps" },
@@ -7283,7 +7284,11 @@ async function githubAccountOf(id: string): Promise<{ tokenValid?: boolean; acco
     if (r.status === 401) return { tokenValid: false };
     if (!r.ok) return {};
     const d: any = await r.json();
-    return { tokenValid: true, account: typeof d?.login === "string" ? d.login.slice(0, 100) : undefined };
+    return {
+      tokenValid: true,
+      account: typeof d?.login === "string" ? d.login.slice(0, 100) : undefined,
+      ...(Number.isSafeInteger(d?.id) && d.id > 0 ? { accountId: d.id } : {}),
+    };
   } catch { return {}; }
 }
 
@@ -7531,7 +7536,10 @@ api.post("/system/integrations/git/folders", async (req, res) => {
 // (the channel `project:<id>`). The agent never writes in the folder: it works on a copy
 // of each repository kept under HydraOps' data, and what it changed waits here, as a
 // diff, for the user to accept or discard (see @hydraops/addons native/project/core.ts).
-const projectRefOf = (p: ProjectRecord) => ({ id: p.id, name: p.name, slug: p.slug, folder: p.folder, serverSecrets: p.serverSecrets });
+const projectRefOf = (p: ProjectRecord) => ({
+  id: p.id, name: p.name, slug: p.slug, folder: p.folder, serverSecrets: p.serverSecrets,
+  ...(p.commitAuthor ? { commitAuthor: { name: p.commitAuthor.name, email: p.commitAuthor.email } } : {}),
+});
 const isAgentId = (id: unknown): id is string => typeof id === "string" && /^[a-z0-9][a-z0-9_-]*$/i.test(id);
 // An agent is a folder of the agents' directory: the name is looked up in that list, and no
 // path is ever built from what the request sent.
@@ -7560,7 +7568,40 @@ async function projectSummary(p: ProjectRecord) {
     id: p.id, name: p.name, folder: p.folder, agentId: p.agentId, agentMissing: !(await agentExists(p.agentId)),
     agentMemory: p.agentMemory, telegramApprovals: p.telegramApprovals, channel: projectChannel(p.id), branch: `hydraops/${p.slug}`,
     instructions: await instructionsState(p), createdAt: p.createdAt,
+    // Who the project's commits are made as, when the user chose it (absent: the computer's Git says).
+    ...(p.commitAuthor ? { commitAuthor: p.commitAuthor } : {}),
   };
+}
+
+/**
+ * The author the user asks for a project's commits, checked: a name and an address they
+ * typed, or the account of one of their GitHub keys, asked from GitHub now (its name and the
+ * address GitHub gives it for commits). `null`: none, the computer's Git says who commits.
+ */
+async function commitAuthorFrom(body: any): Promise<{ author: ProjectCommitAuthor | null } | { error: string }> {
+  if (body === null || body?.source === "git") return { author: null };
+  if (body?.source === "custom") {
+    const name = authorName(body.name), email = authorEmail(body.email);
+    return name && email ? { author: { source: "custom", name, email } } : { error: "invalid_author" };
+  }
+  if (body?.source === "key") {
+    if (!isGithubKeyId(body.key)) return { error: "invalid_author" };
+    const store = await loadKeyStore();
+    if (!githubKeysState(store).some((k) => k.id === body.key && k.configured)) return { error: "author_key_missing" };
+    const who = await githubAccountOf(body.key);
+    if (who.tokenValid === false) return { error: "author_key_rejected" };
+    if (!who.account || !who.accountId) return { error: "author_key_unreachable" };
+    const name = authorName(who.account);
+    return name ? { author: { source: "key", key: body.key, name, email: githubNoreply(who.accountId, who.account) } } : { error: "author_key_unreachable" };
+  }
+  return { error: "invalid_author" };
+}
+
+/** The GitHub keys a project's author can be taken from: the ones that hold a token, with their account. */
+async function authorKeys(): Promise<{ id: string; account?: string }[]> {
+  const store = await loadKeyStore().catch(() => ({} as Record<string, string>));
+  const meta = readGithubKeysMeta(store);
+  return githubKeysState(store).filter((k) => k.configured).map((k) => ({ id: k.id, ...(meta.keys[k.id]?.account ? { account: meta.keys[k.id].account } : {}) }));
 }
 
 /** Whether the project's agent is at work: its files are not to change under it. */
@@ -7635,6 +7676,8 @@ api.get("/projects/:id", async (req, res) => {
       servers: space.repos.length ? (await listServers(space).catch(() => [])).map(publicServer) : [],
       // The secrets files of the user's folder a server can be given, and the ones the user chose.
       secrets: space.repos.length ? { available: await secretCandidates(space).catch(() => []), chosen: p.serverSecrets } : { available: [], chosen: p.serverSecrets },
+      // Who a commit made in the project is made as now, as Git answers, and the keys an author can be taken from.
+      author: { now: space.repos.length ? await repoAuthor(space.repos[0].source).catch(() => null) : null, keys: await authorKeys() },
     });
   } catch (err: any) {
     console.error("[api] GET /projects/:id failed", err);
@@ -7695,6 +7738,24 @@ api.patch("/projects/:id", async (req, res) => {
       const chosen = [...new Set(req.body.serverSecrets as string[])].filter((f) => available.includes(f));
       if (chosen.length !== new Set(req.body.serverSecrets as string[]).size) return res.status(400).json({ error: "invalid_secrets" });
       next.serverSecrets = chosen;
+    }
+    if (req.body?.commitAuthor !== undefined) {
+      const asked = await commitAuthorFrom(req.body.commitAuthor);
+      if ("error" in asked) return res.status(asked.error === "author_key_unreachable" ? 502 : 400).json({ error: asked.error });
+      const same = (a?: ProjectCommitAuthor | null, b?: ProjectCommitAuthor | null) => (a?.name ?? "") === (b?.name ?? "") && (a?.email ?? "") === (b?.email ?? "");
+      // It is written in each repository of the project, where it also holds for the commits
+      // the user makes in a terminal; taking it away removes only what was written here.
+      if (!same(asked.author, p.commitAuthor)) {
+        const repos = await discoverRepos(p.folder).catch(() => []);
+        for (const r of repos) {
+          if (p.commitAuthor) await clearRepoAuthor(r.source, p.commitAuthor);
+          if (asked.author) {
+            const set = await setRepoAuthor(r.source, asked.author);
+            if (!set.ok) return res.status(400).json({ error: "author_not_written", detail: set.error });
+          }
+        }
+      }
+      if (asked.author) next.commitAuthor = asked.author; else delete next.commitAuthor;
     }
     await saveProjects(db, (await loadProjects(db)).map((x) => (x.id === p.id ? next : x)));
     res.json({ project: await projectSummary(next) });
@@ -7916,7 +7977,7 @@ api.post("/projects/:id/init", async (req, res) => {
   try {
     const p = await projectOr404(req, res);
     if (!p) return;
-    const r = await initRepository(p.folder, req.body?.commitAll === true);
+    const r = await initRepository(p.folder, req.body?.commitAll === true, p.commitAuthor);
     if ("error" in r) return res.status(r.reason === "exists" ? 409 : r.reason === "read_only" ? 403 : 400).json({ error: r.reason ?? "git_failed", detail: r.error });
     res.json({ success: true });
   } catch (err: any) {

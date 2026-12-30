@@ -155,7 +155,7 @@ export const gitReadTool: HydraTool = {
 
 // ── git_write ─────────────────────────────────────────────────────────────────
 
-const IDENTITY = "Git has no author name and e-mail for commits on this computer. The user sets them once, in a terminal: git config --global user.name \"Their Name\" and git config --global user.email \"their@address\". Nothing was committed.";
+const IDENTITY = "Git has no author name and e-mail for commits on this computer. The user sets them once, in a terminal: git config --global user.name \"Their Name\" and git config --global user.email \"their@address\"; in a project of HydraOps they can instead choose the author in the project's settings (Author of the commits). Nothing was committed.";
 
 export const gitWriteTool: HydraTool = {
   name: "git_write",

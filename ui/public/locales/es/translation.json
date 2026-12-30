@@ -611,6 +611,25 @@
         "unknown": "No se pudo guardar el proyecto."
       }
     },
+    "author": {
+      "title": "Autor de los commits",
+      "hint": "Con qué nombre salen los commits de este proyecto: los que se hacen cuando aceptás cambios, los del agente y los que hagas vos desde una terminal en esta carpeta. Se escribe en la configuración del propio repositorio; la configuración de Git de tu computadora no se toca, y los commits ya hechos quedan como están.",
+      "git": "El Git de esta computadora",
+      "key": "La cuenta de una llave de GitHub",
+      "custom": "Un nombre y un correo",
+      "keyHint": "El nombre es el de la cuenta, y el correo es el que GitHub le da para los commits: los enlaza a la cuenta sin mostrar ninguna dirección tuya.",
+      "name": "Nombre",
+      "email": "Correo",
+      "now": "Un commit hecho ahora sale como",
+      "none": "Git todavía no tiene nombre y correo de autor para este proyecto: elegí uno acá.",
+      "error": {
+        "invalid_author": "Escribí un nombre y un correo válido para el autor.",
+        "author_key_missing": "Esa llave de GitHub ya no tiene token. Elegí otra.",
+        "author_key_rejected": "GitHub no acepta el token de esa llave. Renovalo en Herramientas, o elegí otra llave.",
+        "author_key_unreachable": "No se pudo consultar a GitHub la cuenta de esa llave. Probá de nuevo en un momento.",
+        "author_not_written": "No se pudo escribir el autor en el repositorio del proyecto."
+      }
+    },
     "settings": {
       "title": "Ajustes del proyecto",
       "agentMemory": "Cargar también la memoria personal del agente",
@@ -697,7 +716,7 @@
       "diffFailed": "No se pudieron leer las diferencias.",
       "diffCut": "Las diferencias son más largas que lo que se muestra.",
       "refused": {
-        "identity": "Git no tiene nombre ni correo de autor en esta computadora. Configuralos una vez en una terminal: git config --global user.name \"Tu Nombre\" y git config --global user.email \"vos@ejemplo.com\". Después aceptá de nuevo.",
+        "identity": "Git no tiene nombre ni correo de autor en esta computadora. Configuralos una vez en una terminal: git config --global user.name \"Tu Nombre\" y git config --global user.email \"vos@ejemplo.com\". O elegí un autor para este proyecto en sus ajustes (Autor de los commits). Después aceptá de nuevo.",
         "detached": "En tu carpeta no hay ninguna rama activa, así que no hay dónde guardar los cambios. Pasate a una rama y aceptá de nuevo.",
         "conflict": "Tu rama cambió las mismas líneas mientras tanto, así que no se tocó nada. Descartá estos cambios y pedíselo de nuevo al agente: va a partir de tu última versión. Archivos:",
         "local_changes": "Tu carpeta tiene trabajo sin guardar en los mismos archivos, así que no se tocó nada. Hacé un commit de tus cambios o apartalos, y aceptá de nuevo.",

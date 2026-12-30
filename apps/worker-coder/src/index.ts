@@ -316,7 +316,7 @@ async function runApprovedAction(actionId: string): Promise<void> {
     ...(actionProject ? { extraAllowed: globalRegistry.projectToolNames() } : {}),
     context: {
       agentId,
-      ...(actionProject ? { project: { id: actionProject.id, name: actionProject.name, slug: actionProject.slug, folder: actionProject.folder, serverSecrets: actionProject.serverSecrets } } : {}),
+      ...(actionProject ? { project: { id: actionProject.id, name: actionProject.name, slug: actionProject.slug, folder: actionProject.folder, serverSecrets: actionProject.serverSecrets, ...(actionProject.commitAuthor ? { commitAuthor: { name: actionProject.commitAuthor.name, email: actionProject.commitAuthor.email } } : {}) } } : {}),
       searchPastTasks: (query: string, limit?: number) => searchAgentTasks(sqliteClient, agentId, query, limit),
       // The held call came from a task that had read outside content; a replayed
       // delegate_task must hand that taint on.
@@ -449,7 +449,7 @@ for await (const m of sub) {
     // A project's chat (see @hydraops/addons native/project): the agent works on that
     // project's code, with the project's own tools, instructions and notes.
     const project = await projectOfChannel(db, channel).catch(() => null);
-    const projectRef = project ? { id: project.id, name: project.name, slug: project.slug, folder: project.folder, serverSecrets: project.serverSecrets } : null;
+    const projectRef = project ? { id: project.id, name: project.name, slug: project.slug, folder: project.folder, serverSecrets: project.serverSecrets, ...(project.commitAuthor ? { commitAuthor: { name: project.commitAuthor.name, email: project.commitAuthor.email } } : {}) } : null;
 
     // Consult DB to respect the model chosen in UI for this agent.
     // "Tipo" (graphicEngine) overrides when set; 'auto' → agent model → global default.

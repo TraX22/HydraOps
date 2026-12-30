@@ -177,6 +177,29 @@
               <input type="checkbox" [(ngModel)]="settings.telegram" />
               <span>{{ 'projects.settings.telegram' | translate }}<small>{{ 'projects.settings.telegramHint' | translate }}</small></span>
             </label>
+            <div class="field author-field">
+              <span>{{ 'projects.author.title' | translate }}</span>
+              <small>{{ 'projects.author.hint' | translate }}</small>
+              <select [(ngModel)]="settings.authorSource" (ngModelChange)="authorSourceChanged()">
+                <option value="git">{{ 'projects.author.git' | translate }}</option>
+                <option value="key" [disabled]="!detail()?.author?.keys?.length">{{ 'projects.author.key' | translate }}</option>
+                <option value="custom">{{ 'projects.author.custom' | translate }}</option>
+              </select>
+              @if (settings.authorSource === 'key') {
+                <select [(ngModel)]="settings.authorKey">
+                  @for (k of detail()?.author?.keys ?? []; track k.id) { <option [value]="k.id">github_key_{{ k.id }}{{ k.account ? ' · ' + k.account : '' }}</option> }
+                </select>
+                <small>{{ 'projects.author.keyHint' | translate }}</small>
+              }
+              @if (settings.authorSource === 'custom') {
+                <input type="text" [(ngModel)]="settings.authorName" maxlength="100" [placeholder]="'projects.author.name' | translate" />
+                <input type="email" [(ngModel)]="settings.authorEmail" maxlength="200" [placeholder]="'projects.author.email' | translate" />
+              }
+              @if (detail()?.author?.now; as a) {
+                @if (a.name || a.email) { <small class="author-now">{{ 'projects.author.now' | translate }} <code>{{ a.name }} &lt;{{ a.email }}&gt;</code></small> }
+                @else { <small class="author-now secrets-warn">{{ 'projects.author.none' | translate }}</small> }
+              }
+            </div>
             <div class="field commands-field">
               <span>{{ 'projects.commands.title' | translate }}</span>
               <p class="commands-state">{{ 'projects.commands.how' | translate }}</p>
