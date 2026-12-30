@@ -59,6 +59,10 @@ body.print-page {
 .print-body p { margin: 0 0 3mm; orphans: 3; widows: 3; }
 .print-body ul, .print-body ol { margin: 0 0 3mm; padding-left: 7mm; }
 .print-body li { margin: 0.8mm 0; }
+/* A list item goes whole to the next page instead of leaving a line or two behind; one that
+   holds a list of its own may still be split between its items. */
+.print-body li { orphans: 3; widows: 3; }
+.print-body li:not(:has(ul, ol)) { break-inside: avoid; }
 .print-body a { color: #4338ca; text-decoration: underline; }
 .print-body hr { border: 0; border-top: 1px solid #c7d2fe; margin: 6mm 0; }
 .print-body blockquote { background: #f5f7ff; border-left: 3px solid #6366f1; margin: 4mm 0; padding: 3mm 5mm; color: #33334d; break-inside: avoid; }

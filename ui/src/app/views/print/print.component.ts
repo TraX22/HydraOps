@@ -95,6 +95,17 @@ function emojisToPictures(root: HTMLElement): number {
   return drawn;
 }
 
+/** Whether a text's first heading says the cover's title again. */
+export function repeatsTitle(heading: string, title: string, onlyOne: boolean): boolean {
+  const words = (x: string) => x.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const a = words(heading), b = words(title);
+  if (!a.length || !b.length) return false;
+  if (a.join(' ') === b.join(' ')) return true;
+  if (!onlyOne) return false;
+  const [small, big] = a.length <= b.length ? [a, new Set(b)] : [b, new Set(a)];
+  return small.length >= 2 && small.every((w) => big.has(w));
+}
+
 @Component({
   selector: 'app-print',
   standalone: true,
@@ -159,10 +170,13 @@ export class PrintComponent implements AfterViewInit {
     const images = new Map(job.images.map((i) => [i.ref, `${base}/img/${i.n}`] as const));
     body.innerHTML = renderMarkdown(job.markdown, null, images);
     // The cover already says the title: a first heading that repeats it would print it again
-    // on the next page, and once more in the index.
+    // on the next page, and once more in the index, with every section hanging from it. It
+    // repeats the title when it says it word for word, or when it is the text's only heading
+    // of its level and one of the two holds every word of the other ("Meshy vs Tripo" on the
+    // cover, "Meshy AI vs Tripo AI" in the text).
     const first = body.firstElementChild;
     const same = (x: string) => x.replace(/\s+/g, ' ').trim().toLowerCase();
-    if (job.cover && first?.tagName === 'H1' && same(first.textContent ?? '') === same(job.title)) first.remove();
+    if (job.cover && first?.tagName === 'H1' && repeatsTitle(first.textContent ?? '', job.title, body.querySelectorAll('h1').length === 1)) first.remove();
     // A line that says only \newpage (or \pagebreak) starts a new page. Markdown has no word
     // for it and the document's own HTML is cleaned of styles, so this is the one way; a code
     // block is not a paragraph and keeps its text.
