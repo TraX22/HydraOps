@@ -600,6 +600,8 @@ Los agentes nunca ven el token. En cada comando, Git apunta al proxy de claves d
 
 **Un push siempre espera tu aprobación**, haya leído lo que haya leído la tarea y con cualquier ajuste de seguridad, y no tiene "aprobar para el resto de la tarea": es el paso que sale de tu equipo. La tarjeta muestra la carpeta, la rama, el repositorio de GitHub y los commits que se enviarían, leídos del repositorio en ese momento.
 
+Cuando algunos de esos commits figuran a nombre de alguien distinto de la cuenta de GitHub cuya llave los sube, la tarjeta lo dice y nombra a quién: en GitHub esos commits van a quedar junto a esa cuenta. Es solo un aviso (los commits de un compañero o de una rama mergeada son cosa normal) e importa cuando mantenés cuentas separadas. Un commit cuenta como propio de la cuenta cuando lleva el correo que GitHub le da a la cuenta para los commits, su correo público, su usuario o su nombre. En un proyecto podés elegir con qué autor salen sus commits: ver [Autor de los commits](./16-projects.md#autor-de-los-commits).
+
 Lo que estas herramientas nunca hacen: reescribir el historial (ni amend, ni `reset --hard`, ni rebase), forzar un push, ni hacer merge. Un pull solo ocurre cuando es un fast-forward; si tu rama y la de GitHub avanzaron las dos, el agente te lo dice en vez de mezclarlas. Los hooks del repositorio (una verificación de pre-commit, Git LFS) corren igual que en tu terminal.
 
 ## Hugging Face: modelos, datasets y Spaces

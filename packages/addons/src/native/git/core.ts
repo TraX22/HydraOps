@@ -331,9 +331,39 @@ export interface PushPreview {
   newBranch: boolean;
   total: number;
   commits: { hash: string; subject: string; author: string; date: string }[];
+  /** Everyone the commits to send are made as (author or committer), with how many commits each. */
+  people: CommitPerson[];
 }
 
+export interface CommitPerson { name: string; email: string; commits: number }
+/** A GitHub account as its key's token describes it: the login, and what it shows of its owner. */
+export interface PushAccount { login: string; id?: number; name?: string; email?: string }
+
 const PREVIEW_COMMITS = 20;
+const PEOPLE_COMMITS = 2000;
+const PEOPLE_SHOWN = 12;
+
+/**
+ * The people of a push who are not, as far as it can be told, the account that pushes: not
+ * its address for commits on GitHub (`<id>+<login>@users.noreply.github.com`, or the older
+ * `<login>@…`), not its public address, and not its login or its name. A push whose commits
+ * are someone else's is ordinary (a merged branch, a colleague's work): this only lets the
+ * approval card say so, for the user who keeps accounts apart.
+ */
+export function peopleNotOf(people: CommitPerson[], account: PushAccount): CommitPerson[] {
+  const low = (v: unknown) => (typeof v === "string" ? v.trim().toLowerCase() : "");
+  const login = low(account.login);
+  if (!login) return [];
+  const names = new Set([login, low(account.name)].filter(Boolean));
+  const mails = new Set([`${login}@users.noreply.github.com`, low(account.email)].filter(Boolean));
+  const own = (p: CommitPerson) => {
+    const mail = low(p.email);
+    if (mails.has(mail) || names.has(low(p.name))) return true;
+    const m = /^(\d+)\+([^@]+)@users\.noreply\.github\.com$/.exec(mail);
+    return !!m && (m[2] === login || (account.id !== undefined && m[1] === String(account.id)));
+  };
+  return people.filter((p) => !own(p));
+}
 
 /** The commits a held push would send, read from the repository as it is now (for the approval card). */
 export async function pushPreview(args: any, folders: string[]): Promise<PushPreview | { error: string }> {
@@ -357,7 +387,21 @@ export async function pushPreview(args: any, folders: string[]): Promise<PushPre
     const [hash, subject, author, date] = l.split("\x1f");
     return { hash: hash ?? "", subject: (subject ?? "").slice(0, 200), author: author ?? "", date: date ?? "" };
   });
-  return { repo: dir, branch, remote: target.remote, target: `${target.github.owner}/${target.github.repo}`, newBranch: !known, total: Number(count.out.trim()) || commits.length, commits };
+  // Who those commits are made as, all of them and not only the ones listed.
+  const who = await runGit(dir, ["log", `-n${PEOPLE_COMMITS}`, "--pretty=format:%an%x1f%ae%x1f%cn%x1f%ce", ...range]);
+  const seen = new Map<string, CommitPerson>();
+  for (const l of who.code === 0 ? who.out.split(/\r?\n/).filter(Boolean) : []) {
+    const [an = "", ae = "", cn = "", ce = ""] = l.split("\x1f");
+    const both = an === cn && ae === ce ? [[an, ae]] : [[an, ae], [cn, ce]];
+    for (const [name, email] of both) {
+      const k = `${name}\x1f${email.toLowerCase()}`;
+      const p = seen.get(k) ?? { name: name.slice(0, 100), email: email.slice(0, 200), commits: 0 };
+      p.commits++;
+      seen.set(k, p);
+    }
+  }
+  const people = [...seen.values()].sort((a, b) => b.commits - a.commits).slice(0, PEOPLE_SHOWN);
+  return { repo: dir, branch, remote: target.remote, target: `${target.github.owner}/${target.github.repo}`, newBranch: !known, total: Number(count.out.trim()) || commits.length, commits, people };
 }
 
 /** True when the folder has nothing in it (or is not there). */

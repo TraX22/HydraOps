@@ -349,4 +349,4 @@ export const gitSyncTool: HydraTool = {
 };
 
 export const gitTools: HydraTool[] = [gitReadTool, gitWriteTool, gitSyncTool];
-export { pushPreview, checkGitFolder, gitVersions, gitFolderStates, type PushPreview, type GitFolderState } from "./core.js";
+export { pushPreview, peopleNotOf, checkGitFolder, gitVersions, gitFolderStates, type PushPreview, type CommitPerson, type PushAccount, type GitFolderState } from "./core.js";

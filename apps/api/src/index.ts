@@ -52,7 +52,7 @@ import {
   parsePreset, presetServerEntry, presetMarkerOf, isPresetEntryModified, presetCommandLine, launcherInstallHint,
   isValidPresetName, PRESET_LAUNCHERS, expandServerCwd, type ConnectionPreset,
   blenderImportCode, parseBlenderImportResult, BLENDER_SERVERS, BLENDER_CODE_TOOL,
-  pushPreview, checkGitFolder, gitVersions, gitFolderStates,
+  pushPreview, peopleNotOf, checkGitFolder, gitVersions, gitFolderStates,
   openProject, pendingChanges, fileDiff, acceptChanges, discardChanges, repoState, removeWorkingCopies, removeLeftoverCopies, initRepository,
   discoverRepos, repoAuthor, setRepoAuthor, clearRepoAuthor,
   commandsInfo, listServers, stopServer, serverLog, stopAllServers, secretCandidates, secretsPlan, commandDownloads, runFolder,
@@ -7275,7 +7275,7 @@ function integrationRoutes(slug: string, prefix: string, keyName: string, extra?
 const keyProxyBase = () => (process.env.KEY_PROXY_URL || "http://127.0.0.1:9099").replace(/\/$/, "");
 
 /** The account a key's token belongs to, asked through the key-proxy (the API never sends the token itself). */
-async function githubAccountOf(id: string): Promise<{ tokenValid?: boolean; account?: string; accountId?: number }> {
+async function githubAccountOf(id: string): Promise<{ tokenValid?: boolean; account?: string; accountId?: number; accountName?: string; accountEmail?: string }> {
   try {
     const r = await fetch(`${keyProxyBase()}/githubkey/${id}/user`, {
       headers: { Accept: "application/vnd.github+json", "User-Agent": "HydraOps" },
@@ -7288,6 +7288,9 @@ async function githubAccountOf(id: string): Promise<{ tokenValid?: boolean; acco
       tokenValid: true,
       account: typeof d?.login === "string" ? d.login.slice(0, 100) : undefined,
       ...(Number.isSafeInteger(d?.id) && d.id > 0 ? { accountId: d.id } : {}),
+      // What the account shows of its owner, to tell its own commits from someone else's.
+      ...(typeof d?.name === "string" && d.name.trim() ? { accountName: d.name.slice(0, 100) } : {}),
+      ...(typeof d?.email === "string" && d.email.trim() ? { accountEmail: d.email.slice(0, 200) } : {}),
     };
   } catch { return {}; }
 }
@@ -9695,7 +9698,21 @@ api.get("/security/actions/:id/preview", securityLimiter, async (req, res) => {
     // A held push: the commits it would send, read from the repository as it is now.
     if (row.toolName === "git_sync" && row.args?.action === "push") {
       const preview = await pushPreview(row.args, await gitFolders());
-      return res.json("error" in preview ? { kind: "git_push", problem: preview.error } : { kind: "git_push", push: preview });
+      if ("error" in preview) return res.json({ kind: "git_push", problem: preview.error });
+      const { people, ...push } = preview;
+      // Commits made as someone other than the account whose key pushes them: said on the
+      // card, since on GitHub they stand next to that account. Only when GitHub tells whose
+      // the key is; nothing is held back by it.
+      let otherAuthors: { account: string; people: typeof people } | undefined;
+      if (people.length) {
+        const key = githubKeyOfProfile(await readAgentRequestedTools(String(row.agentId ?? "")).catch(() => []));
+        const who = key ? await githubAccountOf(key) : {};
+        if (who.account) {
+          const others = peopleNotOf(people, { login: who.account, id: who.accountId, name: who.accountName, email: who.accountEmail });
+          if (others.length) otherAuthors = { account: who.account, people: others.slice(0, 5) };
+        }
+      }
+      return res.json({ kind: "git_push", push: { ...push, ...(otherAuthors ? { otherAuthors } : {}) } });
     }
     // A held project command or server: what its card in the chat says besides the command
     // (the project, the agent's files not accepted yet, what it is likely to download).
