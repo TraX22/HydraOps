@@ -246,4 +246,5 @@ button:disabled { opacity: 0.55; cursor: default; }
 .secrets-field .check.secret { margin: 2px 0; align-items: center; }
 .secrets-field .check.secret input { width: auto; flex: none; margin: 0; padding: 0; }
 .secrets-warn { color: var(--warning, #b45309); }
+.author-field code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; }
 .server-url, .server-cmd, .server-log, .secrets-field code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }

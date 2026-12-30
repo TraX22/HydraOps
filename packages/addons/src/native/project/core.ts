@@ -96,6 +96,58 @@ export async function pgit(cwd: string, args: string[], opts: { timeoutMs?: numb
   });
 }
 
+// ── Who the project's commits are made as ─────────────────────────────────────
+
+export interface RepoAuthor { name: string; email: string; /** Set in the repository itself, not only on the computer. */ own: boolean }
+
+/** Who a commit made in this repository is made as, as Git itself answers. */
+export async function repoAuthor(source: string): Promise<RepoAuthor> {
+  const get = async (key: string, local: boolean) => {
+    const r = await pgit(source, ["config", ...(local ? ["--local"] : []), "--get", key], { user: true });
+    return r.code === 0 ? r.out.trim() : "";
+  };
+  const [name, email, ownName, ownEmail] = await Promise.all([get("user.name", false), get("user.email", false), get("user.name", true), get("user.email", true)]);
+  return { name, email, own: !!(ownName || ownEmail) };
+}
+
+// A project is opened often (every task, and the tab while it is shown): what was written
+// is remembered for a while, and Git is asked again after it.
+const authorWritten = new Map<string, { as: string; at: number }>();
+const AUTHOR_FRESH_MS = 60_000;
+
+/**
+ * Writes the author the user chose for the project in the repository's own settings, where
+ * it holds for every commit made there: the ones HydraOps makes (accepting the agents'
+ * changes, the agent's own commits in its copy, which shares these settings) and the ones
+ * the user makes in a terminal. The computer's Git settings are never touched.
+ */
+export async function setRepoAuthor(source: string, author: { name: string; email: string }): Promise<{ ok: boolean; error?: string }> {
+  const as = `${author.name}\n${author.email}`;
+  const known = authorWritten.get(norm(source));
+  if (known && known.as === as && Date.now() - known.at < AUTHOR_FRESH_MS) return { ok: true };
+  for (const [key, value] of [["user.name", author.name], ["user.email", author.email]] as const) {
+    const has = await pgit(source, ["config", "--local", "--get", key], { user: true });
+    if (has.code === 0 && has.out.trim() === value) continue;
+    const set = await pgit(source, ["config", "--local", key, value], { user: true });
+    if (set.code !== 0) return { ok: false, error: gitFail(set) };
+  }
+  authorWritten.set(norm(source), { as, at: Date.now() });
+  return { ok: true };
+}
+
+/**
+ * Takes the project's author out of the repository's settings, so the computer's Git says
+ * who commits again. Only what HydraOps wrote is removed: a name or an address the user
+ * set there by hand since is theirs and stays.
+ */
+export async function clearRepoAuthor(source: string, was: { name: string; email: string }): Promise<void> {
+  authorWritten.delete(norm(source));
+  for (const [key, value] of [["user.name", was.name], ["user.email", was.email]] as const) {
+    const has = await pgit(source, ["config", "--local", "--get", key], { user: true });
+    if (has.code === 0 && has.out.trim() === value) await pgit(source, ["config", "--local", "--unset", key], { user: true });
+  }
+}
+
 // ── The project's repositories and their working copies ───────────────────────
 
 const hasGitEntry = async (dir: string) => exists(path.join(dir, ".git"));
@@ -234,6 +286,8 @@ export async function openProject(project: ProjectRef, opts: { sync?: boolean } 
   for (const f of found) {
     // A repository of the project kept elsewhere (a link, another disk) can be read-only on its own.
     if (f.prefix && !(await canWrite(f.source))) { space.problems.push({ prefix: f.prefix, code: "read_only", error: READ_ONLY(f.source) }); continue; }
+    // The author the user chose holds in every repository of the project, one found since included.
+    if (project.commitAuthor) await setRepoAuthor(f.source, project.commitAuthor).catch(() => {});
     const repo = await ensureWorkingCopy(project, f);
     if ("error" in repo) { space.problems.push({ prefix: f.prefix, code: repo.code, error: repo.error }); continue; }
     if (opts.sync) await syncWorkingCopy(repo).catch(() => {});
@@ -770,7 +824,7 @@ export async function removeLeftoverCopies(liveIds: string[]): Promise<{ removed
  * a first commit. With `commitAll` the commit holds every file there (what a .gitignore
  * names stays out); without it the commit is empty and the files stay untracked.
  */
-export async function initRepository(folder: string, commitAll: boolean): Promise<{ ok: true } | { error: string; reason?: "identity" | "exists" | "read_only" }> {
+export async function initRepository(folder: string, commitAll: boolean, author?: { name: string; email: string }): Promise<{ ok: true } | { error: string; reason?: "identity" | "exists" | "read_only" }> {
   if (!(await canWrite(folder))) return { error: READ_ONLY(folder), reason: "read_only" };
   const inside = await pgit(folder, ["rev-parse", "--show-toplevel"], { user: true });
   if (inside.missing) return { error: NO_GIT };
@@ -784,6 +838,8 @@ export async function initRepository(folder: string, commitAll: boolean): Promis
   }
   // Before the first commit takes every file: the project's own two stay out of it.
   await excludeOwnFiles(folder).catch(() => {});
+  // The first commit is already made as the author the user chose for the project.
+  if (author) { const set = await setRepoAuthor(folder, author); if (!set.ok) return { error: set.error ?? "Git could not keep the author." }; }
   if (commitAll) {
     const add = await pgit(folder, ["add", "-A"], { user: true, timeoutMs: LONG });
     if (add.code !== 0) return { error: gitFail(add) };

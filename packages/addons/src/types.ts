@@ -41,6 +41,8 @@ export interface ProjectRef {
   folder: string;
   /** The secrets files of that folder the user chose to give a server of the project (see native/project/servers.ts). */
   serverSecrets?: string[];
+  /** Who the project's commits are made as, when the user chose it (see native/project: setRepoAuthor). */
+  commitAuthor?: { name: string; email: string };
 }
 
 export interface ToolContext {

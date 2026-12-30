@@ -481,7 +481,7 @@ export { runInProject, describeRun, commandProblem, runFolder, commandsInfo, hos
 export { commandDownloads, commandFetches } from "./downloads.js";
 export {
   openProject, spaceProblem, pendingChanges, fileDiff, acceptChanges, discardChanges, repoState, removeWorkingCopies, removeLeftoverCopies, initRepository,
-  listFiles, discoverRepos, readInstructions, writeInstructions, readMemory, projectPrompt, INSTRUCTIONS_FILE, MEMORY_FILE,
+  listFiles, discoverRepos, repoAuthor, setRepoAuthor, clearRepoAuthor, type RepoAuthor, readInstructions, writeInstructions, readMemory, projectPrompt, INSTRUCTIONS_FILE, MEMORY_FILE,
   readProjectFile, writeProjectFile, getChangeSummary, clearChangeSummary, logProjectEvent, readProjectEvents, eventsPrompt,
   type ProjectSpace, type ProjectPrompt, type ProjectRepo, type ChangedFile, type AcceptResult, type ProjectFile, type ProjectEvent,
 } from "./core.js";

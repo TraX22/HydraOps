@@ -89,7 +89,7 @@ export class ProjectsComponent implements OnInit, OnDestroy {
    * or less: one of the three at a time. Wider, all three show and this is not used.
    */
   pane = signal<'chat' | 'files' | 'panel'>('chat');
-  settings = { name: '', agentId: '', agentMemory: false, telegram: true, secrets: [] as string[] };
+  settings = { name: '', agentId: '', agentMemory: false, telegram: true, secrets: [] as string[], authorSource: 'git' as 'git' | 'key' | 'custom', authorKey: '', authorName: '', authorEmail: '' };
   settingsError = signal('');
   confirmDelete = signal(false);
   /** The folder of a deleted project's copy that could not be removed (a program has it open). */
@@ -466,7 +466,10 @@ export class ProjectsComponent implements OnInit, OnDestroy {
     const p = this.active();
     if (!p) return;
     this.pane.set('panel');
-    this.settings = { name: p.name, agentId: p.agentId, agentMemory: p.agentMemory, telegram: p.telegramApprovals !== false, secrets: [...(this.detail()?.secrets?.chosen ?? [])] };
+    this.settings = { name: p.name, agentId: p.agentId, agentMemory: p.agentMemory, telegram: p.telegramApprovals !== false, secrets: [...(this.detail()?.secrets?.chosen ?? [])],
+      authorSource: p.commitAuthor?.source ?? 'git', authorKey: p.commitAuthor?.key ?? '',
+      authorName: p.commitAuthor?.source === 'custom' ? p.commitAuthor.name : '', authorEmail: p.commitAuthor?.source === 'custom' ? p.commitAuthor.email : '',
+    };
     this.settingsError.set('');
     this.confirmDelete.set(false);
     this.fileOpen.set('');
@@ -476,7 +479,17 @@ export class ProjectsComponent implements OnInit, OnDestroy {
   saveSettings(): void {
     const p = this.active();
     if (!p) return;
-    this.api.updateProject(p.id, { name: this.settings.name, agentId: this.settings.agentId, agentMemory: this.settings.agentMemory, telegramApprovals: this.settings.telegram, serverSecrets: this.settings.secrets }).subscribe({
+    const s = this.settings;
+    // The author is sent only when the user changed it: one taken from a key is asked from GitHub again each time it is saved.
+    const was = p.commitAuthor;
+    const authorChanged = s.authorSource !== (was?.source ?? 'git')
+      || (s.authorSource === 'key' && s.authorKey !== (was?.key ?? ''))
+      || (s.authorSource === 'custom' && (s.authorName.trim() !== (was?.name ?? '') || s.authorEmail.trim() !== (was?.email ?? '')));
+    const commitAuthor = !authorChanged ? undefined
+      : s.authorSource === 'key' ? { source: 'key' as const, key: s.authorKey }
+      : s.authorSource === 'custom' ? { source: 'custom' as const, name: s.authorName.trim(), email: s.authorEmail.trim() }
+      : { source: 'git' as const };
+    this.api.updateProject(p.id, { name: s.name, agentId: s.agentId, agentMemory: s.agentMemory, telegramApprovals: s.telegram, serverSecrets: s.secrets, ...(commitAuthor ? { commitAuthor } : {}) }).subscribe({
       next: r => {
         this.settingsOpen.set(false);
         this.projects.update(list => list.map(x => (x.id === p.id ? r.project : x)));
@@ -484,8 +497,18 @@ export class ProjectsComponent implements OnInit, OnDestroy {
         this.chat.setChannelAgent(r.project.channel, { id: r.project.agentId, label: agent?.name ?? r.project.agentId, avatarUrl: agent?.avatarUrl });
         this.refresh();
       },
-      error: err => this.settingsError.set(`projects.new.error.${err?.error?.error === 'name_required' ? 'name_required' : err?.error?.error === 'agent_not_found' ? 'agent_not_found' : 'unknown'}`),
+      error: err => {
+        const code = err?.error?.error;
+        this.settingsError.set(['invalid_author', 'author_key_missing', 'author_key_rejected', 'author_key_unreachable', 'author_not_written'].includes(code)
+          ? `projects.author.error.${code}`
+          : `projects.new.error.${code === 'name_required' ? 'name_required' : code === 'agent_not_found' ? 'agent_not_found' : 'unknown'}`);
+      },
     });
+  }
+
+  /** Choosing "a GitHub key" starts on the first key there is. */
+  authorSourceChanged(): void {
+    if (this.settings.authorSource === 'key' && !this.settings.authorKey) this.settings.authorKey = this.detail()?.author?.keys?.[0]?.id ?? '';
   }
 
   remove(): void {

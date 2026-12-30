@@ -611,6 +611,25 @@
         "unknown": "The project could not be saved."
       }
     },
+    "author": {
+      "title": "Author of the commits",
+      "hint": "Who this project's commits are made as: the ones made when you accept changes, the agent's own, and the ones you make in a terminal in this folder. It is written in the repository's own settings; your computer's Git settings are not touched, and commits already made stay as they are.",
+      "git": "The Git of this computer",
+      "key": "The account of a GitHub key",
+      "custom": "A name and an e-mail address",
+      "keyHint": "The name is the account's, and the address is the one GitHub gives it for commits: it links them to the account without showing an address of yours.",
+      "name": "Name",
+      "email": "E-mail address",
+      "now": "A commit made now is made as",
+      "none": "Git has no author name and e-mail for this project yet: choose one here.",
+      "error": {
+        "invalid_author": "Write a name and a valid e-mail address for the author.",
+        "author_key_missing": "That GitHub key holds no token any more. Choose another one.",
+        "author_key_rejected": "GitHub does not accept that key's token. Renew it in Tools, or choose another key.",
+        "author_key_unreachable": "GitHub could not be asked for that key's account. Try again in a moment.",
+        "author_not_written": "The author could not be written in the project's repository."
+      }
+    },
     "settings": {
       "title": "Project settings",
       "agentMemory": "Also load the agent's personal memory",
@@ -697,7 +716,7 @@
       "diffFailed": "The diff could not be read.",
       "diffCut": "The diff is longer than what is shown.",
       "refused": {
-        "identity": "Git has no author name and e-mail on this computer. Set them once in a terminal: git config --global user.name \"Your Name\" and git config --global user.email \"you@example.com\". Then accept again.",
+        "identity": "Git has no author name and e-mail on this computer. Set them once in a terminal: git config --global user.name \"Your Name\" and git config --global user.email \"you@example.com\". Or choose an author for this project in its settings (Author of the commits). Then accept again.",
         "detached": "No branch is checked out in your folder, so there is nowhere to save the changes. Switch to a branch and accept again.",
         "conflict": "Your branch changed the same lines in the meantime, so nothing was touched. Discard these changes and ask the agent again: it will start from your latest version. Files:",
         "local_changes": "Your folder has unsaved work in the same files, so nothing was touched. Commit or set aside your own changes, then accept again.",

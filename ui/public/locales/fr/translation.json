@@ -611,6 +611,25 @@
         "unknown": "Le projet n'a pas pu être enregistré."
       }
     },
+    "author": {
+      "title": "Auteur des commits",
+      "hint": "Sous quel nom sont faits les commits de ce projet : ceux faits quand vous acceptez des modifications, ceux de l'agent et ceux que vous faites dans un terminal dans ce dossier. Il est écrit dans les réglages du dépôt lui-même ; les réglages Git de votre ordinateur ne sont pas modifiés, et les commits déjà faits restent tels quels.",
+      "git": "Le Git de cet ordinateur",
+      "key": "Le compte d'une clé GitHub",
+      "custom": "Un nom et une adresse e-mail",
+      "keyHint": "Le nom est celui du compte, et l'adresse est celle que GitHub lui donne pour les commits : elle les relie au compte sans montrer aucune de vos adresses.",
+      "name": "Nom",
+      "email": "Adresse e-mail",
+      "now": "Un commit fait maintenant est fait sous le nom",
+      "none": "Git n'a pas encore de nom ni d'e-mail d'auteur pour ce projet : choisissez-en un ici.",
+      "error": {
+        "invalid_author": "Écrivez un nom et une adresse e-mail valide pour l'auteur.",
+        "author_key_missing": "Cette clé GitHub n'a plus de jeton. Choisissez-en une autre.",
+        "author_key_rejected": "GitHub n'accepte pas le jeton de cette clé. Renouvelez-le dans Outils, ou choisissez une autre clé.",
+        "author_key_unreachable": "Impossible de demander à GitHub le compte de cette clé. Réessayez dans un instant.",
+        "author_not_written": "L'auteur n'a pas pu être écrit dans le dépôt du projet."
+      }
+    },
     "settings": {
       "title": "Réglages du projet",
       "agentMemory": "Charger aussi la mémoire personnelle de l'agent",
@@ -697,7 +716,7 @@
       "diffFailed": "Les différences n'ont pas pu être lues.",
       "diffCut": "Les différences sont plus longues que ce qui est affiché.",
       "refused": {
-        "identity": "Git n'a ni nom ni e-mail d'auteur sur cet ordinateur. Réglez-les une fois dans un terminal : git config --global user.name \"Votre Nom\" et git config --global user.email \"vous@exemple.com\". Puis acceptez de nouveau.",
+        "identity": "Git n'a ni nom ni e-mail d'auteur sur cet ordinateur. Réglez-les une fois dans un terminal : git config --global user.name \"Votre Nom\" et git config --global user.email \"vous@exemple.com\". Ou choisissez un auteur pour ce projet dans ses réglages (Auteur des commits). Puis acceptez de nouveau.",
         "detached": "Aucune branche n'est active dans votre dossier, il n'y a donc nulle part où enregistrer les modifications. Passez sur une branche et acceptez de nouveau.",
         "conflict": "Votre branche a modifié les mêmes lignes entre-temps, rien n'a donc été touché. Écartez ces modifications et redemandez à l'agent : il partira de votre dernière version. Fichiers :",
         "local_changes": "Votre dossier contient du travail non enregistré dans les mêmes fichiers, rien n'a donc été touché. Faites un commit de vos modifications ou mettez-les de côté, puis acceptez de nouveau.",
