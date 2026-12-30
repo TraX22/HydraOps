@@ -611,6 +611,8 @@ export interface GitPushPreview {
   newBranch: boolean;
   total: number;
   commits: { hash: string; subject: string; author: string; date: string }[];
+  /** Commits made as someone other than the GitHub account whose key pushes them: that account, and who. */
+  otherAuthors?: { account: string; people: { name: string; email: string; commits: number }[] };
 }
 /** What a held call would touch, as the server read it from the stored call: the messages (or threads) of a gmail_tidy, the commits of a push. */
 /** Where web_search looks: the SearXNG in use (typed by the user, or given by an installed service), or none. */

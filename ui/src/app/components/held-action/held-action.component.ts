@@ -196,6 +196,12 @@ import { IconComponent } from '../icon/icon.component';
                 }
               </ul>
               @if (p.total > p.commits.length) { <p class="post-extra">{{ 'chat.held.git.more' | translate:{ n: p.total - p.commits.length } }}</p> }
+              @if (p.otherAuthors; as o) {
+                <p class="post-warn" data-held="other-authors">{{ 'chat.held.git.otherAuthors' | translate:{ account: o.account } }}</p>
+                <ul class="mail-list commit-list">
+                  @for (a of o.people; track a.name + a.email) { <li><span class="mail-subject" [title]="a.email">{{ a.name }} &lt;{{ a.email }}&gt;</span><span class="mail-when">{{ a.commits }}</span></li> }
+                </ul>
+              }
             }
           } @else {
             <p class="post-act"><app-icon name="git" /> {{ 'chat.held.git.pushPlain' | translate:{ branch: g.branch || ('chat.held.git.currentBranch' | translate), remote: g.remote } }}</p>

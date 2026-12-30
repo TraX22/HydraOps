@@ -467,6 +467,7 @@
         "newBranch": "The branch {{branch}} is not on GitHub yet: it will be created there.",
         "nothing": "Nothing new to send: GitHub already has these commits.",
         "commitsOne": "1 commit will be sent:",
+        "otherAuthors": "Some of these commits are made as someone other than {{account}}, the GitHub account whose key sends them. On GitHub they will stand next to that account:",
         "commitsMany": "{{n}} commits will be sent:",
         "more": "…and {{n}} older ones.",
         "loading": "reading the commits…",

@@ -600,6 +600,8 @@ The agents never see the token. For each command, Git is pointed at HydraOps' ke
 
 **A push always waits for your approval**, whatever the task read and whatever the security setting, and there is no "approve for the rest of the task" for it: it is the step that leaves your computer. The card shows the folder, the branch, the GitHub repository and the commits that would be sent, read from the repository at that moment.
 
+When some of those commits are made as someone other than the GitHub account whose key pushes them, the card says so and names who: on GitHub those commits will stand next to that account. It is only a notice (commits by a colleague or from a merged branch are ordinary) and it matters when you keep accounts apart. A commit counts as the account's own when it carries the address GitHub gives the account for commits, its public address, its login or its name. In a project you can choose who its commits are made as: see [Author of the commits](./16-projects.md#author-of-the-commits).
+
 What these tools never do: rewrite history (no amend, no `reset --hard`, no rebase), force a push, or merge. A pull happens only when it is a fast-forward; if your branch and GitHub's have both moved on, the agent tells you instead of merging. The repository's hooks (a pre-commit check, Git LFS) run as they do in your terminal.
 
 ## Hugging Face: models, datasets and Spaces

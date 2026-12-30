@@ -467,6 +467,7 @@
         "newBranch": "O branch {{branch}} ainda não está no GitHub: será criado lá.",
         "nothing": "Nada novo para enviar: o GitHub já tem estes commits.",
         "commitsOne": "1 commit será enviado:",
+        "otherAuthors": "Alguns destes commits estão em nome de alguém diferente de {{account}}, a conta do GitHub cuja chave os envia. No GitHub eles vão aparecer ao lado dessa conta:",
         "commitsMany": "{{n}} commits serão enviados:",
         "more": "…e mais {{n}} antigos.",
         "loading": "lendo os commits…",
