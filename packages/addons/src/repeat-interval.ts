@@ -7,8 +7,10 @@
  * same call to a connection, made again right after itself with the same arguments, is held
  * back until some time has passed since its last answer: 5 s, then 10, 20, and 30 from
  * there on. Time already spent (the model thinking, another wait) counts, and a call with
- * anything else in between starts over, so a tool used again after the work moved on (a
- * screenshot after an edit) never waits.
+ * anything that may have changed something in between starts over, so a tool used again
+ * after the work moved on (a screenshot after an edit) never waits. Other plain reads in
+ * between do not start over: a model that asks two status tools in turn is still repeating
+ * each of them.
  *
  * And when the repeat brings the same answer again, still saying the job is under way, the
  * model has nothing to decide: HydraOps keeps making the call itself, every 15 to 30 s, and
@@ -25,6 +27,8 @@ export const REPEAT_BUDGET_MS = 900_000;
 /** Between the calls HydraOps makes on its own while a job is under way. */
 export const POLL_GAPS_MS = [15_000, 20_000, 30_000];
 const MAX_STATUS_CHARS = 20_000;
+/** How many different calls are remembered at once. */
+const RECENT_CALLS = 6;
 
 const textOf = (r: unknown): string => { if (typeof r === 'string') return r; try { return JSON.stringify(r) ?? ''; } catch { return ''; } };
 
@@ -36,7 +40,7 @@ const textOf = (r: unknown): string => { if (typeof r === 'string') return r; tr
 export const answerShape = (r: unknown): string =>
   textOf(r).toLowerCase().split(/[\s,;:=(){}\[\]"'<>|]+/).filter((w) => w && !/\d/.test(w)).join(' ');
 
-const UNDER_WAY = /\b(in[ _-]?progress|running|pending|queued|queueing|processing|waiting|generating|rendering|started|not (?:yet )?(?:done|ready|finished|complete[d]?))\b/i;
+const UNDER_WAY = /\b(in[ _-]?progress|running|pending|queued|queueing|submit|submitted|processing|waiting|generating|rendering|started|not (?:yet )?(?:done|ready|finished|complete[d]?))\b/i;
 /** Says, in the words services use, that a job has not finished. */
 export const saysUnderWay = (r: unknown): boolean => { const t = textOf(r); return t.length <= MAX_STATUS_CHARS && UNDER_WAY.test(t); };
 
@@ -93,27 +97,35 @@ const realSleep = (ms: number, signal?: AbortSignal) => new Promise<void>((resol
 export function createRepeatSpacing(io: { now?: () => number; sleep?: (ms: number, signal?: AbortSignal) => Promise<void>; context?: ToolContext } = {}): RepeatSpacing {
   const now = io.now ?? Date.now;
   const sleep = io.sleep ?? realSleep;
-  let last: { key: string; endedAt: number; repeats: number; shape?: string } | null = null;
+  // The recent calls nothing has come between but plain reads, newest last.
+  const recent = new Map<string, { endedAt: number; repeats: number; shape?: string }>();
+  const remember = (key: string, e: { endedAt: number; repeats: number; shape?: string }) => {
+    recent.delete(key); recent.set(key, e);
+    while (recent.size > RECENT_CALLS) recent.delete(recent.keys().next().value as string);
+  };
   let budget = REPEAT_BUDGET_MS;
   return {
-    other: () => { last = null; },
+    other: () => { recent.clear(); },
     spaced: (t) => ({
       ...t,
       execute: async (args: any, ctx?: any) => {
         const key = keyOf(t.name, args);
-        const repeats = last && last.key === key ? last.repeats + 1 : 0;
+        // A call that may change something: whatever was asked before it is asked anew.
+        const prev = recent.get(key);
+        if (!plainRead(t, args)) recent.clear();
+        const repeats = prev ? prev.repeats + 1 : 0;
         // The registry binds the task's context inside the tool: a call may arrive without it.
         const task: ToolContext | undefined = ctx ?? io.context;
         const signal = task?.signal;
-        const before = last && last.key === key ? last.shape : undefined;
+        const before = prev?.shape;
         let waited = 0;
-        if (repeats > 0 && last && budget > 0) {
+        if (prev && budget > 0) {
           const gap = REPEAT_GAPS_MS[Math.min(repeats, REPEAT_GAPS_MS.length) - 1];
-          waited = Math.max(0, Math.min(gap - (now() - last.endedAt), budget));
+          waited = Math.max(0, Math.min(gap - (now() - prev.endedAt), budget));
           if (waited > 0) { budget -= waited; await sleep(waited, signal); }
         }
         // While it runs, and if it throws, it still counts as the last call.
-        last = { key, endedAt: now(), repeats, shape: before };
+        remember(key, { endedAt: now(), repeats, shape: before });
         let shape = before;
         try {
           let result = await t.execute(args, ctx);
@@ -134,12 +146,12 @@ export function createRepeatSpacing(io: { now?: () => number; sleep?: (ms: numbe
             result = await t.execute(args, ctx);
             calls++;
             shape = answerShape(result);
-            last = { key, endedAt: now(), repeats, shape: before };
+            remember(key, { endedAt: now(), repeats, shape: before });
             note(result);
           }
           return typeof result === 'string' ? result + pollNote(waited + polled, calls, !same(), budget > 0) : result;
         } finally {
-          last = { key, endedAt: now(), repeats, shape };
+          remember(key, { endedAt: now(), repeats, shape });
         }
       },
     }),
