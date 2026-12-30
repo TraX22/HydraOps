@@ -658,6 +658,34 @@ Connections come from the same public catalog as skills ([HydraOps-Skills](https
 
 A connection can need a **key** (Context7, say). The catalog entry never carries one: it names the keys it takes, and the preview lists them before you install, each marked optional or required, with a link to where it is obtained. You type the key afterwards, on the connection's card in [Add-ons](./08-addons.md#a-connections-key), and it is saved in the encrypted key store.
 
+### The connections of the catalog
+
+These are the connections HydraOps publishes and tests. The **Available** table in **Tools → Connections** is the list as it stands today; **View** on each one gives its exact requirements and its own page.
+
+| Connection | What the agent does with it | What it needs from you |
+|---|---|---|
+| **BlenderLab** (`blenderlab`) | Works in your Blender: runs Python in it, inspects the scene and the file, captures the window, renders. The server is the Blender Foundation's. | Blender 5.1 or newer, open, with Blender Lab's MCP add-on enabled and started. `uvx` and Git. |
+| **ComfyUI** (`comfyui`) | Runs the workflows of your own ComfyUI and follows the job: images, video, audio and 3D generated on your computer. The server is Comfy Org's. | ComfyUI running, with the models and nodes the workflow uses already installed. `uvx`. |
+| **Unity** (`unity`) | Works in an open Unity editor: scenes, objects, components, packages, captures of the views. The server is Unity's. | Unity 6 with the Unity Pipeline package in the project, the editor open, and the Unity CLI. |
+| **Playwright** (`playwright`) | Uses a real browser: pages that need JavaScript, clicks, forms, screenshots. | Node.js, and Playwright's own browser, downloaded once (about 700 MB). |
+| **Documents** (`documents`) | Turns web pages, PDFs and Office files into Markdown it can read. | `uvx`. |
+| **Context7** (`context7`) | Reads the current documentation of a library instead of answering from memory. | Nothing. A free key raises the limits. |
+| **Microsoft Learn** (`microsoft-learn`) | Searches and reads Microsoft's documentation (Azure, .NET, Windows, Microsoft 365). | Nothing: no key and no account. |
+| **Exa** (`exa`) | Searches the web and reads the pages it finds. | Nothing. A free key gives a monthly credit. |
+| **Tavily** (`tavily`) | Searches the web, reads pages, follows the links of a site. | A Tavily key (a free account gives one). |
+| **Meshy** (`meshy`) | Asks Meshy for a 3D model from a text or from a picture and leaves the file in the chat. | A Meshy account: you sign in from the card. Generating spends its credits. |
+| **Tripo** (`tripo`) | Asks Tripo for a 3D model from a text or from a picture, exports it and leaves the file in the chat. | A Tripo account: you sign in from the card. Generating spends its credits, and Tripo's free plan does not export models. |
+
+The name in brackets is the line that gives the connection to an agent in **Agents → Tools**.
+
+The first five run on your computer and drive a program that is there. The other six are servers of the service itself, reached over the internet: nothing is installed for them, and what you ask goes to that service.
+
+**Services you sign in to (Meshy, Tripo).** They take no key. After installing, the connection's card shows **Sign in**: it opens the service's page in your browser, you accept there, and the card says **Signed in** (how that works, and what HydraOps keeps, is in [Add-ons](./08-addons.md#a-connections-key)). From then on you ask in the chat as for anything else: "make a 3D model of a wooden chest", or attach a picture and ask for a model of it. Three things to expect:
+
+- **It costs credits of your account**, charged by the service, not by HydraOps. A tool that spends them is held for your approval, and its card says what is asked for.
+- **It takes minutes.** HydraOps waits for the job itself and shows the wait in the chat, for up to 15 minutes; the agent does not spend a round of the model on every question.
+- **The model arrives as a file under the reply**, in the 3D viewer, and stays in the task's results. The agent needs `connection_file` for that, and a connection that takes files brings it along: there is nothing to add.
+
 ### What each one needs
 
 Each connection uses the lightest launcher that works:
