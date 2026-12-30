@@ -123,6 +123,32 @@ async function read(dir: string): Promise<ConnectionLink[]> {
   } catch { return []; }
 }
 
+// What a service delivers as a link and the user wants as a file. Pictures are left out: a
+// result is full of thumbnails and previews, and they are not what was asked for.
+const DELIVERED = /\.(glb|gltf|fbx|obj|stl|usdz|3mf|ply|blend|zip|7z|tar|gz|pdf|docx|xlsx|pptx|csv|mp4|webm|mov|mp3|wav|ogg|m4a|psd|svg)$/i;
+
+/** The names of the files a result links to, for the ones a user would want kept: at most three. */
+export function deliveredFilesIn(result: unknown): string[] {
+  const names = new Set<string>();
+  for (const url of linksIn(result)) {
+    let name = "";
+    try { name = decodeURIComponent(new URL(url).pathname.split("/").pop() ?? ""); } catch { continue; }
+    if (DELIVERED.test(name)) names.add(name.replace(/[^\p{L}\p{N}_.() -]+/gu, "_").slice(-80));
+    if (names.size >= 3) break;
+  }
+  return [...names];
+}
+
+/**
+ * What a connection's result ends with when it links to such a file and the agent can save
+ * it. A link in a reply is not the file: it expires, and the chat shows nothing for it.
+ */
+export function saveNote(result: unknown): string {
+  const names = deliveredFilesIn(result);
+  if (!names.length) return "";
+  return `\n\n[HydraOps: this result links to ${names.length === 1 ? "a file" : "files"} (${names.join(", ")}). A link expires and the chat shows nothing for it. To give the user the file, call connection_file with action "save" and the link; it is free and needs no approval.]`;
+}
+
 // One writer at a time for a folder: two tools of the same round end together.
 const writing = new Map<string, Promise<void>>();
 

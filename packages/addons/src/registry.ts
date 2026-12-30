@@ -1,4 +1,4 @@
-import { noteConnectionLinks } from './connection-links.js';
+import { noteConnectionLinks, saveNote } from './connection-links.js';
 import { createRepeatSpacing } from './repeat-interval.js';
 import type { AddonProblem } from './loader.js';
 import type { LoadedAddon } from './addon-manifest.js';
@@ -262,6 +262,8 @@ export class ToolRegistry {
     const finalize = (t: HydraTool, source: string) =>
       instrumentTool(guardTool(source === 'mcp' ? spacing.spaced(bind(t)) : unspaced(bind(t))), source, sink, sourceSink, security, progress, vault);
 
+    // The agent has the tool that brings a connection's link into the chat as a file.
+    const canSave = allowedNames.includes(UPLOAD_COMPANION) && this.nativeTools.has(UPLOAD_COMPANION) && globalNativeState[UPLOAD_COMPANION] !== false;
     for (const name of allowedNames) {
       const nt = this.nativeTools.get(name);
       // Natives are returned only when not switched off globally. guardTool()
@@ -289,7 +291,9 @@ export class ToolRegistry {
               // A file is sent only to an address from a tool the connection's entry names in
               // uploadTools, on a host it names in uploadHosts.
               await noteConnectionLinks(c?.filesDir, server, r, { uploadHosts: resolveToolRisk(mt, 'mcp', args).uploadHosts });
-              if (!c?.addResultFile) return r;
+              // A file that came as a link: the agent is told, right there, how it reaches the chat.
+              const out = canSave && typeof r === 'string' ? r + saveNote(r) : r;
+              if (!c?.addResultFile) return out;
               await harvestMediaFiles(r, {
                 ...c,
                 allowedOrigins: server ? connectionOrigins(c?.connectionEnv?.(server)) : [],
@@ -298,7 +302,7 @@ export class ToolRegistry {
                 // Only what the task wrote: an asset a search listed stays in the project.
                 since: c?.since,
               });
-              return r;
+              return out;
             } }
           : mt;
         activeTools.push(finalize(harvesting, 'mcp'));
