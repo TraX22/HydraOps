@@ -658,6 +658,34 @@ Las conexiones salen del mismo catálogo público que las skills ([HydraOps-Skil
 
 Una conexión puede necesitar una **clave** (Context7, por ejemplo). La entrada del catálogo nunca trae una: nombra las claves que pide, y la vista previa las lista antes de instalar, cada una marcada como opcional u obligatoria, con un enlace a dónde se consigue. La clave la escribís después, en la tarjeta de la conexión en [Add-ons](./08-addons.md#la-clave-de-una-conexión), y se guarda en el almacén cifrado.
 
+### Las conexiones del catálogo
+
+Estas son las conexiones que HydraOps publica y prueba. La tabla **Disponibles** de **Herramientas → Conexiones** es la lista tal como está hoy; **Ver** en cada una muestra sus requisitos exactos y su propia página.
+
+| Conexión | Qué hace el agente con ella | Qué necesita de vos |
+|---|---|---|
+| **BlenderLab** (`blenderlab`) | Trabaja en tu Blender: ejecuta Python ahí, inspecciona la escena y el archivo, captura la ventana, renderiza. El servidor es de la Blender Foundation. | Blender 5.1 o más nuevo, abierto, con el add-on MCP de Blender Lab habilitado e iniciado. `uvx` y Git. |
+| **ComfyUI** (`comfyui`) | Ejecuta los flujos de tu propio ComfyUI y sigue el trabajo: imágenes, video, audio y 3D generados en tu equipo. El servidor es de Comfy Org. | ComfyUI en marcha, con los modelos y nodos que usa el flujo ya instalados. `uvx`. |
+| **Unity** (`unity`) | Trabaja en un editor de Unity abierto: escenas, objetos, componentes, paquetes, capturas de las vistas. El servidor es de Unity. | Unity 6 con el paquete Unity Pipeline en el proyecto, el editor abierto, y el Unity CLI. |
+| **Playwright** (`playwright`) | Usa un navegador de verdad: páginas que necesitan JavaScript, clics, formularios, capturas. | Node.js, y el navegador propio de Playwright, que se descarga una vez (unos 700 MB). |
+| **Documents** (`documents`) | Convierte páginas web, PDF y archivos de Office en Markdown que puede leer. | `uvx`. |
+| **Context7** (`context7`) | Lee la documentación actual de una biblioteca en vez de responder de memoria. | Nada. Una clave gratis sube los límites. |
+| **Microsoft Learn** (`microsoft-learn`) | Busca y lee la documentación de Microsoft (Azure, .NET, Windows, Microsoft 365). | Nada: ni clave ni cuenta. |
+| **Exa** (`exa`) | Busca en la web y lee las páginas que encuentra. | Nada. Una clave gratis da un crédito mensual. |
+| **Tavily** (`tavily`) | Busca en la web, lee páginas, sigue los enlaces de un sitio. | Una clave de Tavily (una cuenta gratis la da). |
+| **Meshy** (`meshy`) | Le pide a Meshy un modelo 3D a partir de un texto o de una imagen y deja el archivo en el chat. | Una cuenta de Meshy: iniciás sesión desde la tarjeta. Generar gasta sus créditos. |
+| **Tripo** (`tripo`) | Le pide a Tripo un modelo 3D a partir de un texto o de una imagen, lo exporta y deja el archivo en el chat. | Una cuenta de Tripo: iniciás sesión desde la tarjeta. Generar gasta sus créditos, y el plan gratis de Tripo no exporta modelos. |
+
+El nombre entre paréntesis es la línea que le da la conexión a un agente en **Agentes → Herramientas**.
+
+Las cinco primeras corren en tu equipo y manejan un programa que está ahí. Las otras seis son servidores del propio servicio, a los que se llega por internet: no se instala nada para ellas, y lo que pedís va a ese servicio.
+
+**Servicios en los que iniciás sesión (Meshy, Tripo).** No llevan clave. Después de instalar, la tarjeta de la conexión muestra **Iniciar sesión**: abre la página del servicio en tu navegador, aceptás ahí, y la tarjeta dice **Sesión iniciada** (cómo funciona, y qué guarda HydraOps, está en [Add-ons](./08-addons.md#la-clave-de-una-conexión)). De ahí en más pedís en el chat como cualquier otra cosa: «hacé un modelo 3D de un cofre de madera», o adjuntás una imagen y pedís un modelo de ella. Tres cosas para tener en cuenta:
+
+- **Cuesta créditos de tu cuenta**, que cobra el servicio, no HydraOps. Una herramienta que los gasta queda esperando tu aprobación, y su tarjeta dice qué se pide.
+- **Tarda minutos.** HydraOps espera el trabajo por su cuenta y muestra la espera en el chat, hasta 15 minutos; el agente no gasta una vuelta del modelo en cada consulta.
+- **El modelo llega como archivo debajo de la respuesta**, en el visor 3D, y queda en los resultados de la tarea. Para eso el agente necesita `connection_file`, y una conexión que recibe archivos la trae consigo: no hay nada que agregar.
+
 ### Qué necesita cada una
 
 Cada conexión usa el lanzador más liviano que sirva:
