@@ -6,7 +6,7 @@ import { isSensitivePath } from "../../guard.js";
 import { gitFail } from "../git/core.js";
 import {
   openProject, spaceProblem, resolvePath, readTextFile, writeTextFile, listFiles, pendingChanges, fileDiff, pgit,
-  readMemory, appendMemory, writeInstructions, setChangeSummary, INSTRUCTIONS_FILE, MEMORY_FILE, MAX_FILE_BYTES, type ProjectSpace,
+  readMemory, appendMemory, writeInstructions, MAX_INSTRUCTIONS_BYTES, setChangeSummary, INSTRUCTIONS_FILE, MEMORY_FILE, MAX_FILE_BYTES, type ProjectSpace,
 } from "./core.js";
 import { runInProject, describeRun, RUN_DEFAULT_MINUTES, RUN_MAX_MINUTES } from "./run.js";
 import { listServers, startServer, stopServer, serverLog, serverName, type ServerState } from "./servers.js";
@@ -481,7 +481,7 @@ export { runInProject, describeRun, commandProblem, runFolder, commandsInfo, hos
 export { commandDownloads, commandFetches } from "./downloads.js";
 export {
   openProject, spaceProblem, pendingChanges, fileDiff, acceptChanges, discardChanges, repoState, removeWorkingCopies, removeLeftoverCopies, initRepository,
-  listFiles, discoverRepos, repoAuthor, setRepoAuthor, clearRepoAuthor, type RepoAuthor, readInstructions, writeInstructions, readMemory, projectPrompt, INSTRUCTIONS_FILE, MEMORY_FILE,
+  listFiles, discoverRepos, repoAuthor, setRepoAuthor, clearRepoAuthor, type RepoAuthor, readInstructions, writeInstructions, MAX_INSTRUCTIONS_BYTES, readMemory, projectPrompt, INSTRUCTIONS_FILE, MEMORY_FILE,
   readProjectFile, writeProjectFile, getChangeSummary, clearChangeSummary, logProjectEvent, readProjectEvents, eventsPrompt,
   type ProjectSpace, type ProjectPrompt, type ProjectRepo, type ChangedFile, type AcceptResult, type ProjectFile, type ProjectEvent,
 } from "./core.js";

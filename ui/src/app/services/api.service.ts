@@ -1951,12 +1951,12 @@ export class ApiService {
     return this.http.post<{ discarded: number; changes: ProjectChange[] }>(`${this.base}/projects/${id}/discard`, paths?.length ? { paths } : {});
   }
 
-  getProjectInstructions(id: string): Observable<{ file: string; text: string; state: 'none' | 'accepted' | 'pending' }> {
-    return this.http.get<{ file: string; text: string; state: 'none' | 'accepted' | 'pending' }>(`${this.base}/projects/${id}/instructions`);
+  getProjectInstructions(id: string): Observable<{ file: string; text: string; state: 'none' | 'accepted' | 'pending'; maxBytes?: number }> {
+    return this.http.get<{ file: string; text: string; state: 'none' | 'accepted' | 'pending'; maxBytes?: number }>(`${this.base}/projects/${id}/instructions`);
   }
 
-  saveProjectInstructions(id: string, content: string): Observable<{ success: boolean }> {
-    return this.http.put<{ success: boolean }>(`${this.base}/projects/${id}/instructions`, { content });
+  saveProjectInstructions(id: string, content: string): Observable<{ success: boolean; state?: 'none' | 'accepted' }> {
+    return this.http.put<{ success: boolean; state?: 'none' | 'accepted' }>(`${this.base}/projects/${id}/instructions`, { content });
   }
 
   acceptProjectInstructions(id: string): Observable<{ success: boolean }> {

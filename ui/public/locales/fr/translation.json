@@ -680,7 +680,11 @@
       "pendingNote": "Ce texte est venu avec le dossier, ou a changé en dehors de HydraOps. Lisez-le : une fois accepté, l'agent le suit.",
       "review": "Revoir",
       "acceptAsIs": "Accepter tel quel",
-      "saved": "Enregistré et en vigueur"
+      "saved": "Enregistré et en vigueur",
+      "savedEmpty": "Enregistré. Le fichier est vide : l'agent ne reçoit aucune instruction.",
+      "size": "{{kb}} sur {{max}} Ko · environ {{tokens}} tokens dans chaque message de ce projet",
+      "tooLong": "Trop long de {{over}} Ko : ce fichier est envoyé en entier dans chaque message, il contient donc {{max}} Ko au maximum. Raccourcissez-le, ou déplacez la documentation vers un fichier du projet et renvoyez-y d'ici.",
+      "notSaved": "Il n'a pas été enregistré."
     },
     "memory": {
       "notes": "notes",

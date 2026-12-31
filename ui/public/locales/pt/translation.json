@@ -680,7 +680,11 @@
       "pendingNote": "Este texto veio com a pasta, ou mudou fora do HydraOps. Leia: depois de aceito, o agente o segue.",
       "review": "Revisar",
       "acceptAsIs": "Aceitar como está",
-      "saved": "Salvo e em vigor"
+      "saved": "Salvo e em vigor",
+      "savedEmpty": "Salvo. O arquivo está vazio: o agente não recebe instruções.",
+      "size": "{{kb}} de {{max}} KB · cerca de {{tokens}} tokens em cada mensagem deste projeto",
+      "tooLong": "Passa em {{over}} KB: este arquivo vai inteiro em cada mensagem, por isso comporta no máximo {{max}} KB. Encurte-o, ou mova o material de consulta para um arquivo do projeto e aponte para ele daqui.",
+      "notSaved": "Não foi salvo."
     },
     "memory": {
       "notes": "notas",

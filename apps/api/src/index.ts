@@ -56,7 +56,7 @@ import {
   openProject, pendingChanges, fileDiff, acceptChanges, discardChanges, repoState, removeWorkingCopies, removeLeftoverCopies, initRepository,
   discoverRepos, repoAuthor, setRepoAuthor, clearRepoAuthor,
   commandsInfo, listServers, stopServer, serverLog, stopAllServers, secretCandidates, secretsPlan, commandDownloads, runFolder,
-  readInstructions, writeInstructions, readMemory, listFiles, INSTRUCTIONS_FILE, MEMORY_FILE,
+  readInstructions, writeInstructions, MAX_INSTRUCTIONS_BYTES, readMemory, listFiles, INSTRUCTIONS_FILE, MEMORY_FILE,
   readProjectFile, writeProjectFile, isSensitivePath, getChangeSummary, clearChangeSummary, logProjectEvent,
   ADDON_MANIFEST_FILE, isValidAddonName, readAddonManifest, type AddonManifest, isMcpToolClass, type McpToolClass,
   proposedAddon,
@@ -7938,7 +7938,7 @@ api.get("/projects/:id/instructions", async (req, res) => {
     const p = await projectOr404(req, res);
     if (!p) return;
     const ins = await readInstructions(projectRefOf(p));
-    res.json({ file: INSTRUCTIONS_FILE, text: ins?.text ?? "", state: !ins ? "none" : ins.hash === p.instructionsHash ? "accepted" : "pending" });
+    res.json({ file: INSTRUCTIONS_FILE, text: ins?.text ?? "", state: !ins ? "none" : ins.hash === p.instructionsHash ? "accepted" : "pending", maxBytes: MAX_INSTRUCTIONS_BYTES });
   } catch (err: any) {
     console.error("[api] GET /projects/:id/instructions failed", err);
     res.status(500).json({ error: "internal_error" });
@@ -7955,9 +7955,14 @@ api.put("/projects/:id/instructions", async (req, res) => {
     if (!p) return;
     if (typeof req.body?.content !== "string") return res.status(400).json({ error: "content_required" });
     const w = await writeInstructions(projectRefOf(p), req.body.content);
-    if ("error" in w) return res.status(400).json({ error: "not_written", detail: w.error });
+    if ("error" in w) {
+      return res.status(400).json(w.tooLong
+        ? { error: "too_long", detail: w.error, bytes: w.tooLong, maxBytes: MAX_INSTRUCTIONS_BYTES }
+        : { error: "not_written", detail: w.error });
+    }
     await setInstructionsHash(p.id, w.hash);
-    res.json({ success: true, state: "accepted" });
+    // An empty file is no instructions: the agent gets nothing, and the page must not say "in force".
+    res.json({ success: true, state: w.bytes ? "accepted" : "none" });
   } catch (err: any) {
     console.error("[api] PUT /projects/:id/instructions failed", err);
     res.status(500).json({ error: "internal_error" });

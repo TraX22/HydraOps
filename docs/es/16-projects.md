@@ -119,6 +119,8 @@ Un servidor corre la copia del agente, y tus archivos de claves (`.env`, `.dev.v
 
 `HydraOps.md`, en la raíz de la carpeta del proyecto, guarda las instrucciones del proyecto: cómo se construye y se ejecuta, sus convenciones, qué no tocar. El agente lo recibe en cada mensaje del proyecto. Abrilo desde la columna izquierda para escribirlo o editarlo.
 
+Como va entero en cada mensaje, el archivo admite **32 KB como máximo** (unos 9.000 tokens). Debajo de la caja ves su tamaño y cuánto cuesta, más o menos, en cada mensaje, y un texto que pasa el límite no se guarda: la pantalla dice por cuánto. Dejá acá lo que rige siempre, y poné el material largo de consulta (un documento de diseño, una especificación) en un archivo del proyecto al que estas instrucciones apunten: el agente lee la parte que necesita.
+
 El agente sigue **solo el texto que aceptaste**:
 
 - Si el archivo vino con la carpeta (un repositorio clonado, la copia de un colega) o cambió por fuera de HydraOps, la pestaña muestra **a revisar** y el agente no lo recibe hasta que lo aceptes.

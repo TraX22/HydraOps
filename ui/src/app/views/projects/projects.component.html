@@ -265,10 +265,14 @@
             @if (p.instructions === 'pending') { <p class="panel-note warn">{{ 'projects.instructions.pendingNote' | translate }}</p> }
             <textarea id="project-instructions" class="file-text" [ngModel]="fileText()" (ngModelChange)="fileText.set($event)" spellcheck="false"
                       [placeholder]="'projects.instructions.placeholder' | translate"></textarea>
+            <p class="file-size" [class.over]="fileOver()">{{ 'projects.instructions.size' | translate:fileSize() }}</p>
+            @if (fileOver()) { <p class="form-error"><app-icon name="alert" /> {{ 'projects.instructions.tooLong' | translate:fileSize() }}</p> }
+            @else if (fileError(); as e) { <p class="form-error"><app-icon name="alert" /> {{ e.key | translate:fileSize() }} {{ e.detail }}</p> }
             <div class="form-actions">
-              <button class="btn-primary" (click)="saveInstructions()">{{ 'common.save' | translate }}</button>
+              <button class="btn-primary" [disabled]="fileOver()" (click)="saveInstructions()">{{ 'common.save' | translate }}</button>
               @if (p.instructions === 'pending') { <button class="btn-secondary" (click)="acceptInstructions()">{{ 'projects.instructions.acceptAsIs' | translate }}</button> }
-              @if (fileSaved()) { <span class="saved-msg">{{ 'projects.instructions.saved' | translate }}</span> }
+              @if (fileSaved() === 'saved') { <span class="saved-msg">{{ 'projects.instructions.saved' | translate }}</span> }
+              @if (fileSaved() === 'empty') { <span class="saved-msg empty-msg">{{ 'projects.instructions.savedEmpty' | translate }}</span> }
             </div>
           </div>
         } @else if (fileOpen() === 'memory') {
