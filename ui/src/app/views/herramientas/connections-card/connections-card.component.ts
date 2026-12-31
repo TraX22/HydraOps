@@ -60,7 +60,7 @@ export class ConnectionsCardComponent implements OnInit, OnDestroy {
       .map(preset => {
         const mine = servers.find(s => s.preset?.name === preset.name);
         let state: AvailableRow['state'] = 'install';
-        if (mine) state = mine.preset!.modified ? 'modified' : mine.preset!.version === preset.version ? 'installed' : 'update';
+        if (mine) state = mine.preset!.modified ? 'modified' : mine.preset!.version === preset.version && !mine.preset!.outOfDate ? 'installed' : 'update';
         else if (servers.some(s => !s.preset && this.norm(s.name) === this.norm(preset.title))) state = 'taken';
         return { preset, state };
       });
@@ -95,7 +95,8 @@ export class ConnectionsCardComponent implements OnInit, OnDestroy {
   newerVersion(s: ConnectionServer): string | null {
     if (!s.preset) return null;
     const v = this.catalogVersion().get(s.preset.name);
-    return v && v !== s.preset.version ? v : null;
+    // The same version counts when the installed entry lacks a setting its preset has.
+    return v && (v !== s.preset.version || s.preset.outOfDate) ? v : null;
   }
 
   /** The state column: a dot and what it means in plain words. */

@@ -981,7 +981,8 @@ export interface ConnectionServer {
   unclassified: number;
   error?: string;
   /** Set when the entry came from the catalog; null for a server configured by hand. */
-  preset: { name: string; version: string; modified: boolean } | null;
+  /** `outOfDate`: installed at this version by an app that left out a field the preset has; updating writes it whole. */
+  preset: { name: string; version: string; modified: boolean; outOfDate?: boolean } | null;
   /** Set when an add-on of the user brought it: it is updated and removed with that add-on. */
   addon?: string;
   /** The Docker service this connection came with (its id): it is added and removed with that service. */

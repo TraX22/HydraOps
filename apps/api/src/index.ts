@@ -49,7 +49,7 @@ import {
   previewGitHubSkills, readGitHubSkill, latestCommitOf, originStates, originUrl, originFrom, GitHubError, type GitHubOrigin, type OriginState, type SkillFile,
   isValidSkillName, isAllowedSkillPath, skillFilePath, SKILL_LIMITS, skillsForPrompt, builtinSkillNames,
   renderPlanText, executionPrompt, type Plan, sweepVaults,
-  parsePreset, presetServerEntry, presetMarkerOf, isPresetEntryModified, presetCommandLine, launcherInstallHint,
+  parsePreset, presetServerEntry, presetMarkerOf, isPresetEntryModified, isPresetEntryOutOfDate, presetCommandLine, launcherInstallHint,
   isValidPresetName, PRESET_LAUNCHERS, expandServerCwd, type ConnectionPreset,
   blenderImportCode, parseBlenderImportResult, BLENDER_SERVERS, BLENDER_CODE_TOOL,
   pushPreview, peopleNotOf, checkGitFolder, gitVersions, gitFolderStates,
@@ -8404,6 +8404,26 @@ async function downloadPreset(entry: CatalogPreset): Promise<{ preset: Connectio
   return { preset: parsed.preset, readme: (await fetchChecked("README.md")) ?? "" };
 }
 
+// An installed catalog entry that an older app wrote without a field its preset has (see
+// isPresetEntryOutOfDate): the catalog's preset of that same version is read once and the
+// answer kept. Without the catalog, or when it takes long, the entry counts as up to date.
+const outOfDateCache = new Map<string, boolean>();
+async function presetEntryOutOfDate(cfg: any): Promise<boolean> {
+  const marker = presetMarkerOf(cfg);
+  if (!marker || isPresetEntryModified(cfg)) return false;
+  const check = (async () => {
+    const entry = (await loadPresetsCatalog()).find((p) => p.name === marker.name);
+    if (!entry || entry.version !== marker.version) return false;
+    const key = `${marker.name}@${marker.version}@${marker.hash}@${entry.files.find((f) => f.path === "preset.json")?.sha256 ?? ""}`;
+    const known = outOfDateCache.get(key);
+    if (known !== undefined) return known;
+    const stale = isPresetEntryOutOfDate((await downloadPreset(entry)).preset, cfg);
+    outOfDateCache.set(key, stale);
+    return stale;
+  })().catch(() => false);
+  return Promise.race([check, new Promise<boolean>((r) => setTimeout(() => r(false), 4000))]);
+}
+
 // Is the launcher on this machine? (where / which, no shell; cached for a minute)
 const launcherCache = new Map<string, { at: number; found: boolean }>();
 async function launcherFound(launcher: string): Promise<boolean | null> {
@@ -8503,6 +8523,7 @@ api.get("/connections", connectionsLimiter, async (_req, res) => {
     const [config, status] = await Promise.all([readMcpConfig(), mcpStatusByServer()]);
     const keyStore = await loadKeyStore().catch(() => ({} as Record<string, string>));
     const agents = await agentsByServer(Object.keys(config.mcpServers));
+    const outOfDate = new Map(await Promise.all(Object.entries<any>(config.mcpServers).map(async ([name, cfg]) => [name, await presetEntryOutOfDate(cfg)] as const)));
     const servers = Object.entries<any>(config.mcpServers).map(([name, cfg]) => {
       const st = status.get(name);
       const enabled = cfg?.switch !== "off";
@@ -8514,7 +8535,7 @@ api.get("/connections", connectionsLimiter, async (_req, res) => {
         toolCount: st?.toolCount ?? 0,
         unclassified: enabled ? (st?.unclassified ?? 0) : 0,
         error: st?.error,
-        preset: marker ? { name: marker.name, version: marker.version, modified: isPresetEntryModified(cfg) } : null,
+        preset: marker ? { name: marker.name, version: marker.version, modified: isPresetEntryModified(cfg), ...(outOfDate.get(name) ? { outOfDate: true } : {}) } : null,
         // It came with an add-on of the user: it is updated and removed with that add-on.
         ...(addonMarkerOf(cfg) ? { addon: addonMarkerOf(cfg)!.name } : {}),
         ...(serviceMarkerOf(cfg) ? { service: serviceMarkerOf(cfg)!, ...(serviceUnreviewed(cfg) ? { unreviewed: true } : {}) } : {}),
@@ -8554,9 +8575,10 @@ api.get("/connections/catalog/:name", connectionsLimiter, async (req, res) => {
     const existing = existingKey ? config.mcpServers[existingKey] : undefined;
     const marker = presetMarkerOf(existing);
     // none: free to install · manual: a server the user configured has this name ·
-    // installed / update: this preset is here, same or older version · modified: and was edited.
+    // installed / update: this preset is here, same or older version (or the same one, written
+    // by an app that left out a field the preset has) · modified: and was edited.
     const conflict = !existing ? "none" : !marker || marker.name !== preset.name ? "manual"
-      : isPresetEntryModified(existing) ? "modified" : marker.version === preset.version ? "installed" : "update";
+      : isPresetEntryModified(existing) ? "modified" : marker.version === preset.version && !isPresetEntryOutOfDate(preset, existing) ? "installed" : "update";
     // This preset is installed: the values of its variables as they stand, and the folder they resolve to.
     const installed = existingKey && marker && marker.name === preset.name
       ? { server: existingKey, env: installedEnvOf(existing), cwd: await resolvedCwdOf(existing) }

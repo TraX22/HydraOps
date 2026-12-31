@@ -378,6 +378,18 @@ export function isPresetEntryModified(entry: any): boolean {
   return !!m && m.hash !== presetEntryHash(entry);
 }
 
+/**
+ * True when an installed entry, at the preset's own version and not edited by the user, is
+ * not the entry that preset installs now: an app that did not know one of the preset's fields
+ * wrote it, and left the field out. Installing again writes it whole, and keeps what is the
+ * user's (see presetServerEntry).
+ */
+export function isPresetEntryOutOfDate(preset: ConnectionPreset, entry: any): boolean {
+  const m = presetMarkerOf(entry);
+  if (!m || m.name !== preset.name || m.version !== preset.version || isPresetEntryModified(entry)) return false;
+  return presetMarkerOf(presetServerEntry(preset, entry))!.hash !== m.hash;
+}
+
 /** How the server is started, for the preview ("uvx mcp-for-blender==2.1.3"). */
 export function presetCommandLine(preset: ConnectionPreset): string {
   return preset.server.command ? [preset.server.command, ...(preset.server.args ?? [])].join(' ') : String(preset.server.url ?? '');

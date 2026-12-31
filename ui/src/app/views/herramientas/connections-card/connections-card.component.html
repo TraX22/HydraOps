@@ -77,7 +77,7 @@
                 @if (s.preset; as p) {
                   <span class="chip ok">{{ 'herramientas.connections.fromCatalog' | translate:{ v: p.version } }}</span>
                   @if (p.modified) { <span class="chip warn" [title]="'herramientas.connections.modifiedWarn' | translate">{{ 'herramientas.connections.modified' | translate }}</span> }
-                  @if (newerVersion(s); as v) { <span class="chip req">{{ 'herramientas.connections.newVersion' | translate:{ v } }}</span> }
+                  @if (newerVersion(s); as v) { <span class="chip req">{{ (v === s.preset?.version ? 'herramientas.connections.refreshTag' : 'herramientas.connections.newVersion') | translate:{ v } }}</span> }
                 } @else if (s.addon) {
                   <span class="chip ok" [title]="'addons.fromAddonHint' | translate">{{ 'addons.fromAddon' | translate:{ name: s.addon } }}</span>
                 } @else if (s.service) {
@@ -139,7 +139,7 @@
       @switch (d.conflict) {
         @case ('manual') { <div class="scan warn">{{ 'herramientas.connections.takenWarn' | translate }}</div> }
         @case ('modified') { <div class="scan warn">{{ 'herramientas.connections.modifiedWarn' | translate }}</div> }
-        @case ('update') { <div class="scan warn">{{ 'herramientas.connections.updateHint' | translate:{ from: d.installedVersion, to: d.preset.version } }}</div> }
+        @case ('update') { <div class="scan warn">{{ (d.installedVersion === d.preset.version ? 'herramientas.connections.refreshHint' : 'herramientas.connections.updateHint') | translate:{ from: d.installedVersion, to: d.preset.version } }}</div> }
       }
       <p class="pdesc">{{ d.preset.description }}</p>
 

@@ -1794,6 +1794,8 @@
       "takenWarn": "You already have a server with this name, set up by hand in Add-ons. Installing the catalog's replaces it.",
       "modifiedWarn": "This connection was edited by hand after it was installed. Updating it overwrites those changes (the switch and the environment variables are kept).",
       "updateHint": "You have version {{from}}; the catalog has {{to}}. Updating keeps the switch and your environment variables.",
+      "refreshHint": "You have this version, installed by an older HydraOps that left out a setting the connection now has. Updating writes it, and keeps the switch and your environment variables.",
+      "refreshTag": "missing a setting",
       "installedOk": "“{{name}}” is installed. It connects on its own in a few seconds; give it to an agent in Agents → Tools.",
       "installedMissing": "“{{name}}” is installed, but the program that starts it is missing. Open “View” to see how to install it; HydraOps retries on its own, nothing needs restarting.",
       "verified": "Checked against the catalog index (sha256).",
