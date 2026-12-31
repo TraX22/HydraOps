@@ -155,6 +155,8 @@ Some connections drive the project that is open in a program: the Unity connecti
 - If the editor is not open on this project, the agent has no tools of that connection in this chat: open it, and the next message finds them.
 - After a while with no task of the project using it, the project's own connection is closed. The next task starts it again.
 
+The project's settings (the gear next to the agent) list these connections under **Connections on this project**, with the folder they work on, and say so when the project's agent was not given one.
+
 Outside a project's chat, and in a project whose folder is not of that kind, the connection works as you configured it.
 
 > **What such a connection does is done at once, in your folder.** Everything else in a project waits for you: the agent writes in its own copy and you accept or discard. A connection like Unity's is different, because the editor is open on your real folder: an object the agent creates, a scene it changes or a package it adds is there the moment the tool runs, with no review. And the other way round: a script the agent writes with the project's tools stays in its copy, so the editor does not see it until you accept it. The tools that can do anything (running code in the editor) still wait for your approval, as they do everywhere.

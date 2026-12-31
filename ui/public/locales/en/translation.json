@@ -612,6 +612,12 @@
         "unknown": "The project could not be saved."
       }
     },
+    "connections": {
+      "title": "Connections on this project",
+      "hint": "In this project's chat these connections work on the program that is open on this folder, whatever folder you wrote in the connection's own settings. Open the program on this project; the next message finds its tools.",
+      "notGiven": "The project's agent was not given {{name}}: add it in Agents → Tools.",
+      "warn": "What these connections do is done at once in your folder: it does not wait for you to accept it, and discarding does not undo it. What the agent writes with the project's tools stays in its copy, so that program does not see it until you accept."
+    },
     "author": {
       "title": "Author of the commits",
       "hint": "Who this project's commits are made as: the ones made when you accept changes, the agent's own, and the ones you make in a terminal in this folder. It is written in the repository's own settings; your computer's Git settings are not touched, and commits already made stay as they are.",

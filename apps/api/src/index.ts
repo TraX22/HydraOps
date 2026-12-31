@@ -66,7 +66,7 @@ import {
   addonPageCsp, addonPageFileType, ADDON_PAGE_DIR, ADDON_PAGE_ENTRY, ADDON_PAGE_HELPER, ADDON_PAGE_HELPER_JS, ADDON_PAGE_LIMITS,
   ADDON_INSTALL_FILE, ADDON_LIMITS, isAllowedAddonPath, addonFilesProblem, scanAddonImports, blockingImports, addonChanges,
   parseInstallRecord, isNewerVersion, type AddonInstallRecord, previewGitHubAddons, readGitHubAddon,
-  syncOwnAddons, clearAddonCopies, type AddonReload,
+  syncOwnAddons, clearAddonCopies, type AddonReload, projectConfigOf,
 } from "@hydraops/addons";
 import { catalog as commandCatalog, dispatch as dispatchCommand, type CommandApi, type CommandContext } from "@hydraops/commands";
 import { askAboutPendingAction, callOutcomeForUser, createPendingAction, createDb, events as eventsTable, outbox as outboxTable, tasks, agentConfigs, systemConfigs, cronJobs, workerStatus, toolUsage, purgeOldToolUsage, securityEvents, purgeOldSecurityEvents, pendingActions, expirePendingActions, createContinuationTask, searchAgentTasks, taskChainAutoApproved, HISTORY_DAYS, isHistoryLevel, calendarEntries, listCalendarEntries, zonedToUtc, advance as calendarAdvance, oneLine as calendarOneLine, isTainted as calendarIsTainted, localParts, isTimeZone, listTimeZones, systemTimeZone, isCalendarDate, isCalendarTime, isCalendarRepeat, isCalendarKind, CALENDAR_LIMITS, formatWhen, toDate, userLocale, loadProjects, saveProjects, findProject, projectChannel, projectIdOfChannel, answerStartsUnread, MAX_PROJECTS, type ProjectRecord, type ProjectCommitAuthor, authorName, authorEmail, githubNoreply } from "@hydraops/db";
@@ -7577,6 +7577,22 @@ async function projectSummary(p: ProjectRecord) {
 }
 
 /**
+ * The connections that follow this project: in its chat each is started for the project's
+ * folder, and what its tools do is done there at once. `agentHasIt`: the project's agent was
+ * given the connection; without that nobody starts it here.
+ */
+async function projectConnectionsOf(p: ProjectRecord): Promise<{ name: string; agentHasIt: boolean }[]> {
+  const { servers } = await projectConfigOf(JSON.stringify(await readMcpConfig()), p.folder);
+  if (!servers.length) return [];
+  // The same rule the gate applies to the agent's tools.md: the connection's line, or one of its tools.
+  const lines = (await readAgentRequestedTools(p.agentId).catch(() => [] as string[])).map(normServerName);
+  return servers.map((name) => {
+    const key = normServerName(name);
+    return { name, agentHasIt: lines.some((l) => l === key || l.startsWith(key + "_")) };
+  });
+}
+
+/**
  * The author the user asks for a project's commits, checked: a name and an address they
  * typed, or the account of one of their GitHub keys, asked from GitHub now (its name and the
  * address GitHub gives it for commits). `null`: none, the computer's Git says who commits.
@@ -7681,6 +7697,8 @@ api.get("/projects/:id", async (req, res) => {
       secrets: space.repos.length ? { available: await secretCandidates(space).catch(() => []), chosen: p.serverSecrets } : { available: [], chosen: p.serverSecrets },
       // Who a commit made in the project is made as now, as Git answers, and the keys an author can be taken from.
       author: { now: space.repos.length ? await repoAuthor(space.repos[0].source).catch(() => null) : null, keys: await authorKeys() },
+      // The connections that work on this project's folder in its chat (see @hydraops/addons project-connections.ts).
+      connections: await projectConnectionsOf(p).catch(() => []),
     });
   } catch (err: any) {
     console.error("[api] GET /projects/:id failed", err);

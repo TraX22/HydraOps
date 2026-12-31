@@ -612,6 +612,12 @@
         "unknown": "Não foi possível salvar o projeto."
       }
     },
+    "connections": {
+      "title": "Conexões neste projeto",
+      "hint": "No chat deste projeto, estas conexões trabalham no programa que está aberto nesta pasta, seja qual for a pasta escrita nas configurações da conexão. Abra o programa neste projeto; a próxima mensagem encontra as ferramentas dele.",
+      "notGiven": "O agente do projeto não tem {{name}}: adicione-a em Agentes → Ferramentas.",
+      "warn": "O que estas conexões fazem fica feito na hora na sua pasta: não espera você aceitar, e descartar não desfaz. O que o agente escreve com as ferramentas do projeto fica na cópia dele, então esse programa não vê até você aceitar."
+    },
     "author": {
       "title": "Autor dos commits",
       "hint": "Com que nome saem os commits deste projeto: os feitos quando você aceita alterações, os do agente e os que você fizer em um terminal nesta pasta. Fica escrito nas configurações do próprio repositório; as configurações do Git do seu computador não são alteradas, e os commits já feitos ficam como estão.",
