@@ -145,6 +145,20 @@ El chat de un proyecto no es el chat propio del agente. Tiene su historial, y lo
 
 Los comandos con barra también funcionan aquí, incluido `/plan` (ver [Comandos](./15-commands.md)): en modo plan el agente solo lee el proyecto y propone.
 
+## Una conexión que sigue al proyecto
+
+Algunas conexiones manejan el proyecto que está abierto en un programa: la conexión Unity trabaja en el editor de Unity. Una conexión así arranca para una sola carpeta, la que escribiste en su variable (`UNITY_PROJECT`), y de esas hay una sola. En el chat de un proyecto eso deja de ser asunto tuyo:
+
+- Si la carpeta del proyecto es un proyecto de ese programa (para Unity, una carpeta con `ProjectSettings/ProjectVersion.txt` en su raíz), en este chat la conexión arranca **para esta carpeta**. El agente le habla al editor abierto en este proyecto, diga lo que diga tu variable.
+- Cada proyecto tiene la suya. Dos proyectos con sus dos editores abiertos funcionan a la vez, cada chat con su editor.
+- El agente necesita la conexión entre sus herramientas, como siempre (**Agentes → Herramientas**). No hay nada más que configurar.
+- Si el editor no está abierto en este proyecto, el agente no tiene las herramientas de esa conexión en este chat: abrilo, y el próximo mensaje las encuentra.
+- Después de un rato sin que ninguna tarea del proyecto la use, la conexión propia del proyecto se cierra. La próxima tarea la vuelve a arrancar.
+
+Fuera del chat de un proyecto, y en un proyecto cuya carpeta no es de ese tipo, la conexión funciona como la configuraste.
+
+> **Lo que hace una conexión así queda hecho al momento, en tu carpeta.** Todo lo demás en un proyecto te espera: el agente escribe en su propia copia y vos aceptás o descartás. Una conexión como la de Unity es distinta, porque el editor está abierto en tu carpeta real: un objeto que el agente crea, una escena que cambia o un paquete que agrega está ahí en cuanto corre la herramienta, sin revisión. Y al revés: un script que el agente escribe con las herramientas del proyecto queda en su copia, así que el editor no lo ve hasta que lo aceptás. Las herramientas que pueden hacer cualquier cosa (ejecutar código en el editor) siguen esperando tu aprobación, como en todos lados.
+
 ## Ajustes y borrado
 
 El engranaje junto al agente abre los ajustes del proyecto: su nombre, su agente, el interruptor de la memoria, si sus aprobaciones se avisan por Telegram y con qué autor salen sus commits. En **Comandos** dice cómo corren los comandos del agente en esta computadora y con qué shell, y en **Archivos de claves para los servidores del proyecto** elegís cuáles de tus archivos de claves recibe un servidor.

@@ -152,6 +152,7 @@ export * from './progress.js';
 export * from './plan.js';
 export * from './vault.js';
 export * from './presets.js';
+export * from './project-connections.js';
 export * from './result-files.js';
 export * from './conversation-files.js';
 export * from './blender-import.js';

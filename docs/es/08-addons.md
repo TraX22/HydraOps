@@ -334,6 +334,25 @@ Una llamada a una herramienta de un servidor MCP tiene 30 segundos para responde
 
 Vale para todas las herramientas de ese servidor y para ningún otro. Una conexión del catálogo que lo necesita ya trae su valor.
 
+### Una conexión que sigue al proyecto (`projectFolder`)
+
+Un servidor que maneja el proyecto abierto en un programa arranca con la carpeta de ese proyecto en una de sus variables. Una entrada puede decir cuál es esa variable, y el archivo que indica que una carpeta es un proyecto así:
+
+```json
+{
+  "mcpServers": {
+    "MyEngine": {
+      "command": "my-engine-mcp",
+      "args": ["--project", "{{ENGINE_PROJECT}}"],
+      "env": { "ENGINE_PROJECT": "" },
+      "projectFolder": { "env": "ENGINE_PROJECT", "marker": "project.engine" }
+    }
+  }
+}
+```
+
+En el chat de un [proyecto](./16-projects.md#una-conexión-que-sigue-al-proyecto) cuya carpeta tiene ese archivo en su raíz, el servidor arranca para esa carpeta, aparte del que usa el resto de la app; en todo lo demás `ENGINE_PROJECT` es el valor que escribiste. `env` es una variable que la entrada define; `marker` es un archivo por su ruta dentro de la carpeta, con `/` entre sus partes. Solo lo toma un servidor que arranca en esta computadora. Una conexión del catálogo que lo necesita ya lo trae.
+
 ### Un servicio que trabaja en segundo plano
 
 Algunos servicios responden «en curso» al instante y esperan que les vuelvan a preguntar. Si el agente pregunta de nuevo enseguida, con la misma llamada y los mismos argumentos, la app lo hace esperar antes: 5 segundos la primera repetición, después 10, 20, y 30 de ahí en más, contados desde la respuesta anterior. La respuesta dice cuánto esperó. Una llamada con cualquier otra cosa en el medio no espera.

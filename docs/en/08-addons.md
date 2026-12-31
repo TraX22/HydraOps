@@ -334,6 +334,25 @@ A tool call of an MCP server is given 30 seconds to answer. That suits almost ev
 
 It applies to every tool of that server and to no other. A catalog connection that needs it already carries its value.
 
+### A connection that follows the project (`projectFolder`)
+
+A server that drives the project open in a program is started with that project's folder in one of its variables. An entry can say which variable that is, and the file that tells a folder is such a project:
+
+```json
+{
+  "mcpServers": {
+    "MyEngine": {
+      "command": "my-engine-mcp",
+      "args": ["--project", "{{ENGINE_PROJECT}}"],
+      "env": { "ENGINE_PROJECT": "" },
+      "projectFolder": { "env": "ENGINE_PROJECT", "marker": "project.engine" }
+    }
+  }
+}
+```
+
+In the chat of a [project](./16-projects.md#a-connection-that-follows-the-project) whose folder has that file in its root, the server is started for that folder, apart from the one the rest of the app uses; everywhere else `ENGINE_PROJECT` is the value you wrote. `env` is a variable the entry defines; `marker` is a file by its path inside the folder, with `/` between its parts. Only a server started on this computer takes it. A catalog connection that needs it already carries it.
+
 ### A service that works in the background
 
 Some services answer "in progress" at once and expect to be asked again. An agent that asks again right away, with the same call and the same arguments, is made to wait first: 5 seconds before the first repeat, then 10, 20, and 30 from there on, counted from the previous answer. The answer says how long it waited. A call with anything else in between does not wait.

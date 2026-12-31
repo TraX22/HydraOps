@@ -4,6 +4,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { HydraTool } from "./types.js";
 import { classifyMcpTool } from "./provenance.js";
 import { isUploadHost } from './connection-links.js';
@@ -573,6 +574,20 @@ export class McpClientManager {
    */
   async ensure(configStr: string, waitMs = 15_000): Promise<void> {
     const settle = (ms: number) => (this.round && ms > 0 ? Promise.race([this.round, new Promise<void>((r) => setTimeout(r, ms))]) : Promise.resolve());
+    // The servers that said their tools changed are connected again, to register what they have now.
+    if (this.staleTools.size && !this.round && configStr === this.currentConfigStr) {
+      const again: Record<string, any> = {};
+      for (const name of [...this.staleTools]) {
+        const json = this.appliedConfigs.get(name);
+        await this.disconnectServer(name);
+        if (json) again[name] = JSON.parse(json);
+      }
+      const names = Object.keys(again);
+      if (names.length) {
+        console.log(`[MCP] Connecting again, their tools changed: ${names.join(', ')}`);
+        this.startRound(this.connectServers({ mcpServers: again }));
+      }
+    }
     if (configStr !== this.currentConfigStr) {
       // Let a round that is still connecting finish first: closing under it leaves child processes behind.
       await settle(Math.max(waitMs, 15_000));
@@ -611,7 +626,11 @@ export class McpClientManager {
     this.serverConfigs.delete(serverName);
     this.lastRetryAt.delete(serverName);
     this.retryStreak.delete(serverName);
+    this.staleTools.delete(serverName);
   }
+
+  /** The connected servers that said their tools changed, and now list other tools than the ones registered. */
+  private staleTools = new Set<string>();
 
   private startRound(work: Promise<unknown>): void {
     const p: Promise<void> = work.then(() => undefined, (e: any) => { console.error(`[MCP] connection round failed: ${e?.message ?? e}`); })
@@ -875,6 +894,22 @@ export class McpClientManager {
           }
 
           this.serverTools.set(serverName, registered);
+
+          // A server may say later that its tools changed (the program it drives was closed and
+          // is open now). What it lists then is compared with what was registered here, and
+          // when it differs the next ensure() connects the server again. Many servers say so
+          // right after starting, with the same list: that changes nothing.
+          const listed = new Set<string>(tools.map((t: any) => String(t?.name)));
+          const live = client;
+          live.setNotificationHandler(ToolListChangedNotificationSchema, async () => {
+            try {
+              if (this.clients.get(serverName) !== live) return;
+              const now: any = await live.request({ method: "tools/list" }, z.any());
+              const names: string[] = (now?.tools ?? []).map((t: any) => String(t?.name));
+              if (this.clients.get(serverName) !== live) return;
+              if (names.length !== listed.size || names.some((n) => !listed.has(n))) this.staleTools.add(serverName);
+            } catch { /* a server that cannot list now is found out by its next call */ }
+          });
 
           // Mark as connected
           this.serverStatuses.set(serverName, {

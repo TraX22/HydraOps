@@ -31,7 +31,9 @@ export interface ConnectionPreset {
   homepage?: string;
   server: { command?: string; args?: string[]; cwd?: string; env?: Record<string, string>; url?: string; headers?: Record<string, string>; toolTimeoutSeconds?: number;
     /** A remote server the user signs in to with an account (see @hydraops/config isSignInRemote); `scope` when it asks for named permissions. */
-    auth?: 'oauth'; scope?: string };
+    auth?: 'oauth'; scope?: string;
+    /** The variable that is the folder of the project the program drives, and the file that tells such a folder (see projectFolderOf). */
+    projectFolder?: ProjectFolderRule };
   /** The keys the connection takes, saved in the key store: each named as `{{secret:NAME}}` in a header (a connection reached by a URL) or in an argument or a variable (a program started here). */
   secrets?: ConnectionSecretInfo[];
   requires: { launcher: PresetLauncher; notes: string[]; setup: { run?: string; then?: string }[] };
@@ -43,6 +45,14 @@ export interface ConnectionPreset {
   toolsMd: string;
   tips: string[];
 }
+
+/**
+ * A connection that drives the project open in a program (an editor, an engine) says which of
+ * its variables is that project's folder, and the file that tells a folder is one. In the chat
+ * of a HydraOps project whose folder has that file, the connection is started for that folder
+ * (see project-connections.ts); everywhere else the variable is the user's, as before.
+ */
+export interface ProjectFolderRule { env: string; marker: string }
 
 /** The marker an installed entry carries, to know where it came from and whether it was edited. */
 export interface PresetMarker { name: string; version: string; hash: string }
@@ -58,6 +68,24 @@ const SAFE_ARG_RE = /^[^\x00-\x1f\x7f`$|&<>]{1,300}$/;
 // A placeholder in an argument, filled in from the entry's env when the server starts
 // (`--project-path {{UNITY_PROJECT}}`). See expandServerArgs.
 const PLACEHOLDER_RE = /\{\{([A-Z][A-Z0-9_]{0,63})\}\}/g;
+
+// A file inside the project's folder, by its relative path: plain names, no way out of the folder.
+const MARKER_RE = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}(\/[A-Za-z0-9_][A-Za-z0-9._-]{0,63}){0,5}$/;
+
+/**
+ * The project-folder rule of an entry (a catalog entry's `server`, or an installed one), or
+ * null: only a program started here has one, its variable is one the entry defines, and its
+ * marker is a relative path of plain names.
+ */
+export function projectFolderOf(entry: any): ProjectFolderRule | null {
+  const rule = entry?.projectFolder;
+  if (!rule || typeof rule !== 'object' || Array.isArray(rule)) return null;
+  if (typeof entry.command !== 'string' || !entry.command.trim()) return null;
+  const { env, marker } = rule as Record<string, unknown>;
+  if (typeof env !== 'string' || !ENV_KEY_RE.test(env) || typeof marker !== 'string' || !MARKER_RE.test(marker)) return null;
+  if (!entry.env || typeof entry.env !== 'object' || !(env in entry.env)) return null;
+  return { env, marker };
+}
 
 /** How many tools a preset may classify. A server of a large program publishes a few hundred. */
 export const MAX_PRESET_TOOLS = 1000;
@@ -163,6 +191,12 @@ export function parsePreset(raw: unknown): { preset: ConnectionPreset } | { erro
       headers[k] = v;
     }
     if (Object.keys(headers).length) server.headers = headers;
+  }
+  // The variable that is the project's folder: one of the entry's own, of a program started here.
+  if (srv.projectFolder !== undefined) {
+    const rule = projectFolderOf({ command: server.command, env: server.env, projectFolder: srv.projectFolder });
+    if (!rule) return { error: 'server.projectFolder needs a command, an env variable the entry defines and a marker file given as a relative path' };
+    server.projectFolder = rule;
   }
   // Where a key may be named: the headers of a remote entry, the arguments and variables of a local one.
   const carriers = server.url ? Object.values(server.headers ?? {}) : [...(server.args ?? []), ...Object.values(server.env ?? {})];
@@ -300,7 +334,10 @@ export function presetEntryHash(entry: any): string {
   // And the tools a file may be sent through: an entry without them keeps the hash it had.
   const uploads = (Array.isArray(entry?.uploadTools) && entry.uploadTools.length) || (Array.isArray(entry?.uploadHosts) && entry.uploadHosts.length)
     ? [['uploadTools', [...(entry.uploadTools ?? [])].map(String).sort(), [...(Array.isArray(entry.uploadHosts) ? entry.uploadHosts : [])].map(String).sort()]] : [];
-  return createHash('sha256').update(JSON.stringify([entry?.command ?? null, entry?.args ?? null, entry?.url ?? null, sorted, ...(entry?.cwd ? [entry.cwd] : []), ...headers, ...signIn, ...uploads])).digest('hex');
+  // And the rule of the project's folder: an entry without one keeps the hash it had.
+  const rule = projectFolderOf(entry);
+  const follows = rule ? [['projectFolder', rule.env, rule.marker]] : [];
+  return createHash('sha256').update(JSON.stringify([entry?.command ?? null, entry?.args ?? null, entry?.url ?? null, sorted, ...(entry?.cwd ? [entry.cwd] : []), ...headers, ...signIn, ...uploads, ...follows])).digest('hex');
 }
 
 /**
@@ -323,6 +360,7 @@ export function presetServerEntry(preset: ConnectionPreset, previous?: any): Rec
     toolRisk: { ...preset.toolRisk },
     ...(preset.uploadTools?.length && preset.uploadHosts?.length ? { uploadTools: [...preset.uploadTools], uploadHosts: [...preset.uploadHosts] } : {}),
     ...(preset.server.toolTimeoutSeconds ? { toolTimeoutSeconds: preset.server.toolTimeoutSeconds } : {}),
+    ...(preset.server.projectFolder ? { projectFolder: { ...preset.server.projectFolder } } : {}),
   };
   const marker: PresetMarker = { name: preset.name, version: preset.version, hash: presetEntryHash(entry) };
   return { ...entry, preset: marker };
