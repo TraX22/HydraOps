@@ -9,13 +9,13 @@ import { loadEnv, urlForLog, envFile, dataRoot, storageDir, agentsDir, logsDir, 
 
 loadDotenv({ path: envFile });
 
-import { taskChainIds, loadProjects, cronUnreadSources, cronReadSourcesPrompt, addUsage, CRON_SOURCES_UNREAD, CRON_SOURCES_UNREAD_TEXT, createDb, events, outbox, processedEvents, tasks, agentConfigs, systemConfigs, workerStatus, recordToolUsage, recordSecurityEvents, createPendingAction, loadPendingAction, finishPendingAction, loadTaskActions, createContinuationTask, buildCronDedupContext, filterCronAnswer, cronNothingNewPrompt, CRON_NOTHING_NEW, loadRecentChannelHistory, historyOptions, searchAgentTasks, isTaskCancelled, modelNeverAnswered, toolsNamedNotCalled, connectionsNamedNotCalled, linksCitedNotOpened, taskChainToolNames, lastTaskToolNames, taskChainAutoApproved, calendarAgendaBlock, isTimeZone, systemTimeZone, calendarTaskContext, projectOfChannel } from "@hydraops/db";
+import { taskChainIds, loadProjects, cronUnreadSources, cronReadSourcesPrompt, addUsage, CRON_SOURCES_UNREAD, CRON_SOURCES_UNREAD_TEXT, createDb, events, outbox, processedEvents, tasks, agentConfigs, systemConfigs, workerStatus, recordToolUsage, recordSecurityEvents, createPendingAction, loadPendingAction, finishPendingAction, loadTaskActions, createContinuationTask, buildCronDedupContext, filterCronAnswer, cronNothingNewPrompt, CRON_NOTHING_NEW, loadRecentChannelHistory, historyOptions, searchAgentTasks, isTaskCancelled, modelNeverAnswered, toolsNamedNotCalled, connectionsNamedNotCalled, linksCitedNotOpened, taskChainToolNames, lastTaskToolNames, taskChainAutoApproved, calendarAgendaBlock, isTimeZone, systemTimeZone, calendarTaskContext, projectOfChannel, projectIdOfChannel } from "@hydraops/db";
 import { parseEnvelope, buildEnvelope } from "@hydraops/events";
 import { connectNats, ensureEventsStream, getJs, publishJson, subjectForType, createCancelRegistry } from "@hydraops/nats";
 import { eq, and, desc, ne } from "drizzle-orm";
 import { generateText as llmGenerateText, resolveLLMConfig, resolveMaxSteps, buildUserMessage } from "@hydraops/llm";
 import { syncOwnAddons } from "@hydraops/addons";
-import { ProjectConnections, overlayConnections, projectConfigOf, projectConnectionsNote, createResultFiles, createResultViews, taskFilesContext, conversationFiles, conversationFilesPrompt, type ConversationFile, createRegistry, createSourceCollector, historyAssistantText, sourcesNoteRow, withoutSourcesNote, createTaskSecurity, resolveSecurityMode, executeApprovedCall, continuationPrompt, carriedSkillsPrompt, noteSkillsOpened, filterMcpConfigForTools, EXTERNAL_CONTENT_RULE, skillsPromptSection, isValidSkillName, listInstalledSkills, createProgressTracker, createTaskVault, vaultBudgetChars, stepToolImages, planModePrompt, planFromProposal, planFromText, createPlanTools, type Plan, setupToolsOnDemand, CARRY_MAX, CARRY_MAX_LOCAL, systemPromptOf, harvestMediaFiles, connectionOrigins, openProject, projectPrompt, pendingChanges, agentFilesPrompt, agentMemoryPrompt, readProjectEvents, commandsInfo, stopLeftoverServers, stopServersOnExit } from "@hydraops/addons";
+import { ProjectConnections, overlayConnections, withoutFollowing, projectConfigOf, projectConnectionsNote, createResultFiles, createResultViews, taskFilesContext, conversationFiles, conversationFilesPrompt, type ConversationFile, createRegistry, createSourceCollector, historyAssistantText, sourcesNoteRow, withoutSourcesNote, createTaskSecurity, resolveSecurityMode, executeApprovedCall, continuationPrompt, carriedSkillsPrompt, noteSkillsOpened, filterMcpConfigForTools, EXTERNAL_CONTENT_RULE, skillsPromptSection, isValidSkillName, listInstalledSkills, createProgressTracker, createTaskVault, vaultBudgetChars, stepToolImages, planModePrompt, planFromProposal, planFromText, createPlanTools, type Plan, setupToolsOnDemand, CARRY_MAX, CARRY_MAX_LOCAL, systemPromptOf, harvestMediaFiles, connectionOrigins, openProject, projectPrompt, pendingChanges, agentFilesPrompt, agentMemoryPrompt, readProjectEvents, commandsInfo, stopLeftoverServers, stopServersOnExit } from "@hydraops/addons";
 
 const env = loadEnv({ ...process.env, SERVICE_NAME: process.env.SERVICE_NAME ?? "worker-coder" });
 const consumerName = env.SERVICE_NAME;
@@ -296,20 +296,25 @@ const projectConnections = new ProjectConnections();
 /**
  * What a task or an approved call works with: in a project's chat whose folder a connection
  * of this agent follows, the registry and the connections' config as that project sees them;
- * otherwise the shared ones. A project's own connections never keep a task from running.
+ * otherwise the shared ones. A project's own connections never keep a task from running:
+ * when they cannot be prepared the task goes on without them.
  */
-async function connectionsOfProject(project: { id: string; folder: string } | null | undefined, sharedConfig: string, agentId: string, fullConfig: string): Promise<{ registry: typeof globalRegistry; configStr: string; servers: string[]; folder: string }> {
+async function connectionsOfProject(project: { id: string; folder: string } | null | undefined, channel: unknown, sharedConfig: string, agentId: string, fullConfig: string): Promise<{ registry: typeof globalRegistry; configStr: string; servers: string[]; folder: string }> {
   const shared = { registry: globalRegistry, configStr: fullConfig, servers: [] as string[], folder: "" };
-  if (!project) return shared;
+  // Which folder a following connection is for could not be told: the chat goes without it,
+  // and never with the shared one, which may be working on another project.
+  const closed = () => ({ ...shared, registry: globalRegistry.withConnections(withoutFollowing(globalRegistry.mcpManager, sharedConfig)) });
+  if (!project) return projectIdOfChannel(channel) ? closed() : shared;
   try {
     // Only the connections this agent was given: no other is started for the project.
     const own = await projectConnections.for(project, filterMcpConfigForTools(sharedConfig, await readAgentToolLines(agentId)), 15_000);
+    // No connection follows this folder (it is not a project of that kind): as the user configured them.
     if (!own) return shared;
     console.log(`[worker-coder] project ${project.id}: ${own.config.servers.join(", ")} on ${project.folder}`);
     return { registry: globalRegistry.withConnections(overlayConnections(globalRegistry.mcpManager, own.manager, own.config.servers, own.used)), configStr: (await projectConfigOf(fullConfig, project.folder)).effective, servers: own.config.servers, folder: project.folder };
   } catch (e: any) {
     console.warn(`[worker-coder] the connections of project ${project.id} could not be prepared: ${e?.message ?? e}`);
-    return shared;
+    return closed();
   }
 }
 async function runApprovedAction(actionId: string): Promise<void> {
@@ -332,7 +337,7 @@ async function runApprovedAction(actionId: string): Promise<void> {
   // A call held in a project's chat runs with that project's tools and in that project,
   // through the connections that follow it.
   const actionProject = await projectOfChannel(db, action.channel).catch(() => null);
-  const actionConnections = await connectionsOfProject(actionProject, actionConfig, agentId, mcpServersConfigStr);
+  const actionConnections = await connectionsOfProject(actionProject, action.channel, actionConfig, agentId, mcpServersConfigStr);
   const outcome = await executeApprovedCall(actionConnections.registry, {
     actionId: String(actionId),
     toolName: String(action.toolName),
@@ -580,7 +585,7 @@ ${EXTERNAL_CONTENT_RULE}
     await globalRegistry.mcpManager.ensure(sharedMcpConfig, 15_000);
     // In a project's chat, a connection that follows the project (see project-connections.ts)
     // is the one started for this project's folder. `registry` is what this task reads its tools from.
-    const taskConnections = await connectionsOfProject(project, sharedMcpConfig, agentId, mcpServersConfigStr);
+    const taskConnections = await connectionsOfProject(project, channel, sharedMcpConfig, agentId, mcpServersConfigStr);
     const registry = taskConnections.registry;
     
     console.log(`[worker-coder] Getting tools for agent ${agentId}...`);

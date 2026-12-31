@@ -95,6 +95,26 @@ export function overlayConnections(base: ConnectionsView, own: ConnectionsView, 
   };
 }
 
+/** The connections of `configStr` that follow some project: switched on, with a project-folder rule. */
+export function followingServers(configStr: string): string[] {
+  let parsed: any;
+  try { parsed = JSON.parse(configStr); } catch { return []; }
+  const all: Record<string, any> = parsed?.mcpServers && typeof parsed.mcpServers === "object" ? parsed.mcpServers : {};
+  return Object.entries(all).filter(([, entry]) => entry?.switch !== "off" && projectFolderOf(entry)).map(([name]) => name);
+}
+
+/**
+ * The connections of a project's chat when it could not be told which folder they are for
+ * (the project did not load, its own connections could not be prepared): every connection
+ * that follows a project is left out. The shared one works on the folder of the user's
+ * variable, which may be another project: a task or an approved call of this chat must not
+ * reach it by default.
+ */
+export function withoutFollowing(base: ConnectionsView, configStr: string): ConnectionsView {
+  const none: ConnectionsView = { mcpTools: new Map(), serverOfTool: () => undefined, isLocalServer: () => true, getStatuses: () => [] };
+  return overlayConnections(base, none, followingServers(configStr));
+}
+
 /** How long a project's connections stay up with no task of that project using them. */
 export const PROJECT_CONNECTIONS_IDLE_MS = 20 * 60_000;
 
