@@ -680,7 +680,11 @@
       "pendingNote": "Este texto vino con la carpeta, o cambió por fuera de HydraOps. Leelo: una vez aceptado, el agente lo sigue.",
       "review": "Revisar",
       "acceptAsIs": "Aceptar como está",
-      "saved": "Guardado y en vigor"
+      "saved": "Guardado y en vigor",
+      "savedEmpty": "Guardado. El archivo quedó vacío: el agente no recibe instrucciones.",
+      "size": "{{kb}} de {{max}} KB · unos {{tokens}} tokens en cada mensaje de este proyecto",
+      "tooLong": "Se pasa por {{over}} KB: este archivo va entero en cada mensaje, así que admite {{max}} KB como máximo. Acortalo, o pasá el material de consulta a un archivo del proyecto y apuntá a él desde acá.",
+      "notSaved": "No se guardó."
     },
     "memory": {
       "notes": "notas",

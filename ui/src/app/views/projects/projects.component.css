@@ -56,6 +56,9 @@
 .form-error app-icon { vertical-align: -2px; margin-right: 4px; }
 .form-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .saved-msg { font-size: 12px; color: var(--status-online); }
+.saved-msg.empty-msg { color: var(--text-secondary); }
+.file-size { font-size: 12px; color: var(--text-muted); margin: 0; }
+.file-size.over { color: var(--status-error); }
 
 .btn-primary, .btn-secondary, .btn-danger {
   display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; font-size: 13px; font-weight: 500;

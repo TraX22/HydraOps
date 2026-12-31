@@ -680,7 +680,11 @@
       "pendingNote": "This text came with the folder, or changed outside HydraOps. Read it: once accepted, the agent follows it.",
       "review": "Review",
       "acceptAsIs": "Accept as it is",
-      "saved": "Saved and in force"
+      "saved": "Saved and in force",
+      "savedEmpty": "Saved. The file is empty: the agent gets no instructions.",
+      "size": "{{kb}} of {{max}} KB · about {{tokens}} tokens in every message of this project",
+      "tooLong": "Too long by {{over}} KB: this file goes whole into every message, so it holds {{max}} KB at most. Shorten it, or move the reference material to a file of the project and point to it from here.",
+      "notSaved": "It was not saved."
     },
     "memory": {
       "notes": "notes",

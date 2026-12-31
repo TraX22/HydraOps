@@ -96,7 +96,21 @@ export class ProjectsComponent implements OnInit, OnDestroy {
   deleteLeftover = signal<string | null>(null);
   fileOpen = signal<'' | 'instructions' | 'memory'>('');
   fileText = signal('');
-  fileSaved = signal(false);
+  /** What the last save of HydraOps.md left: in force, an empty file, or why it was not written. */
+  fileSaved = signal<'' | 'saved' | 'empty'>('');
+  fileError = signal<{ key: string; detail?: string } | null>(null);
+  /** The server's cap for HydraOps.md, which goes whole into every message of the project. */
+  fileMax = signal(32 * 1024);
+  /** Its size as the server counts it: UTF-8, line ends as one byte. */
+  fileBytes = computed(() => new TextEncoder().encode(this.fileText().replace(/\r\n/g, '\n')).length);
+  fileOver = computed(() => this.fileOpen() === 'instructions' && this.fileBytes() > this.fileMax());
+  fileSize = computed(() => ({
+    kb: this.kb(this.fileBytes()), max: this.kb(this.fileMax()),
+    // A rough figure, to show what the text costs in every message.
+    tokens: (Math.round(this.fileBytes() / 3.5 / 100) * 100).toLocaleString(),
+    over: this.kb(Math.max(0, this.fileBytes() - this.fileMax())),
+  }));
+  private kb(bytes: number): string { return (Math.ceil(bytes / 102.4) / 10).toLocaleString(undefined, { maximumFractionDigits: 1 }); }
   initWorking = signal(false);
   initError = signal('');
 
@@ -538,19 +552,40 @@ export class ProjectsComponent implements OnInit, OnDestroy {
     if (!p) return;
     this.pane.set('panel');
     this.settingsOpen.set(false);
-    this.fileSaved.set(false);
+    this.fileSaved.set('');
+    this.fileError.set(null);
     this.fileText.set('');
     this.fileOpen.set(which);
-    const got = which === 'instructions' ? this.api.getProjectInstructions(p.id) : this.api.getProjectMemory(p.id);
-    got.subscribe({ next: r => { if (this.fileOpen() === which) this.fileText.set(r.text); }, error: () => {} });
+    if (which === 'instructions') {
+      this.api.getProjectInstructions(p.id).subscribe({
+        next: r => { if (this.fileOpen() === which) { this.fileText.set(r.text); if (r.maxBytes) this.fileMax.set(r.maxBytes); } },
+        error: () => {},
+      });
+    } else {
+      this.api.getProjectMemory(p.id).subscribe({ next: r => { if (this.fileOpen() === which) this.fileText.set(r.text); }, error: () => {} });
+    }
   }
 
   saveInstructions(): void {
     const p = this.active();
     if (!p) return;
+    this.fileSaved.set('');
+    this.fileError.set(null);
+    if (this.fileOver()) { this.fileError.set({ key: 'projects.instructions.tooLong' }); return; }
     this.api.saveProjectInstructions(p.id, this.fileText()).subscribe({
-      next: () => { this.fileSaved.set(true); this.refresh(); setTimeout(() => this.fileSaved.set(false), 2500); },
-      error: () => {},
+      next: r => {
+        const left = r.state === 'none' ? 'empty' : 'saved';
+        this.fileSaved.set(left);
+        this.refresh();
+        // The note about an empty file stays: it says the agent gets no instructions.
+        if (left === 'saved') setTimeout(() => { if (this.fileSaved() === 'saved') this.fileSaved.set(''); }, 2500);
+      },
+      // Said, not swallowed: a text over the cap, a folder that is gone, a file that is not a plain file.
+      error: (e: any) => {
+        const body = e?.error ?? {};
+        if (body.error === 'too_long') { if (body.maxBytes) this.fileMax.set(body.maxBytes); this.fileError.set({ key: 'projects.instructions.tooLong' }); }
+        else this.fileError.set({ key: 'projects.instructions.notSaved', detail: typeof body.detail === 'string' ? body.detail : '' });
+      },
     });
   }
 

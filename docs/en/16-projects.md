@@ -119,6 +119,8 @@ A server runs the agent's copy, and your secrets files (`.env`, `.dev.vars` and 
 
 `HydraOps.md`, at the top of the project's folder, holds the project's instructions: how it is built and run, its conventions, what not to touch. The agent gets it in every message of the project. Open it from the left column to write or edit it.
 
+Because it goes whole into every message, the file holds **32 KB at most** (some 9,000 tokens). Under the box you see its size and roughly what it costs in each message, and a text over the limit is not saved: the page says by how much. Keep here what always applies, and put long reference material (a design document, a specification) in a file of the project that these instructions point to: the agent reads the part it needs.
+
 The agent follows **only the text you accepted**:
 
 - If the file came with the folder (a cloned repository, a colleague's copy) or changed outside HydraOps, the tab shows **to review** and the agent is not given it until you accept.

@@ -32,7 +32,8 @@ export const INSTRUCTIONS_FILE = "HydraOps.md";
 export const MEMORY_FILE = "ProjectMemory.md";
 
 export const MAX_FILE_BYTES = 1024 * 1024;
-const MAX_INSTRUCTIONS_BYTES = 32 * 1024;
+/** HydraOps.md goes whole into every message of the project, so its size is capped. */
+export const MAX_INSTRUCTIONS_BYTES = 32 * 1024;
 const MAX_MEMORY_BYTES = 512 * 1024;
 const MAX_REPOS = 20;
 const LONG = 10 * 60_000;
@@ -878,13 +879,14 @@ export async function readInstructions(project: ProjectRef): Promise<{ text: str
 }
 
 /** Write HydraOps.md (the user's own edit, or an agent's proposal they approved). Returns its fingerprint. */
-export async function writeInstructions(project: ProjectRef, content: string): Promise<{ hash: string } | { error: string }> {
+export async function writeInstructions(project: ProjectRef, content: string): Promise<{ hash: string; bytes: number } | { error: string; tooLong?: number }> {
   const text = String(content ?? "").replace(/\r\n/g, "\n");
-  if (Buffer.byteLength(text, "utf8") > MAX_INSTRUCTIONS_BYTES) return { error: `The instructions are too long (${MAX_INSTRUCTIONS_BYTES / 1024} KB at most): they are part of every message's context.` };
+  const bytes = Buffer.byteLength(text, "utf8");
+  if (bytes > MAX_INSTRUCTIONS_BYTES) return { tooLong: bytes, error: `The instructions are too long (${MAX_INSTRUCTIONS_BYTES / 1024} KB at most): they are part of every message's context.` };
   const at = await ownFile(project, INSTRUCTIONS_FILE);
   if ("error" in at) return at;
   await writeFile(at.file, text, "utf8");
-  return { hash: sha256(Buffer.from(text, "utf8")) };
+  return { hash: sha256(Buffer.from(text, "utf8")), bytes };
 }
 
 export async function readMemory(project: ProjectRef): Promise<string> {
