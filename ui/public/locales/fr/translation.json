@@ -1794,6 +1794,8 @@
       "takenWarn": "Vous avez déjà un serveur de ce nom, configuré à la main dans Add-ons. Installer celui du catalogue le remplace.",
       "modifiedWarn": "Cette connexion a été modifiée à la main après son installation. La mettre à jour écrase ces changements (l'interrupteur et les variables d'environnement sont conservés).",
       "updateHint": "Vous avez la version {{from}} ; le catalogue propose la {{to}}. La mise à jour conserve l'interrupteur et vos variables d'environnement.",
+      "refreshHint": "Vous avez cette version, installée par un HydraOps plus ancien qui a omis un réglage que la connexion comporte désormais. La mise à jour l'écrit et conserve l'interrupteur et vos variables d'environnement.",
+      "refreshTag": "il manque un réglage",
       "installedOk": "« {{name}} » est installée. Elle se connecte toute seule en quelques secondes ; attribuez-la à un agent dans Agents → Outils.",
       "installedMissing": "« {{name}} » est installée, mais le programme qui la démarre est absent. Ouvrez « Voir » pour savoir comment l'installer ; HydraOps réessaie toute seule, sans rien redémarrer.",
       "verified": "Vérifiée par rapport à l'index du catalogue (sha256).",

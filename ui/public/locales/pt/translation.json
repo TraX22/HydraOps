@@ -1794,6 +1794,8 @@
       "takenWarn": "Você já tem um servidor com este nome configurado à mão em Add-ons. Instalar o do catálogo o substitui.",
       "modifiedWarn": "Esta conexão foi editada à mão depois de instalada. Atualizá-la sobrescreve essas alterações (o interruptor e as variáveis de ambiente são mantidos).",
       "updateHint": "Você tem a versão {{from}}; o catálogo traz a {{to}}. Atualizar mantém o interruptor e suas variáveis de ambiente.",
+      "refreshHint": "Você tem esta versão, instalada por um HydraOps anterior que deixou de fora um ajuste que a conexão agora traz. Atualizar o escreve e mantém o interruptor e as suas variáveis de ambiente.",
+      "refreshTag": "falta um ajuste",
       "installedOk": "«{{name}}» foi instalada. Ela se conecta sozinha em alguns segundos; atribua-a a um agente em Agentes → Ferramentas.",
       "installedMissing": "«{{name}}» foi instalada, mas falta o programa que a inicia. Abra «Ver» para saber como instalá-lo; o HydraOps tenta de novo sozinho, sem reiniciar nada.",
       "verified": "Verificada com o índice do catálogo (sha256).",
