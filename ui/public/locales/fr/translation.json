@@ -612,6 +612,12 @@
         "unknown": "Le projet n'a pas pu être enregistré."
       }
     },
+    "connections": {
+      "title": "Connexions sur ce projet",
+      "hint": "Dans le chat de ce projet, ces connexions travaillent dans le programme ouvert sur ce dossier, quel que soit le dossier indiqué dans les réglages de la connexion. Ouvrez le programme sur ce projet ; le prochain message trouvera ses outils.",
+      "notGiven": "L'agent du projet n'a pas {{name}} : ajoutez-la dans Agents → Outils.",
+      "warn": "Ce que font ces connexions est fait immédiatement dans votre dossier : cela n'attend pas votre acceptation, et rejeter ne l'annule pas. Ce que l'agent écrit avec les outils du projet reste dans sa copie ; ce programme ne le voit donc pas avant que vous acceptiez."
+    },
     "author": {
       "title": "Auteur des commits",
       "hint": "Sous quel nom sont faits les commits de ce projet : ceux faits quand vous acceptez des modifications, ceux de l'agent et ceux que vous faites dans un terminal dans ce dossier. Il est écrit dans les réglages du dépôt lui-même ; les réglages Git de votre ordinateur ne sont pas modifiés, et les commits déjà faits restent tels quels.",

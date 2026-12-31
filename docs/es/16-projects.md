@@ -155,6 +155,8 @@ Algunas conexiones manejan el proyecto que está abierto en un programa: la cone
 - Si el editor no está abierto en este proyecto, el agente no tiene las herramientas de esa conexión en este chat: abrilo, y el próximo mensaje las encuentra.
 - Después de un rato sin que ninguna tarea del proyecto la use, la conexión propia del proyecto se cierra. La próxima tarea la vuelve a arrancar.
 
+Los ajustes del proyecto (el engranaje junto al agente) listan estas conexiones en **Conexiones en este proyecto**, con la carpeta en la que trabajan, y avisan cuando el agente del proyecto no tiene alguna.
+
 Fuera del chat de un proyecto, y en un proyecto cuya carpeta no es de ese tipo, la conexión funciona como la configuraste.
 
 > **Lo que hace una conexión así queda hecho al momento, en tu carpeta.** Todo lo demás en un proyecto te espera: el agente escribe en su propia copia y vos aceptás o descartás. Una conexión como la de Unity es distinta, porque el editor está abierto en tu carpeta real: un objeto que el agente crea, una escena que cambia o un paquete que agrega está ahí en cuanto corre la herramienta, sin revisión. Y al revés: un script que el agente escribe con las herramientas del proyecto queda en su copia, así que el editor no lo ve hasta que lo aceptás. Las herramientas que pueden hacer cualquier cosa (ejecutar código en el editor) siguen esperando tu aprobación, como en todos lados.

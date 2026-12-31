@@ -200,6 +200,17 @@
                 @else { <small class="author-now secrets-warn">{{ 'projects.author.none' | translate }}</small> }
               }
             </div>
+            @if (detail()?.connections?.length) {
+              <div class="field connections-field">
+                <span>{{ 'projects.connections.title' | translate }}</span>
+                <small>{{ 'projects.connections.hint' | translate }}</small>
+                @for (c of detail()!.connections!; track c.name) {
+                  <p class="connection-line"><app-icon name="puzzle" /> <strong>{{ c.name }}</strong> <code class="path">{{ p.folder }}</code></p>
+                  @if (!c.agentHasIt) { <small class="connections-warn">{{ 'projects.connections.notGiven' | translate:{ name: c.name } }}</small> }
+                }
+                <small class="connections-warn">{{ 'projects.connections.warn' | translate }}</small>
+              </div>
+            }
             <div class="field commands-field">
               <span>{{ 'projects.commands.title' | translate }}</span>
               <p class="commands-state">{{ 'projects.commands.how' | translate }}</p>

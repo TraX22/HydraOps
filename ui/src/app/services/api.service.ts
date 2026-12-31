@@ -803,6 +803,8 @@ export interface ProjectDetail {
   suggestedMessage?: string;
   /** Who a commit made in the project is made as now, as Git answers (`own`: set in the repository itself), and the GitHub keys an author can be taken from. */
   author?: { now: { name: string; email: string; own: boolean } | null; keys: { id: string; account?: string }[] };
+  /** The connections that work on this project's folder in its chat, and whether the project's agent was given each. */
+  connections?: { name: string; agentHasIt: boolean }[];
 }
 
 /** One file of the agent's copy, as the editor of the project's tab gets it. */

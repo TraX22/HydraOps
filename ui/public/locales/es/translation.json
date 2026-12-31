@@ -612,6 +612,12 @@
         "unknown": "No se pudo guardar el proyecto."
       }
     },
+    "connections": {
+      "title": "Conexiones en este proyecto",
+      "hint": "En el chat de este proyecto, estas conexiones trabajan en el programa que está abierto en esta carpeta, sea cual sea la carpeta que escribiste en los ajustes de la conexión. Abrí el programa en este proyecto; el próximo mensaje encuentra sus herramientas.",
+      "notGiven": "El agente del proyecto no tiene {{name}}: agregala en Agentes → Herramientas.",
+      "warn": "Lo que hacen estas conexiones queda hecho al momento en tu carpeta: no espera a que lo aceptes, y descartar no lo deshace. Lo que el agente escribe con las herramientas del proyecto queda en su copia, así que ese programa no lo ve hasta que aceptás."
+    },
     "author": {
       "title": "Autor de los commits",
       "hint": "Con qué nombre salen los commits de este proyecto: los que se hacen cuando aceptás cambios, los del agente y los que hagas vos desde una terminal en esta carpeta. Se escribe en la configuración del propio repositorio; la configuración de Git de tu computadora no se toca, y los commits ya hechos quedan como están.",

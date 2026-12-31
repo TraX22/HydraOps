@@ -231,6 +231,10 @@ button:disabled { opacity: 0.55; cursor: default; }
 
 /* How the agent's commands run. */
 .commands-state { margin: 2px 0 4px; font-size: 13px; color: var(--text-primary); }
+/* The connections that work on this project's folder. */
+.connection-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0 2px; font-size: 13px; color: var(--text-primary); }
+.connection-line .path { overflow-wrap: anywhere; }
+.connections-field small.connections-warn { color: var(--warning, #b45309); }
 
 /* The project's servers, above the changes. */
 .servers { border-bottom: 1px solid var(--border); padding: 6px 12px; display: flex; flex-direction: column; gap: 4px; }
