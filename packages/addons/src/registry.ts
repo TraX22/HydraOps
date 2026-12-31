@@ -6,6 +6,7 @@ import { harvestMediaFiles, connectionOrigins } from './harvest-files.js';
 import { tool } from 'ai';
 import { HydraTool, ToolContext, ToolKeyRequirement } from './types.js';
 import { McpClientManager, McpServerStatus } from './mcp.js';
+import type { ConnectionsView } from './project-connections.js';
 import { guardTool } from './guard.js';
 import { extractSources, extractSeenUrls, contentDigest, type ToolSourceSink } from './sources.js';
 import { resolveToolRisk, type TaskSecurity, type ToolRisk } from './provenance.js';
@@ -102,6 +103,17 @@ export class ToolRegistry {
   /** The user's add-ons that loaded something: each folder of my_addons, what its file says, its tools. */
   loadedAddons: LoadedAddon[] = [];
   public mcpManager = new McpClientManager();
+
+  /**
+   * This registry as a task of a project sees it: every tool the same, the connections read
+   * through `view` (see project-connections.ts). The shared registry is left as it is, so a
+   * task of another chat running at the same time keeps its own.
+   */
+  withConnections(view: ConnectionsView): ToolRegistry {
+    const own = Object.create(this) as ToolRegistry;
+    (own as { mcpManager: unknown }).mcpManager = view;
+    return own;
+  }
 
   async initializeMcp(mcpConfig: any) {
     await this.mcpManager.connectServers(mcpConfig);

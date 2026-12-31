@@ -145,6 +145,20 @@ A project's chat is not the agent's own chat. It has its own history, and what y
 
 The slash commands work here too, including `/plan` (see [Commands](./15-commands.md)): in plan mode the agent only reads the project and proposes.
 
+## A connection that follows the project
+
+Some connections drive the project that is open in a program: the Unity connection works in the Unity editor. Such a connection is started for one folder, the one you wrote in its variable (`UNITY_PROJECT`), and there is only one of those. In a project's chat that is no longer your concern:
+
+- If the project's folder is a project of that program (for Unity, a folder with `ProjectSettings/ProjectVersion.txt` in its root), the connection is started **for this folder** in this chat. The agent talks to the editor open on this project, whatever your variable says.
+- Each project gets its own. Two projects with their two editors open work at the same time, each chat with its own editor.
+- The agent needs the connection among its tools, as always (**Agents → Tools**). Nothing else is set up.
+- If the editor is not open on this project, the agent has no tools of that connection in this chat: open it, and the next message finds them.
+- After a while with no task of the project using it, the project's own connection is closed. The next task starts it again.
+
+Outside a project's chat, and in a project whose folder is not of that kind, the connection works as you configured it.
+
+> **What such a connection does is done at once, in your folder.** Everything else in a project waits for you: the agent writes in its own copy and you accept or discard. A connection like Unity's is different, because the editor is open on your real folder: an object the agent creates, a scene it changes or a package it adds is there the moment the tool runs, with no review. And the other way round: a script the agent writes with the project's tools stays in its copy, so the editor does not see it until you accept it. The tools that can do anything (running code in the editor) still wait for your approval, as they do everywhere.
+
 ## Settings and deleting
 
 The gear next to the agent opens the project's settings: its name, its agent, the memory switch, whether its approvals are announced on Telegram and who its commits are made as. Under **Commands** it says how the agent's commands run on this computer and with which shell, and under **Secrets files for the project's servers** you choose which of your secrets files a server gets.

@@ -9,13 +9,13 @@ import { loadEnv, urlForLog, envFile, dataRoot, storageDir, agentsDir, logsDir, 
 
 loadDotenv({ path: envFile });
 
-import { taskChainIds, loadProjects, cronUnreadSources, cronReadSourcesPrompt, addUsage, CRON_SOURCES_UNREAD, CRON_SOURCES_UNREAD_TEXT, createDb, events, outbox, processedEvents, tasks, agentConfigs, systemConfigs, workerStatus, recordToolUsage, recordSecurityEvents, createPendingAction, loadPendingAction, finishPendingAction, loadTaskActions, createContinuationTask, buildCronDedupContext, filterCronAnswer, cronNothingNewPrompt, CRON_NOTHING_NEW, loadRecentChannelHistory, historyOptions, searchAgentTasks, isTaskCancelled, modelNeverAnswered, toolsNamedNotCalled, connectionsNamedNotCalled, linksCitedNotOpened, taskChainToolNames, lastTaskToolNames, taskChainAutoApproved, calendarAgendaBlock, isTimeZone, systemTimeZone, calendarTaskContext, projectOfChannel } from "@hydraops/db";
+import { taskChainIds, loadProjects, cronUnreadSources, cronReadSourcesPrompt, addUsage, CRON_SOURCES_UNREAD, CRON_SOURCES_UNREAD_TEXT, createDb, events, outbox, processedEvents, tasks, agentConfigs, systemConfigs, workerStatus, recordToolUsage, recordSecurityEvents, createPendingAction, loadPendingAction, finishPendingAction, loadTaskActions, createContinuationTask, buildCronDedupContext, filterCronAnswer, cronNothingNewPrompt, CRON_NOTHING_NEW, loadRecentChannelHistory, historyOptions, searchAgentTasks, isTaskCancelled, modelNeverAnswered, toolsNamedNotCalled, connectionsNamedNotCalled, linksCitedNotOpened, taskChainToolNames, lastTaskToolNames, taskChainAutoApproved, calendarAgendaBlock, isTimeZone, systemTimeZone, calendarTaskContext, projectOfChannel, projectIdOfChannel } from "@hydraops/db";
 import { parseEnvelope, buildEnvelope } from "@hydraops/events";
 import { connectNats, ensureEventsStream, getJs, publishJson, subjectForType, createCancelRegistry } from "@hydraops/nats";
 import { eq, and, desc, ne } from "drizzle-orm";
 import { generateText as llmGenerateText, resolveLLMConfig, resolveMaxSteps, buildUserMessage } from "@hydraops/llm";
 import { syncOwnAddons } from "@hydraops/addons";
-import { createResultFiles, createResultViews, taskFilesContext, conversationFiles, conversationFilesPrompt, type ConversationFile, createRegistry, createSourceCollector, historyAssistantText, sourcesNoteRow, withoutSourcesNote, createTaskSecurity, resolveSecurityMode, executeApprovedCall, continuationPrompt, carriedSkillsPrompt, noteSkillsOpened, filterMcpConfigForTools, EXTERNAL_CONTENT_RULE, skillsPromptSection, isValidSkillName, listInstalledSkills, createProgressTracker, createTaskVault, vaultBudgetChars, stepToolImages, planModePrompt, planFromProposal, planFromText, createPlanTools, type Plan, setupToolsOnDemand, CARRY_MAX, CARRY_MAX_LOCAL, systemPromptOf, harvestMediaFiles, connectionOrigins, openProject, projectPrompt, pendingChanges, agentFilesPrompt, agentMemoryPrompt, readProjectEvents, commandsInfo, stopLeftoverServers, stopServersOnExit } from "@hydraops/addons";
+import { ProjectConnections, overlayConnections, withoutFollowing, projectConfigOf, projectConnectionsNote, createResultFiles, createResultViews, taskFilesContext, conversationFiles, conversationFilesPrompt, type ConversationFile, createRegistry, createSourceCollector, historyAssistantText, sourcesNoteRow, withoutSourcesNote, createTaskSecurity, resolveSecurityMode, executeApprovedCall, continuationPrompt, carriedSkillsPrompt, noteSkillsOpened, filterMcpConfigForTools, EXTERNAL_CONTENT_RULE, skillsPromptSection, isValidSkillName, listInstalledSkills, createProgressTracker, createTaskVault, vaultBudgetChars, stepToolImages, planModePrompt, planFromProposal, planFromText, createPlanTools, type Plan, setupToolsOnDemand, CARRY_MAX, CARRY_MAX_LOCAL, systemPromptOf, harvestMediaFiles, connectionOrigins, openProject, projectPrompt, pendingChanges, agentFilesPrompt, agentMemoryPrompt, readProjectEvents, commandsInfo, stopLeftoverServers, stopServersOnExit } from "@hydraops/addons";
 
 const env = loadEnv({ ...process.env, SERVICE_NAME: process.env.SERVICE_NAME ?? "worker-coder" });
 const consumerName = env.SERVICE_NAME;
@@ -152,6 +152,8 @@ async function sendHeartbeat() {
     addonsInStep().catch(() => {});
     // Tools → Connections → Reconnect: the worker that runs that server restarts it now.
     storedReconnectRequest().then((r) => globalRegistry.mcpManager.applyReconnectRequest(r)).catch(() => {});
+    // The connections started for a project close once no task of it has used them for a while.
+    projectConnections.sweep().then((closed) => { if (closed.length) console.log(`[worker-coder] closed the connections of ${closed.length} idle project(s)`); }).catch(() => {});
     const agentDirs = (await import("node:fs/promises")).readdir(agentsDir)
       .catch(() => [] as string[]);
     const dirs = await agentDirs;
@@ -289,6 +291,32 @@ async function readAgentToolLines(agentId: string): Promise<string[]> {
     return md.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("-")).map((l) => l.substring(1).trim());
   } catch { return []; }
 }
+/** The connections started for a project's folder, apart from the shared ones (see @hydraops/addons project-connections.ts). */
+const projectConnections = new ProjectConnections();
+/**
+ * What a task or an approved call works with: in a project's chat whose folder a connection
+ * of this agent follows, the registry and the connections' config as that project sees them;
+ * otherwise the shared ones. A project's own connections never keep a task from running:
+ * when they cannot be prepared the task goes on without them.
+ */
+async function connectionsOfProject(project: { id: string; folder: string } | null | undefined, channel: unknown, sharedConfig: string, agentId: string, fullConfig: string): Promise<{ registry: typeof globalRegistry; configStr: string; servers: string[]; folder: string }> {
+  const shared = { registry: globalRegistry, configStr: fullConfig, servers: [] as string[], folder: "" };
+  // Which folder a following connection is for could not be told: the chat goes without it,
+  // and never with the shared one, which may be working on another project.
+  const closed = () => ({ ...shared, registry: globalRegistry.withConnections(withoutFollowing(globalRegistry.mcpManager, sharedConfig)) });
+  if (!project) return projectIdOfChannel(channel) ? closed() : shared;
+  try {
+    // Only the connections this agent was given: no other is started for the project.
+    const own = await projectConnections.for(project, filterMcpConfigForTools(sharedConfig, await readAgentToolLines(agentId)), 15_000);
+    // No connection follows this folder (it is not a project of that kind): as the user configured them.
+    if (!own) return shared;
+    console.log(`[worker-coder] project ${project.id}: ${own.config.servers.join(", ")} on ${project.folder}`);
+    return { registry: globalRegistry.withConnections(overlayConnections(globalRegistry.mcpManager, own.manager, own.config.servers, own.used)), configStr: (await projectConfigOf(fullConfig, project.folder)).effective, servers: own.config.servers, folder: project.folder };
+  } catch (e: any) {
+    console.warn(`[worker-coder] the connections of project ${project.id} could not be prepared: ${e?.message ?? e}`);
+    return closed();
+  }
+}
 async function runApprovedAction(actionId: string): Promise<void> {
   const action = await loadPendingAction(db, actionId);
   if (!action || action.status !== "approved") return;
@@ -303,11 +331,14 @@ async function runApprovedAction(actionId: string): Promise<void> {
   // Connect or reconnect what changed; a server that failed earlier is retried here.
   const agentId = String(action.agentId);
   await addonsInStep();
-  await globalRegistry.mcpManager.ensure(await mcpConfigForMyAgents(mcpServersConfigStr, agentId), 15_000);
+  const actionConfig = await mcpConfigForMyAgents(mcpServersConfigStr, agentId);
+  await globalRegistry.mcpManager.ensure(actionConfig, 15_000);
   console.log(`[worker-coder] Running approved ${action.toolName} (${actionId}) for ${agentId}...`);
-  // A call held in a project's chat runs with that project's tools and in that project.
+  // A call held in a project's chat runs with that project's tools and in that project,
+  // through the connections that follow it.
   const actionProject = await projectOfChannel(db, action.channel).catch(() => null);
-  const outcome = await executeApprovedCall(globalRegistry, {
+  const actionConnections = await connectionsOfProject(actionProject, action.channel, actionConfig, agentId, mcpServersConfigStr);
+  const outcome = await executeApprovedCall(actionConnections.registry, {
     actionId: String(actionId),
     toolName: String(action.toolName),
     args: action.args ?? {},
@@ -324,7 +355,7 @@ async function runApprovedAction(actionId: string): Promise<void> {
       // The same task folder, attachments and connections as the task that asked: an
       // approved download writes its progress note and reaches the configured ComfyUI, an
       // approved upload finds the task's files.
-      ...taskFilesContext(storageDir, String(action.taskId), mcpServersConfigStr),
+      ...taskFilesContext(storageDir, String(action.taskId), actionConnections.configStr),
       // The addresses the connections gave, in this task and in the ones it continues (connection_file).
       linkDirs: (await taskChainIds(db, String(action.taskId)).catch(() => [String(action.taskId)])).map((id) => path.join(storageDir, "results", id)),
     },
@@ -550,7 +581,12 @@ ${EXTERNAL_CONTENT_RULE}
     
     // Connect or reconnect what changed; a server that failed earlier is retried here.
     await addonsInStep();
-    await globalRegistry.mcpManager.ensure(await mcpConfigForMyAgents(mcpServersConfigStr, agentId), 15_000);
+    const sharedMcpConfig = await mcpConfigForMyAgents(mcpServersConfigStr, agentId);
+    await globalRegistry.mcpManager.ensure(sharedMcpConfig, 15_000);
+    // In a project's chat, a connection that follows the project (see project-connections.ts)
+    // is the one started for this project's folder. `registry` is what this task reads its tools from.
+    const taskConnections = await connectionsOfProject(project, channel, sharedMcpConfig, agentId, mcpServersConfigStr);
+    const registry = taskConnections.registry;
     
     console.log(`[worker-coder] Getting tools for agent ${agentId}...`);
     const globalNativeState = JSON.parse(nativeAddonsStateStr);
@@ -578,12 +614,12 @@ ${EXTERNAL_CONTENT_RULE}
     const planVersion = planSeed?.version ?? 1;
     // A project's chat adds the project's tools to the agent's own. Its notes go to the
     // project, so the agent's own `remember` stays out unless its memory is loaded there.
-    const projectToolNames = project ? globalRegistry.projectToolNames() : [];
+    const projectToolNames = project ? registry.projectToolNames() : [];
     const allowedToolsAll = [
-      ...globalRegistry.resolveAllowedToolNames(agentRequestedTools, enabledMcpServers).filter((n: string) => !(project && !project.agentMemory && n === "remember")),
+      ...registry.resolveAllowedToolNames(agentRequestedTools, enabledMcpServers).filter((n: string) => !(project && !project.agentMemory && n === "remember")),
       ...projectToolNames,
     ];
-    const allowedTools = planMode ? globalRegistry.readOnlyToolNames(allowedToolsAll) : allowedToolsAll;
+    const allowedTools = planMode ? registry.readOnlyToolNames(allowedToolsAll) : allowedToolsAll;
 
     console.log(`[worker-coder] Enabled MCP servers from chat: [${enabledMcpServers.join(', ')}] → ${allowedTools.length} tools total`);
 
@@ -639,7 +675,7 @@ ${EXTERNAL_CONTENT_RULE}
       taintOrigins: () => taskSecurity.origins(),
       // comfy_workflows: where a prepared workflow and a collected result are written, where
       // the user's attachments are, and the address its connection is configured with.
-      ...taskFilesContext(storageDir, String(taskId), mcpServersConfigStr),
+      ...taskFilesContext(storageDir, String(taskId), taskConnections.configStr),
       // The addresses the connections gave, in this task and in the ones it continues (connection_file).
       linkDirs: (await taskChainIds(db, String(taskId)).catch(() => [String(taskId)])).map((id) => path.join(storageDir, "results", id)),
       // Files a tool leaves for the user: stored with the result, shown in the chat.
@@ -655,7 +691,7 @@ ${EXTERNAL_CONTENT_RULE}
     if (continuationOf) {
       for (const a of await loadTaskActions(db, continuationOf).catch(() => [] as any[])) {
         if (a.status !== "executed" || !a.result) continue;
-        const server = globalRegistry.indexSources().serverOfTool(String(a.toolName));
+        const server = registry.indexSources().serverOfTool(String(a.toolName));
         await harvestMediaFiles(a.result, {
           ...toolContext,
           allowedOrigins: server ? connectionOrigins(toolContext.connectionEnv(server)) : [],
@@ -668,16 +704,16 @@ ${EXTERNAL_CONTENT_RULE}
     // Installed skills, by name and description, for an agent that may use them (the
     // full text is opened on demand with skills_view; see @hydraops/addons skills.ts).
     const skillsSection = await skillsPromptSection(allowedTools.filter((n: string) => globalNativeState[n] !== false)).catch(() => "");
-    const aiTools = globalRegistry.getAiSdkTools(allowedTools, globalNativeState, usageSink, toolContext, sourceCollector.sink, taskSecurity, progress.sink, vault);
+    const aiTools = registry.getAiSdkTools(allowedTools, globalNativeState, usageSink, toolContext, sourceCollector.sink, taskSecurity, progress.sink, vault);
 
     // Tools on demand (see @hydraops/addons tools-on-demand.ts): above the threshold the model
     // gets an index and loads full definitions as it needs them. What the same chat used in
     // its previous task, the calls a continuation carries and whatever the message names
     // start loaded. Off with TOOLS_ON_DEMAND=off (Config).
     const onDemand = setupToolsOnDemand({
-      sources: globalRegistry.indexSources(),
+      sources: registry.indexSources(),
       // Without what is switched off in Add-ons: the index must not offer a tool the task will not have.
-      allowedNames: globalRegistry.switchedOn(allowedTools, globalNativeState),
+      allowedNames: registry.switchedOn(allowedTools, globalNativeState),
       enabled: getGlobalConfig("TOOLS_ON_DEMAND", "on").trim().toLowerCase() !== "off",
       text: userPrompt,
       stablePreload: projectToolNames,
@@ -687,7 +723,7 @@ ${EXTERNAL_CONTENT_RULE}
       carryMax: llmConfig.provider === "local" ? CARRY_MAX_LOCAL : CARRY_MAX,
     });
     if (onDemand) console.log(`[worker-coder] tools on demand: ${onDemand.loader.summary().total} in the index, ${onDemand.loader.active().length - 1} preloaded`);
-    const rawTools = globalRegistry.getRawTools(allowedTools, globalNativeState, usageSink, toolContext, sourceCollector.sink, taskSecurity, progress.sink, vault);
+    const rawTools = registry.getRawTools(allowedTools, globalNativeState, usageSink, toolContext, sourceCollector.sink, taskSecurity, progress.sink, vault);
     let proposedPlan: unknown = null;
     const planTools = planMode ? createPlanTools((proposal) => { proposedPlan = proposal; }) : null;
     const planSection = planMode ? planModePrompt({ toolNames: allowedTools, previous: planPrevious ?? undefined, userNotes: planPrevious ? userPrompt : undefined, version: planVersion }) : "";
@@ -717,7 +753,7 @@ ${EXTERNAL_CONTENT_RULE}
         const lastReplyAt = lastTurn?.at ? new Date(lastTurn.at).getTime() : null;
         const shell = space.repos.length ? await commandsInfo().catch(() => null) : null;
         const told = await projectPrompt(space, { acceptedHash: project.instructionsHash, pending, ...(shell ? { commands: { described: shell.described, syntax: shell.shell } } : {}), events: await readProjectEvents(projectRef).catch(() => []), lastReplyAt, asOutside: (text) => taskSecurity.external("project_memory", "ProjectMemory.md", text, { steadyMark: true }) });
-        projectSection = told.steady;
+        projectSection = told.steady + projectConnectionsNote(taskConnections.servers, taskConnections.folder);
         projectNow = told.changing;
       } catch (e: any) {
         console.warn(`[worker-coder] project ${project.id} could not be opened: ${e?.message ?? e}`);
@@ -868,7 +904,7 @@ ${EXTERNAL_CONTENT_RULE}
     const calledInChain = success && !planMode ? [...toolUsageLog.map((u) => u.toolName), ...(await taskChainToolNames(db, continuationOf).catch(() => [] as string[]))] : [];
     const namedNotCalled = success && !planMode ? toolsNamedNotCalled({ text, prompt: userPrompt, available: allowedTools, called: calledInChain }) : [];
     // The same for a connection the user asked for by name, when none of its tools was called.
-    const connsNotCalled = success && !planMode ? connectionsNamedNotCalled({ text, prompt: userPrompt, available: allowedTools, called: calledInChain, serverOf: globalRegistry.indexSources().serverOfTool }) : [];
+    const connsNotCalled = success && !planMode ? connectionsNamedNotCalled({ text, prompt: userPrompt, available: allowedTools, called: calledInChain, serverOf: registry.indexSources().serverOfTool }) : [];
     // An address read in an earlier request, cited again in a request that opened nothing.
     const linksNotOpened = success && !planMode ? linksCitedNotOpened({ text, prompt: userPrompt, called: calledInChain, history: historyRows }) : [];
     const installedSkillNames = skillsOpened.size ? new Set((await listInstalledSkills().catch(() => [])).map((k) => k.name)) : new Set<string>();
