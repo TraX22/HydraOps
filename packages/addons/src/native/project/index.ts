@@ -5,10 +5,10 @@ import { HydraTool, ToolContext } from "../../types.js";
 import { isSensitivePath } from "../../guard.js";
 import { gitFail } from "../git/core.js";
 import {
-  openProject, spaceProblem, resolvePath, readTextFile, writeTextFile, listFiles, pendingChanges, fileDiff, pgit,
+  openProject, spaceProblem, resolvePath, readTextFile, writeTextFile, listFiles, pendingChanges, fileDiff, pgit, repoAuthor,
   readMemory, appendMemory, writeInstructions, MAX_INSTRUCTIONS_BYTES, setChangeSummary, INSTRUCTIONS_FILE, MEMORY_FILE, MAX_FILE_BYTES, type ProjectSpace,
 } from "./core.js";
-import { runInProject, describeRun, RUN_DEFAULT_MINUTES, RUN_MAX_MINUTES } from "./run.js";
+import { runInProject, describeRun, commandProblem, RUN_DEFAULT_MINUTES, RUN_MAX_MINUTES } from "./run.js";
 import { listServers, startServer, stopServer, serverLog, serverName, type ServerState } from "./servers.js";
 
 // project_read / project_write / project_memory / project_instructions — what an agent has
@@ -35,6 +35,31 @@ async function spaceOf(ctx?: ToolContext): Promise<ProjectSpace | { error: strin
   const space = await openProject(ctx.project);
   const problem = spaceProblem(space);
   return problem ? { error: problem } : space;
+}
+
+/**
+ * What stops a command of the project before the user is asked to approve it: a command that
+ * is never run here (see commandProblem), or a project that is not ready for one. The agent
+ * gets the reason and corrects itself; the user is not shown a card for something that could
+ * not run. Null when nothing stops it, and when this is not a project's chat (the call then
+ * answers that itself).
+ */
+async function commandRefusal(tool: string, command: unknown, ctx?: ToolContext): Promise<string | null> {
+  if (!ctx?.project) return null;
+  const problem = commandProblem(command);
+  if (problem) return `${tool}: ${NOT_RUN} ${problem}`;
+  const space = await spaceOf(ctx);
+  return "error" in space ? `${tool}: ${NOT_RUN} ${space.error}` : null;
+}
+const NOT_RUN = "the command was NOT run, and the user was not asked to approve it.";
+
+/** Who the project's commits are made as now, as Git answers in its first repository: a line for the agent. */
+async function authorLine(space: ProjectSpace): Promise<string> {
+  const a = await repoAuthor(space.repos[0].source).catch(() => null);
+  if (!a) return "";
+  return a.name && a.email
+    ? `Commits of this project are made as ${a.name} <${a.email}>${a.own ? "" : " (the Git of this computer; no author is chosen for the project)"}. The user chooses it in the project's settings (Author of the commits).`
+    : "Git has no author name and e-mail for this project yet: the user chooses one in the project's settings (Author of the commits), or sets Git up on this computer.";
 }
 
 const MAX_SHOWN = 60_000;
@@ -185,8 +210,9 @@ export const projectReadTool: HydraTool = {
         return d.diff ? `${d.diff}${d.cut ? "\n[diff cut: it is longer than what fits]" : ""}` : `"${p}" has no pending change.`;
       }
       const changes = await pendingChanges(space);
-      if (!changes.length) return "Nothing is pending: the copy you work on is the same as the user's last commit.";
-      return `${changes.length} file${changes.length === 1 ? "" : "s"} changed, waiting for the user to accept or discard:\n${changes.map((c) => `${c.state.padEnd(8)} ${c.path}${c.added === null ? "" : `  (+${c.added} -${c.removed})`}`).join("\n")}`;
+      const author = await authorLine(space);
+      if (!changes.length) return `Nothing is pending: the copy you work on is the same as the user's last commit.${author ? `\n${author}` : ""}`;
+      return `${author ? `${author}\n` : ""}` + `${changes.length} file${changes.length === 1 ? "" : "s"} changed, waiting for the user to accept or discard:\n${changes.map((c) => `${c.state.padEnd(8)} ${c.path}${c.added === null ? "" : `  (+${c.added} -${c.removed})`}`).join("\n")}`;
     } catch (e: any) {
       return `The project could not be read: ${e?.message || e}`;
     }
@@ -386,7 +412,7 @@ export const projectRunTool: HydraTool = {
     "It runs in HydraOps' working copy of the project (the files you wrote with project_write are there), with the tools installed on the user's computer: a program that is not installed there fails as not found; say so rather than installing system software. " +
     "What the command writes stays in the copy: the user sees it in the pending change, unless Git ignores it (node_modules, builds). The user's secrets files (.env) are not in the copy. " +
     "The command has to end by itself: a development server or a watcher is stopped when the time is up; tell the user how to start it instead. Nobody can answer a prompt: pass every choice as a flag (--yes, --no-interactive, --skip-git…). " +
-    "Git commands that change anything are refused: the user accepts and commits from the project's tab. " +
+    "Git commands that change anything are refused, and so is `git config`: the user accepts and commits from the project's tab, and project_read \"changes\" says who the commits are made as. A command that cannot be run here is answered at once, with the reason, and the user is not asked. " +
     "Of a long output you get the start and the end; to see another part, narrow it in the command itself (… 2>&1 | grep -n error, | tail -n 80). " +
     "Report what actually happened: the command, its exit code and the lines that matter.",
   schema: z.object({
@@ -394,9 +420,10 @@ export const projectRunTool: HydraTool = {
     cwd: z.string().optional().describe("The folder of the project to run it in, as the project's paths are written (apps/api). Omit for the project's top folder."),
     minutes: z.number().optional().describe(`How long it may run before it is stopped (default ${RUN_DEFAULT_MINUTES}, up to ${RUN_MAX_MINUTES}).`),
   }),
+  refuse: (args, ctx) => commandRefusal("project_run", args?.command, ctx),
   execute: async ({ command, cwd, minutes }, ctx) => {
     const space = await spaceOf(ctx);
-    if ("error" in space) return space.error;
+    if ("error" in space) return ctx?.project ? `project_run: ${NOT_RUN} ${space.error}` : space.error;
     const allowed = Math.min(Math.max(Number(minutes) || RUN_DEFAULT_MINUTES, 1), RUN_MAX_MINUTES);
     const result = await runInProject(space, { command: String(command ?? ""), cwd, minutes: allowed });
     return describeRun(String(command ?? "").trim(), result, allowed);
@@ -434,6 +461,8 @@ export const projectServerTool: HydraTool = {
     cwd: z.string().optional().describe('For "start": the folder of the project to run it in (apps/api). Omit for the top folder.'),
     lines: z.number().optional().describe('For "logs": how many of its last lines (default 80, up to 400).'),
   }),
+  // Only a start waits for the user: the other actions are never held.
+  refuse: async (args, ctx) => (String(args?.action ?? "") === "start" ? commandRefusal("project_server", args?.command, ctx) : null),
   execute: async ({ action, name, command, cwd, lines }, ctx) => {
     const space = await spaceOf(ctx);
     if ("error" in space) return space.error;

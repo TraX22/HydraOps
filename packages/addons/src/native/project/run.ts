@@ -193,6 +193,8 @@ export function commandProblem(commandRaw: unknown): string {
   if (command.length > MAX_COMMAND) return `The command is longer than ${MAX_COMMAND} characters. Put long steps in a script of the project and run that.`;
   if (command.includes("\u0000")) return "The command holds a character that cannot be run.";
   const git = gitWrite(command);
+  // Git's settings are not read from here either: a remote's address there can hold a token.
+  if (git === "git config") return `"git config" is not run here, not even to read: Git's settings on this project are the user's. Who the project's commits are made as is their choice in the project's settings (Author of the commits), and project_read with "changes" says who it is now. Do not tell the user to set Git up by hand unless that answer says no author is set. Nothing of this command line was run; reading the history (git log, git show) is fine in a command without "git config".`;
   if (git) return `"${git}" is not run here. Git on this project belongs to its tab: the user reviews your changes there and accepts them, which makes the commit. Leave it out; to look at the state, project_read has "changes" and "diff".`;
   return "";
 }
