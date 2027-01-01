@@ -622,7 +622,9 @@
       "title": "Author of the commits",
       "hint": "Who this project's commits are made as: the ones made when you accept changes, the agent's own, and the ones you make in a terminal in this folder. It is written in the repository's own settings; your computer's Git settings are not touched, and commits already made stay as they are.",
       "git": "The Git of this computer",
-      "key": "The account of a GitHub key",
+      "key": "The account of the agent's GitHub key",
+      "noKey": "The agent of this project has no GitHub key with a token, so there is no account to take the author from. Give it one in Agents and Tools → GitHub.",
+      "otherKey": "The saved author comes from a GitHub key that is not the one this project's agent works with now. Saving moves it to the account of the agent's key; pick another choice to keep it from that.",
       "custom": "A name and an e-mail address",
       "keyHint": "The name is the account's, and the address is the one GitHub gives it for commits: it links them to the account without showing an address of yours.",
       "name": "Name",
@@ -631,6 +633,7 @@
       "none": "Git has no author name and e-mail for this project yet: choose one here.",
       "error": {
         "invalid_author": "Write a name and a valid e-mail address for the author.",
+        "author_key_not_agents": "Only the GitHub key of the project's agent can give the author.",
         "author_key_missing": "That GitHub key holds no token any more. Choose another one.",
         "author_key_rejected": "GitHub does not accept that key's token. Renew it in Tools, or choose another key.",
         "author_key_unreachable": "GitHub could not be asked for that key's account. Try again in a moment.",

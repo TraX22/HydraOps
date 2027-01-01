@@ -801,8 +801,8 @@ export interface ProjectDetail {
   memoryChars: number;
   /** What the agent says its pending change does, in one line: offered as the commit's message. */
   suggestedMessage?: string;
-  /** Who a commit made in the project is made as now, as Git answers (`own`: set in the repository itself), and the GitHub keys an author can be taken from. */
-  author?: { now: { name: string; email: string; own: boolean } | null; keys: { id: string; account?: string }[] };
+  /** Who a commit made in the project is made as now, as Git answers (`own`: set in the repository itself), and the GitHub key an author can be taken from: the one the project's agent works with (`otherKey`: the author was taken from another one). */
+  author?: { now: { name: string; email: string; own: boolean } | null; keys: { id: string; account?: string }[]; otherKey?: boolean };
   /** The connections that work on this project's folder in its chat, and whether the project's agent was given each. */
   connections?: { name: string; agentHasIt: boolean }[];
 }

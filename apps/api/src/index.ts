@@ -7597,7 +7597,7 @@ async function projectConnectionsOf(p: ProjectRecord): Promise<{ name: string; a
  * typed, or the account of one of their GitHub keys, asked from GitHub now (its name and the
  * address GitHub gives it for commits). `null`: none, the computer's Git says who commits.
  */
-async function commitAuthorFrom(body: any): Promise<{ author: ProjectCommitAuthor | null } | { error: string }> {
+async function commitAuthorFrom(body: any, agentId: string): Promise<{ author: ProjectCommitAuthor | null } | { error: string }> {
   if (body === null || body?.source === "git") return { author: null };
   if (body?.source === "custom") {
     const name = authorName(body.name), email = authorEmail(body.email);
@@ -7605,6 +7605,8 @@ async function commitAuthorFrom(body: any): Promise<{ author: ProjectCommitAutho
   }
   if (body?.source === "key") {
     if (!isGithubKeyId(body.key)) return { error: "invalid_author" };
+    // Only the key the project's agent works with: the commits are the ones it pushes.
+    if ((await githubKeyOfProjectAgent(agentId)) !== body.key) return { error: "author_key_not_agents" };
     const store = await loadKeyStore();
     if (!githubKeysState(store).some((k) => k.id === body.key && k.configured)) return { error: "author_key_missing" };
     const who = await githubAccountOf(body.key);
@@ -7616,11 +7618,44 @@ async function commitAuthorFrom(body: any): Promise<{ author: ProjectCommitAutho
   return { error: "invalid_author" };
 }
 
-/** The GitHub keys a project's author can be taken from: the ones that hold a token, with their account. */
-async function authorKeys(): Promise<{ id: string; account?: string }[]> {
+/**
+ * The GitHub key the project's agent works with: the one its tools profile names, when the
+ * profile gives it a GitHub or a Git tool. Null when it has none, or names one badly.
+ */
+async function githubKeyOfProjectAgent(agentId: string): Promise<string | null> {
+  const declared = await readAgentRequestedTools(agentId).catch(() => null);
+  if (!declared || !addonsRegistry.resolveAllowedToolNames(declared).some((n) => n.startsWith("github_") || n.startsWith("git_"))) return null;
+  return githubKeyOfProfile(declared);
+}
+
+/**
+ * The GitHub keys a project's author can be taken from: the one its agent works with, when
+ * it holds a token, with its account. The user's other keys are not offered: an author taken
+ * from one of them would sign commits the agent then pushes as another account.
+ */
+async function authorKeys(agentId: string): Promise<{ id: string; account?: string }[]> {
+  const own = await githubKeyOfProjectAgent(agentId);
+  if (!own) return [];
   const store = await loadKeyStore().catch(() => ({} as Record<string, string>));
   const meta = readGithubKeysMeta(store);
-  return githubKeysState(store).filter((k) => k.configured).map((k) => ({ id: k.id, ...(meta.keys[k.id]?.account ? { account: meta.keys[k.id].account } : {}) }));
+  return githubKeysState(store).filter((k) => k.configured && k.id === own).map((k) => ({ id: k.id, ...(meta.keys[k.id]?.account ? { account: meta.keys[k.id].account } : {}) }));
+}
+
+/**
+ * The author a new project starts with: the account of its agent's GitHub key, so that its
+ * commits are made as the account that pushes them. None (the computer's Git says who
+ * commits) when the agent has no key with a token, when GitHub does not answer now, or when
+ * a repository of the folder already names an author of its own.
+ */
+async function firstCommitAuthor(agentId: string, folder: string): Promise<ProjectCommitAuthor | null> {
+  const key = (await authorKeys(agentId))[0]?.id;
+  if (!key) return null;
+  const repos = await discoverRepos(folder).catch(() => []);
+  for (const r of repos) if ((await repoAuthor(r.source).catch(() => null))?.own) return null;
+  const asked = await commitAuthorFrom({ source: "key", key }, agentId);
+  if ("error" in asked || !asked.author) return null;
+  for (const r of repos) if (!(await setRepoAuthor(r.source, asked.author)).ok) return null;
+  return asked.author;
 }
 
 /** Whether the project's agent is at work: its files are not to change under it. */
@@ -7665,6 +7700,8 @@ api.post("/projects", async (req, res) => {
       serverSecrets: [],
       createdAt: new Date().toISOString(),
     };
+    const author = await firstCommitAuthor(project.agentId, project.folder).catch(() => null);
+    if (author) project.commitAuthor = author;
     await saveProjects(db, [...projects, project]);
     res.status(201).json({ project: await projectSummary(project) });
   } catch (err: any) {
@@ -7696,7 +7733,7 @@ api.get("/projects/:id", async (req, res) => {
       // The secrets files of the user's folder a server can be given, and the ones the user chose.
       secrets: space.repos.length ? { available: await secretCandidates(space).catch(() => []), chosen: p.serverSecrets } : { available: [], chosen: p.serverSecrets },
       // Who a commit made in the project is made as now, as Git answers, and the keys an author can be taken from.
-      author: { now: space.repos.length ? await repoAuthor(space.repos[0].source).catch(() => null) : null, keys: await authorKeys() },
+      author: { now: space.repos.length ? await repoAuthor(space.repos[0].source).catch(() => null) : null, keys: await authorKeys(p.agentId), ...(p.commitAuthor?.source === "key" && p.commitAuthor.key !== (await githubKeyOfProjectAgent(p.agentId)) ? { otherKey: true } : {}) },
       // The connections that work on this project's folder in its chat (see @hydraops/addons project-connections.ts).
       connections: await projectConnectionsOf(p).catch(() => []),
     });
@@ -7761,7 +7798,7 @@ api.patch("/projects/:id", async (req, res) => {
       next.serverSecrets = chosen;
     }
     if (req.body?.commitAuthor !== undefined) {
-      const asked = await commitAuthorFrom(req.body.commitAuthor);
+      const asked = await commitAuthorFrom(req.body.commitAuthor, next.agentId);
       if ("error" in asked) return res.status(asked.error === "author_key_unreachable" ? 502 : 400).json({ error: asked.error });
       const same = (a?: ProjectCommitAuthor | null, b?: ProjectCommitAuthor | null) => (a?.name ?? "") === (b?.name ?? "") && (a?.email ?? "") === (b?.email ?? "");
       // It is written in each repository of the project, where it also holds for the commits

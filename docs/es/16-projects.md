@@ -169,15 +169,15 @@ El engranaje junto al agente abre los ajustes del proyecto: su nombre, su agente
 
 ### Autor de los commits
 
-Por defecto, los commits de un proyecto salen con el autor que dice el Git de tu computadora: el nombre y el correo que configuraste al instalarlo. **Autor de los commits** permite que un proyecto use otro autor, y eso importa cuando el proyecto se publica con una cuenta distinta a la del resto de tu trabajo. Hay tres opciones:
+Un proyecto nuevo cuyo agente tiene una llave de GitHub empieza con la cuenta de esa llave como autor, para que sus commits salgan con la misma cuenta que los sube. Si el agente no tiene llave, o si el repositorio de la carpeta ya tiene un autor propio, los commits salen con el autor que dice el Git de tu computadora: el nombre y el correo que configuraste al instalarlo. **Autor de los commits** muestra la opción elegida y te deja cambiarla. Hay tres opciones:
 
 - **El Git de esta computadora**: no se configura nada para el proyecto.
-- **La cuenta de una llave de GitHub**: elegís una de las llaves que guardaste en Herramientas → GitHub. El nombre es el de la cuenta, y el correo es el que GitHub le da a esa cuenta para los commits (termina en `users.noreply.github.com`): GitHub enlaza los commits a la cuenta y no se muestra ninguna dirección tuya.
+- **La cuenta de la llave de GitHub del agente**: la llave con la que trabaja el agente del proyecto, la que nombra su lista de herramientas (ver [GitHub: una llave por agente](./09-tools.md#github-una-llave-por-agente)). Tus otras llaves no se ofrecen: el agente no puede subir con ellas. El nombre es el de la cuenta, y el correo es el que GitHub le da a esa cuenta para los commits (termina en `users.noreply.github.com`): GitHub enlaza los commits a la cuenta y no se muestra ninguna dirección tuya.
 - **Un nombre y un correo** que escribís vos.
 
 El autor se escribe en la configuración del propio repositorio del proyecto (en cada repositorio, si tiene varios). Por eso vale para los commits que se hacen cuando aceptás cambios, para los del agente y para los que hagas vos desde una terminal en esa carpeta. La configuración de Git de tu computadora no se toca. Al volver a **El Git de esta computadora**, se quita del repositorio. Borrar el proyecto no lo quita: el repositorio es tuyo y conserva el autor que elegiste.
 
-Debajo de la opción, el panel muestra con qué autor saldría un commit hecho ahora, tal como lo responde Git.
+Debajo de la opción, el panel muestra con qué autor saldría un commit hecho ahora, tal como lo responde Git. Si le das otro agente al proyecto, u otra llave al agente, el autor queda como estaba y el panel avisa que viene de una llave que el agente ya no usa: al guardar los ajustes pasa a la cuenta de la llave del agente, salvo que elijas otra opción.
 
 Los commits que ya existen conservan su autor: HydraOps no reescribe el historial. Si un proyecto tiene commits que no querés bajo una cuenta, arreglalo antes de publicarlo.
 

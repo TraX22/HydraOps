@@ -622,7 +622,9 @@
       "title": "Autor de los commits",
       "hint": "Con qué nombre salen los commits de este proyecto: los que se hacen cuando aceptás cambios, los del agente y los que hagas vos desde una terminal en esta carpeta. Se escribe en la configuración del propio repositorio; la configuración de Git de tu computadora no se toca, y los commits ya hechos quedan como están.",
       "git": "El Git de esta computadora",
-      "key": "La cuenta de una llave de GitHub",
+      "key": "La cuenta de la llave de GitHub del agente",
+      "noKey": "El agente de este proyecto no tiene una llave de GitHub con token, así que no hay cuenta de la que tomar el autor. Dásela en Agentes y en Herramientas → GitHub.",
+      "otherKey": "El autor guardado viene de una llave de GitHub que no es la que usa ahora el agente de este proyecto. Al guardar pasa a la cuenta de la llave del agente; elegí otra opción si no querés eso.",
       "custom": "Un nombre y un correo",
       "keyHint": "El nombre es el de la cuenta, y el correo es el que GitHub le da para los commits: los enlaza a la cuenta sin mostrar ninguna dirección tuya.",
       "name": "Nombre",
@@ -631,6 +633,7 @@
       "none": "Git todavía no tiene nombre y correo de autor para este proyecto: elegí uno acá.",
       "error": {
         "invalid_author": "Escribí un nombre y un correo válido para el autor.",
+        "author_key_not_agents": "Solo la llave de GitHub del agente del proyecto puede dar el autor.",
         "author_key_missing": "Esa llave de GitHub ya no tiene token. Elegí otra.",
         "author_key_rejected": "GitHub no acepta el token de esa llave. Renovalo en Herramientas, o elegí otra llave.",
         "author_key_unreachable": "No se pudo consultar a GitHub la cuenta de esa llave. Probá de nuevo en un momento.",

@@ -622,7 +622,9 @@
       "title": "Auteur des commits",
       "hint": "Sous quel nom sont faits les commits de ce projet : ceux faits quand vous acceptez des modifications, ceux de l'agent et ceux que vous faites dans un terminal dans ce dossier. Il est écrit dans les réglages du dépôt lui-même ; les réglages Git de votre ordinateur ne sont pas modifiés, et les commits déjà faits restent tels quels.",
       "git": "Le Git de cet ordinateur",
-      "key": "Le compte d'une clé GitHub",
+      "key": "Le compte de la clé GitHub de l'agent",
+      "noKey": "L'agent de ce projet n'a pas de clé GitHub avec un jeton : il n'y a donc pas de compte d'où prendre l'auteur. Donnez-lui-en une dans Agents et dans Outils → GitHub.",
+      "otherKey": "L'auteur enregistré vient d'une clé GitHub qui n'est pas celle qu'utilise maintenant l'agent de ce projet. En enregistrant, il passe au compte de la clé de l'agent ; choisissez une autre option si vous ne le voulez pas.",
       "custom": "Un nom et une adresse e-mail",
       "keyHint": "Le nom est celui du compte, et l'adresse est celle que GitHub lui donne pour les commits : elle les relie au compte sans montrer aucune de vos adresses.",
       "name": "Nom",
@@ -631,6 +633,7 @@
       "none": "Git n'a pas encore de nom ni d'e-mail d'auteur pour ce projet : choisissez-en un ici.",
       "error": {
         "invalid_author": "Écrivez un nom et une adresse e-mail valide pour l'auteur.",
+        "author_key_not_agents": "Seule la clé GitHub de l'agent du projet peut donner l'auteur.",
         "author_key_missing": "Cette clé GitHub n'a plus de jeton. Choisissez-en une autre.",
         "author_key_rejected": "GitHub n'accepte pas le jeton de cette clé. Renouvelez-le dans Outils, ou choisissez une autre clé.",
         "author_key_unreachable": "Impossible de demander à GitHub le compte de cette clé. Réessayez dans un instant.",
