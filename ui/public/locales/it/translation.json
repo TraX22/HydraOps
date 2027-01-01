@@ -622,7 +622,9 @@
       "title": "Autore dei commit",
       "hint": "Con quale nome vengono fatti i commit di questo progetto: quelli fatti quando accetti le modifiche, quelli dell'agente e quelli che fai tu da un terminale in questa cartella. Viene scritto nelle impostazioni del repository stesso; le impostazioni Git del tuo computer non vengono toccate, e i commit già fatti restano come sono.",
       "git": "Il Git di questo computer",
-      "key": "L'account di una chiave GitHub",
+      "key": "L'account della chiave GitHub dell'agente",
+      "noKey": "L'agente di questo progetto non ha una chiave GitHub con un token, quindi non c'è un account da cui prendere l'autore. Assegnagliela in Agenti e in Strumenti → GitHub.",
+      "otherKey": "L'autore salvato viene da una chiave GitHub che non è quella che usa ora l'agente di questo progetto. Salvando passa all'account della chiave dell'agente; scegli un'altra opzione se non lo vuoi.",
       "custom": "Un nome e un indirizzo e-mail",
       "keyHint": "Il nome è quello dell'account, e l'indirizzo è quello che GitHub gli assegna per i commit: li collega all'account senza mostrare nessun tuo indirizzo.",
       "name": "Nome",
@@ -631,6 +633,7 @@
       "none": "Git non ha ancora un nome e un'e-mail d'autore per questo progetto: scegline uno qui.",
       "error": {
         "invalid_author": "Scrivi un nome e un indirizzo e-mail valido per l'autore.",
+        "author_key_not_agents": "Solo la chiave GitHub dell'agente del progetto può dare l'autore.",
         "author_key_missing": "Quella chiave GitHub non ha più un token. Scegline un'altra.",
         "author_key_rejected": "GitHub non accetta il token di quella chiave. Rinnovalo in Strumenti, o scegli un'altra chiave.",
         "author_key_unreachable": "Non è stato possibile chiedere a GitHub l'account di quella chiave. Riprova tra un momento.",

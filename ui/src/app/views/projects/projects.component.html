@@ -191,6 +191,8 @@
                 </select>
                 <small>{{ 'projects.author.keyHint' | translate }}</small>
               }
+              @if (!detail()?.author?.keys?.length) { <small>{{ 'projects.author.noKey' | translate }}</small> }
+              @if (detail()?.author?.otherKey && detail()?.author?.keys?.length) { <small class="secrets-warn">{{ 'projects.author.otherKey' | translate }}</small> }
               @if (settings.authorSource === 'custom') {
                 <input type="text" [(ngModel)]="settings.authorName" maxlength="100" [placeholder]="'projects.author.name' | translate" />
                 <input type="email" [(ngModel)]="settings.authorEmail" maxlength="200" [placeholder]="'projects.author.email' | translate" />

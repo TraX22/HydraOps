@@ -169,15 +169,15 @@ The gear next to the agent opens the project's settings: its name, its agent, th
 
 ### Author of the commits
 
-By default a project's commits are made as whoever your computer's Git says: the name and e-mail you set when you installed it. **Author of the commits** lets one project use another author, which matters when the project is published under a different account than the rest of your work. There are three choices:
+A new project whose agent has a GitHub key starts with that key's account as its author, so that its commits are made as the account that pushes them. Otherwise, and when the folder's repository already names an author of its own, the commits are made as whoever your computer's Git says: the name and e-mail you set when you installed it. **Author of the commits** shows the choice and lets you change it. There are three choices:
 
 - **The Git of this computer**: nothing is set for the project.
-- **The account of a GitHub key**: pick one of the keys you saved in Tools → GitHub. The name is the account's, and the address is the one GitHub gives that account for commits (it ends in `users.noreply.github.com`): GitHub links the commits to the account and no address of yours is shown.
+- **The account of the agent's GitHub key**: the key the project's agent works with, the one its tools list names (see [GitHub: one key per agent](./09-tools.md#github-one-key-per-agent)). Your other keys are not offered: the agent cannot push with them. The name is the account's, and the address is the one GitHub gives that account for commits (it ends in `users.noreply.github.com`): GitHub links the commits to the account and no address of yours is shown.
 - **A name and an e-mail address** that you type.
 
 The author is written in the settings of the project's own repository (every repository of the project, when it has several). So it holds for the commits made when you accept changes, for the agent's own commits, and for the ones you make yourself in a terminal in that folder. Your computer's Git settings are not touched. Going back to **The Git of this computer** takes it out of the repository again. Deleting the project does not: the repository is yours and keeps the author you chose.
 
-Under the choice, the panel shows who a commit made now would be made as, as Git itself answers.
+Under the choice, the panel shows who a commit made now would be made as, as Git itself answers. If you give the project another agent, or the agent another key, the author stays as it was and the panel says that it comes from a key the agent no longer works with: saving the settings moves it to the account of the agent's key, unless you pick another choice.
 
 Commits that already exist keep their author: HydraOps does not rewrite history. If a project has commits you do not want under an account, fix that before you publish it.
 

@@ -484,6 +484,9 @@ export class ProjectsComponent implements OnInit, OnDestroy {
       authorSource: p.commitAuthor?.source ?? 'git', authorKey: p.commitAuthor?.key ?? '',
       authorName: p.commitAuthor?.source === 'custom' ? p.commitAuthor.name : '', authorEmail: p.commitAuthor?.source === 'custom' ? p.commitAuthor.email : '',
     };
+    // An author saved from a key the agent no longer works with: the panel shows the agent's key, the one a save would set.
+    const keys = this.detail()?.author?.keys ?? [];
+    if (this.settings.authorSource === 'key' && keys.length && !keys.some((k) => k.id === this.settings.authorKey)) this.settings.authorKey = keys[0].id;
     this.settingsError.set('');
     this.confirmDelete.set(false);
     this.fileOpen.set('');
@@ -513,7 +516,7 @@ export class ProjectsComponent implements OnInit, OnDestroy {
       },
       error: err => {
         const code = err?.error?.error;
-        this.settingsError.set(['invalid_author', 'author_key_missing', 'author_key_rejected', 'author_key_unreachable', 'author_not_written'].includes(code)
+        this.settingsError.set(['invalid_author', 'author_key_not_agents', 'author_key_missing', 'author_key_rejected', 'author_key_unreachable', 'author_not_written'].includes(code)
           ? `projects.author.error.${code}`
           : `projects.new.error.${code === 'name_required' ? 'name_required' : code === 'agent_not_found' ? 'agent_not_found' : 'unknown'}`);
       },
