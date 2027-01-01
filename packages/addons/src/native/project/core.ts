@@ -6,6 +6,7 @@ import { projectsDir } from "@hydraops/config";
 import { inTurn } from "../../in-turn.js";
 import { runGit, gitFail, isInside, NO_GIT, type GitRun } from "../git/core.js";
 import type { ProjectRef } from "../../types.js";
+import { writeKindGitignore } from "./init-gitignore.js";
 
 // A project: a folder of the user's with code in it, and an agent that works on that code
 // without ever writing in the folder.
@@ -824,8 +825,10 @@ export async function removeLeftoverCopies(liveIds: string[]): Promise<{ removed
  * Make the project's folder a repository, for a folder that is not one yet: `git init` and
  * a first commit. With `commitAll` the commit holds every file there (what a .gitignore
  * names stays out); without it the commit is empty and the files stay untracked.
+ * With `gitignore`, a folder of a known kind that has no .gitignore is given its usual one
+ * first, so that what its tool makes again by itself stays out of the history.
  */
-export async function initRepository(folder: string, commitAll: boolean, author?: { name: string; email: string }): Promise<{ ok: true } | { error: string; reason?: "identity" | "exists" | "read_only" }> {
+export async function initRepository(folder: string, commitAll: boolean, author?: { name: string; email: string }, opts: { gitignore?: boolean } = {}): Promise<{ ok: true; gitignore: string[] } | { error: string; reason?: "identity" | "exists" | "read_only" }> {
   if (!(await canWrite(folder))) return { error: READ_ONLY(folder), reason: "read_only" };
   const inside = await pgit(folder, ["rev-parse", "--show-toplevel"], { user: true });
   if (inside.missing) return { error: NO_GIT };
@@ -840,7 +843,11 @@ export async function initRepository(folder: string, commitAll: boolean, author?
   // Before the first commit takes every file: the project's own two stay out of it.
   await excludeOwnFiles(folder).catch(() => {});
   // The first commit is already made as the author the user chose for the project.
+  // A repository made anew in a folder that was one a moment ago (its .git deleted by hand)
+  // has none of what was written in the old one: the author is written again, not remembered.
+  authorWritten.delete(norm(folder));
   if (author) { const set = await setRepoAuthor(folder, author); if (!set.ok) return { error: set.error ?? "Git could not keep the author." }; }
+  const gitignore = opts.gitignore ? await writeKindGitignore(folder).catch(() => [] as string[]) : [];
   if (commitAll) {
     const add = await pgit(folder, ["add", "-A"], { user: true, timeoutMs: LONG });
     if (add.code !== 0) return { error: gitFail(add) };
@@ -851,7 +858,7 @@ export async function initRepository(folder: string, commitAll: boolean, author?
     if (/tell me who you are|empty ident|unable to auto-detect email/i.test(said)) return { error: "Git has no author name and e-mail on this computer.", reason: "identity" };
     return { error: gitFail(c) };
   }
-  return { ok: true };
+  return { ok: true, gitignore };
 }
 
 // ── The project's own two files (in the user's folder) ────────────────────────

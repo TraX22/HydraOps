@@ -138,6 +138,7 @@ export * from './skills-github.js';
 export * from './addons-github.js';
 export { noteSkillsOpened } from './native/skills/index.js';
 export { pushPreview, peopleNotOf, checkGitFolder, gitVersions, gitFolderStates, type PushPreview, type CommitPerson, type PushAccount, type GitFolderState } from './native/git/index.js';
+export { initPreview, FIRST_COMMIT_LARGE, type InitPreview, type FirstCommitCount } from './native/project/init-preview.js';
 export {
   openProject, spaceProblem, pendingChanges, fileDiff, acceptChanges, discardChanges, repoState, removeWorkingCopies, removeLeftoverCopies, initRepository,
   listFiles, discoverRepos, repoAuthor, setRepoAuthor, clearRepoAuthor, type RepoAuthor, readInstructions, writeInstructions, MAX_INSTRUCTIONS_BYTES, readMemory, projectPrompt, INSTRUCTIONS_FILE, MEMORY_FILE,

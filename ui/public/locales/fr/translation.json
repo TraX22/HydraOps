@@ -708,7 +708,12 @@
       "initAll": "En faire un dépôt avec les fichiers présents",
       "initEmpty": "En faire un dépôt vide",
       "initHint": "La première option enregistre tous les fichiers dans un premier commit (ce que nomme un .gitignore reste en dehors). Avec la seconde, l'agent part d'un projet vide et vos fichiers restent non suivis.",
-      "initFailed": "Le dépôt n'a pas pu être créé."
+      "initFailed": "Le dépôt n'a pas pu être créé.",
+      "gitignore": "Créer d'abord un .gitignore pour un projet {{kind}}",
+      "gitignoreHint": "Il laisse hors du dépôt ce que l'outil régénère tout seul (caches, compilations, réglages locaux). Rien n'est supprimé du dossier.",
+      "firstCommit": "La première option mettrait {{n}} fichiers dans le premier commit.",
+      "firstCommitLarge": "C'est beaucoup. La plupart sont dans : {{top}}. Si ce sont des fichiers générés par un outil, ajoutez un .gitignore avant de la choisir.",
+      "firstCommitLargeNoTop": "C'est beaucoup. Si certains sont des fichiers générés par un outil, ajoutez un .gitignore avant de la choisir."
     },
     "changes": {
       "title": "Modifications",

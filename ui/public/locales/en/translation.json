@@ -708,7 +708,12 @@
       "initAll": "Make it a repository with the files that are there",
       "initEmpty": "Make it an empty repository",
       "initHint": "The first option saves every file in a first commit (what a .gitignore names stays out). With the second, the agent starts from an empty project and your files stay untracked.",
-      "initFailed": "The repository could not be made."
+      "initFailed": "The repository could not be made.",
+      "gitignore": "Create a .gitignore for a {{kind}} project first",
+      "gitignoreHint": "It leaves out of the repository what the tool makes again by itself (caches, builds, local settings). Nothing is deleted from the folder.",
+      "firstCommit": "The first option would put {{n}} files in the first commit.",
+      "firstCommitLarge": "That is a lot. Most of them are in: {{top}}. If those are files a tool generates, add a .gitignore before you choose it.",
+      "firstCommitLargeNoTop": "That is a lot. If some are files a tool generates, add a .gitignore before you choose it."
     },
     "changes": {
       "title": "Changes",

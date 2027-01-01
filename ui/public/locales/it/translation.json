@@ -708,7 +708,12 @@
       "initAll": "Rendila un repository con i file presenti",
       "initEmpty": "Rendila un repository vuoto",
       "initHint": "La prima opzione salva tutti i file in un primo commit (ciò che un .gitignore elenca resta fuori). Con la seconda, l'agente parte da un progetto vuoto e i tuoi file restano non tracciati.",
-      "initFailed": "Non è stato possibile creare il repository."
+      "initFailed": "Non è stato possibile creare il repository.",
+      "gitignore": "Creare prima un .gitignore per un progetto {{kind}}",
+      "gitignoreHint": "Lascia fuori dal repository ciò che lo strumento rigenera da solo (cache, build, impostazioni locali). Dalla cartella non viene eliminato nulla.",
+      "firstCommit": "La prima opzione metterebbe {{n}} file nel primo commit.",
+      "firstCommitLarge": "Sono molti. La maggior parte è in: {{top}}. Se sono file generati da uno strumento, aggiungi un .gitignore prima di sceglierla.",
+      "firstCommitLargeNoTop": "Sono molti. Se alcuni sono file generati da uno strumento, aggiungi un .gitignore prima di sceglierla."
     },
     "changes": {
       "title": "Modifiche",
