@@ -45,7 +45,7 @@ async function countFirstCommit(folder: string, scratch: string, extra: string[]
   const by = new Map<string, number>();
   for (const n of names) {
     const at = n.indexOf("/");
-    const head = at > 0 && at < n.length - 1 ? n.slice(0, at) + "/" : n.replace(/\/$/, "/");
+    const head = at > 0 && at < n.length - 1 ? n.slice(0, at) + "/" : n;
     by.set(head, (by.get(head) ?? 0) + 1);
   }
   const top = [...by.entries()].filter(([name]) => name.endsWith("/")).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name, files]) => ({ name: name.slice(0, -1), files }));
