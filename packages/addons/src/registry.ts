@@ -264,7 +264,8 @@ export class ToolRegistry {
         const withHydra: ToolContext = { ...(context ?? {}), hydra: this.hydraOf(t.addon) };
         return { ...t, execute: (args: any) => t.execute(args, withHydra) };
       }
-      return context ? { ...t, execute: (args: any) => t.execute(args, context) } : t;
+      const refuse = t.refuse;
+      return context ? { ...t, execute: (args: any) => t.execute(args, context), ...(refuse ? { refuse: (args: any) => refuse(args, context) } : {}) } : t;
     };
     // Every tool leaves through instrumentTool, even with no sinks: it is where a long
     // result is capped (or vaulted) — the single exit point for size as well.
