@@ -134,6 +134,15 @@
               {{ problemKey(b.code) | translate }}
             </div>
             @if (canInit(b.code, b.prefix)) {
+              @if (initPreview()?.kinds?.length) {
+                <label class="check init-gitignore">
+                  <input type="checkbox" [ngModel]="initGitignore()" (ngModelChange)="initGitignore.set($event)" [disabled]="initWorking()" />
+                  <span>{{ 'projects.problem.gitignore' | translate:{ kind: initKinds() } }}<small>{{ 'projects.problem.gitignoreHint' | translate }}</small></span>
+                </label>
+              }
+              @if (initCount(); as n) {
+                <small class="init-count" [class.secrets-warn]="n.large">{{ 'projects.problem.firstCommit' | translate:{ n: n.shown } }}@if (n.large) { {{ ' ' }}{{ (n.top ? 'projects.problem.firstCommitLarge' : 'projects.problem.firstCommitLargeNoTop') | translate:{ top: n.top } }} }</small>
+              }
               <div class="problem-actions">
                 <button class="btn-primary" [disabled]="initWorking()" (click)="initRepository(true)">{{ 'projects.problem.initAll' | translate }}</button>
                 <button class="btn-secondary" [disabled]="initWorking()" (click)="initRepository(false)">{{ 'projects.problem.initEmpty' | translate }}</button>

@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { Subscription, catchError, EMPTY, interval, switchMap } from 'rxjs';
-import { ApiService, Project, ProjectAcceptResult, ProjectChange, ProjectDetail } from '../../services/api.service';
+import { ApiService, Project, ProjectAcceptResult, ProjectChange, ProjectDetail, ProjectInitPreview } from '../../services/api.service';
 import { AgentsService } from '../../services/agents.service';
 import { ChatService } from '../../services/chat.service';
 import { IconComponent } from '../../components/icon/icon.component';
@@ -113,6 +113,20 @@ export class ProjectsComponent implements OnInit, OnDestroy {
   private kb(bytes: number): string { return (Math.ceil(bytes / 102.4) / 10).toLocaleString(undefined, { maximumFractionDigits: 1 }); }
   initWorking = signal(false);
   initError = signal('');
+  /** What making the folder a repository would do (see the card): asked once the card shows. */
+  initPreview = signal<ProjectInitPreview | null>(null);
+  private initPreviewFor = '';
+  /** Write the .gitignore of the folder's kind first: the user can say no. */
+  initGitignore = signal(true);
+  initKinds = computed(() => (this.initPreview()?.kinds ?? []).map(k => k.title).join(' + '));
+  /** The first commit as the card's choices stand now. */
+  initCount = computed(() => {
+    const p = this.initPreview();
+    if (!p) return null;
+    const c = p.withGitignore && this.initGitignore() ? p.withGitignore : p.plain;
+    if (c.files === null) return null;
+    return { files: c.files, more: c.more, large: c.files >= p.large, top: c.top.map(t => `${t.name} (${t.files.toLocaleString()})`).join(', '), shown: c.files.toLocaleString() + (c.more ? '+' : '') };
+  });
 
   // ── The editor: the files opened from the tree, each in its own tab of the right panel ──
   private filesStore = inject(ProjectFilesService);
@@ -217,6 +231,7 @@ export class ProjectsComponent implements OnInit, OnDestroy {
   private applyDetail(d: ProjectDetail): void {
     if (d.project.id !== this.activeId()) return;
     this.detail.set(d);
+    this.loadInitPreview(d);
     this.projects.update(list => list.map(p => (p.id === d.project.id ? d.project : p)));
     // The commit's message offered is the agent's own line for its change, and follows it while
     // the agent keeps working; once the user writes in the box, the box is theirs.
@@ -599,14 +614,29 @@ export class ProjectsComponent implements OnInit, OnDestroy {
   }
 
   /** A folder that is not a repository yet (or has no commit): make it one from here. */
+  /** The card that offers to make the folder a repository asks once what that would do. */
+  private loadInitPreview(d: ProjectDetail): void {
+    const offered = (d.problems ?? []).some(b => this.canInit(b.code, b.prefix));
+    if (!offered) { this.initPreviewFor = ''; this.initPreview.set(null); return; }
+    if (this.initPreviewFor === d.project.id) return;
+    this.initPreviewFor = d.project.id;
+    this.initPreview.set(null);
+    this.initGitignore.set(true);
+    this.api.getProjectInitPreview(d.project.id).subscribe({
+      next: p => { if (this.initPreviewFor === d.project.id) this.initPreview.set(p); },
+      error: () => { if (this.initPreviewFor === d.project.id) this.initPreviewFor = ''; },
+    });
+  }
+
   initRepository(commitAll: boolean): void {
     const p = this.active();
     if (!p || this.initWorking()) return;
     this.initWorking.set(true);
     this.initError.set('');
-    this.api.initProjectRepository(p.id, commitAll).subscribe({
+    this.api.initProjectRepository(p.id, commitAll, this.initGitignore()).subscribe({
       next: () => { this.initWorking.set(false); this.changesKey = ''; this.treeFor = ''; this.refresh(); },
-      error: err => { this.initWorking.set(false); this.initError.set(err?.error?.error === 'identity' ? 'projects.changes.refused.identity' : err?.error?.error === 'read_only' ? 'projects.problem.read_only' : 'projects.problem.initFailed'); },
+      // What was asked may be half done (the .gitignore written, the commit refused): the card asks again what is left.
+      error: err => { this.initWorking.set(false); this.initPreviewFor = ''; this.refresh(); this.initError.set(err?.error?.error === 'identity' ? 'projects.changes.refused.identity' : err?.error?.error === 'read_only' ? 'projects.problem.read_only' : 'projects.problem.initFailed'); },
     });
   }
 

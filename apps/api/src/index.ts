@@ -53,7 +53,7 @@ import {
   isValidPresetName, PRESET_LAUNCHERS, expandServerCwd, type ConnectionPreset,
   blenderImportCode, parseBlenderImportResult, BLENDER_SERVERS, BLENDER_CODE_TOOL,
   pushPreview, peopleNotOf, checkGitFolder, gitVersions, gitFolderStates,
-  openProject, pendingChanges, fileDiff, acceptChanges, discardChanges, repoState, removeWorkingCopies, removeLeftoverCopies, initRepository,
+  openProject, pendingChanges, fileDiff, acceptChanges, discardChanges, repoState, removeWorkingCopies, removeLeftoverCopies, initRepository, initPreview, FIRST_COMMIT_LARGE,
   discoverRepos, repoAuthor, setRepoAuthor, clearRepoAuthor,
   commandsInfo, listServers, stopServer, serverLog, stopAllServers, secretCandidates, secretsPlan, commandDownloads, runFolder,
   readInstructions, writeInstructions, MAX_INSTRUCTIONS_BYTES, readMemory, listFiles, INSTRUCTIONS_FILE, MEMORY_FILE,
@@ -8034,15 +8034,32 @@ api.get("/projects/:id/memory", async (req, res) => {
   }
 });
 
+// What making the folder a repository would do, for the card that offers it: how many files
+// the first commit would take and what holds most of them, and the .gitignore offered when
+// the folder is of a known kind and has none. Only for a folder with no commits yet.
+api.get("/projects/:id/init-preview", async (req, res) => {
+  try {
+    const p = await projectOr404(req, res);
+    if (!p) return;
+    const space = await openProject(projectRefOf(p), { sync: false });
+    if (!space.problems.some((b) => !b.prefix && (b.code === "no_repository" || b.code === "no_commits"))) return res.status(409).json({ error: "exists" });
+    res.json({ ...(await initPreview(p.folder)), large: FIRST_COMMIT_LARGE });
+  } catch (err: any) {
+    console.error("[api] GET /projects/:id/init-preview failed", err);
+    res.status(500).json({ error: "internal_error" });
+  }
+});
+
 // A folder that is not a repository yet: make it one, with a first commit. `commitAll`
-// puts every file that is there in that commit (what a .gitignore names stays out).
+// puts every file that is there in that commit (what a .gitignore names stays out). A folder
+// of a known kind with no .gitignore is given its usual one first, unless `gitignore` is false.
 api.post("/projects/:id/init", async (req, res) => {
   try {
     const p = await projectOr404(req, res);
     if (!p) return;
-    const r = await initRepository(p.folder, req.body?.commitAll === true, p.commitAuthor);
+    const r = await initRepository(p.folder, req.body?.commitAll === true, p.commitAuthor, { gitignore: req.body?.gitignore !== false });
     if ("error" in r) return res.status(r.reason === "exists" ? 409 : r.reason === "read_only" ? 403 : 400).json({ error: r.reason ?? "git_failed", detail: r.error });
-    res.json({ success: true });
+    res.json({ success: true, gitignore: r.gitignore });
   } catch (err: any) {
     console.error("[api] POST /projects/:id/init failed", err);
     res.status(500).json({ error: "internal_error" });

@@ -29,6 +29,12 @@ If the folder is not a Git repository yet, the tab offers to make it one:
 - **With the files that are there**: every file goes into a first commit. What a `.gitignore` names stays out, so write one first if the folder has dependencies or secrets.
 - **Empty**: the agent starts from an empty project and your files stay as they are, untracked.
 
+Before you choose, the tab says how many files the first option would put in that commit. When they are thousands it says so and names the folders that hold most of them: that is almost always a sign that a `.gitignore` is missing.
+
+When the folder has no `.gitignore` and HydraOps can tell what kind of project it is from a file only that kind has (Unity, Godot, Node.js, Python), it offers to **create a `.gitignore` for it first**, ticked by default. It leaves out what the tool makes again by itself: Unity's `Library`, `node_modules`, a Python virtual environment, and for Node.js and Python also the `.env` file. Nothing is deleted from the folder, and a `.gitignore` you already have is never touched. Untick it to commit the folder exactly as it is.
+
+This matters most for a game-engine project: a Unity folder opened once in the editor holds tens of thousands of generated files, and a commit that takes them can only be undone by making the repository again.
+
 ## How the agent works
 
 The agent **never writes in your folder**. For each repository of the project, HydraOps keeps a copy of its own on a branch called `hydraops/<project>`, made from the commit your branch is on. The agent reads and writes there.

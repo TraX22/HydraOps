@@ -29,6 +29,12 @@ Si la carpeta todavía no es un repositorio de Git, la pestaña ofrece convertir
 - **Con los archivos que hay**: todos los archivos van a un primer commit. Lo que nombra un `.gitignore` queda afuera, así que escribí uno antes si la carpeta tiene dependencias o secretos.
 - **Vacío**: el agente arranca de un proyecto vacío y tus archivos quedan como están, sin seguimiento.
 
+Antes de que elijas, la pestaña dice cuántos archivos pondría la primera opción en ese commit. Si son miles lo avisa y nombra las carpetas que más tienen: casi siempre es señal de que falta un `.gitignore`.
+
+Si la carpeta no tiene `.gitignore` y HydraOps reconoce qué tipo de proyecto es por un archivo que solo ese tipo tiene (Unity, Godot, Node.js, Python), ofrece **crear antes un `.gitignore`** para ese tipo, marcado por defecto. Deja afuera lo que la herramienta vuelve a generar sola: la carpeta `Library` de Unity, `node_modules`, un entorno virtual de Python, y en Node.js y Python también el archivo `.env`. No se borra nada de la carpeta, y un `.gitignore` que ya tengas no se toca nunca. Desmarcalo para guardar la carpeta tal como está.
+
+Esto importa sobre todo en un proyecto de un motor de juegos: una carpeta de Unity abierta una vez en el editor tiene decenas de miles de archivos generados, y un commit que se los lleva solo se deshace haciendo el repositorio de nuevo.
+
 ## Cómo trabaja el agente
 
 El agente **nunca escribe en tu carpeta**. Por cada repositorio del proyecto, HydraOps guarda una copia propia en una rama llamada `hydraops/<proyecto>`, hecha a partir del commit en el que está tu rama. El agente lee y escribe ahí.

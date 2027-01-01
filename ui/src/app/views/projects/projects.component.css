@@ -30,6 +30,8 @@
 .banner.problem { flex-direction: column; align-items: flex-start; }
 .banner small { color: var(--text-secondary); font-size: 12px; }
 .problem-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.banner.problem .init-gitignore { margin: 2px 0; }
+.banner.problem small.init-count.secrets-warn { color: var(--warning, #b45309); font-weight: 600; }
 
 /* ── New project ── */
 .new-wrap { flex: 1; overflow-y: auto; padding: 32px 24px; }

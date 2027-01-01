@@ -708,7 +708,12 @@
       "initAll": "Transformá-la em repositório com os arquivos que estão lá",
       "initEmpty": "Transformá-la em um repositório vazio",
       "initHint": "A primeira opção salva todos os arquivos em um primeiro commit (o que um .gitignore lista fica de fora). Com a segunda, o agente começa de um projeto vazio e seus arquivos ficam sem rastreamento.",
-      "initFailed": "Não foi possível criar o repositório."
+      "initFailed": "Não foi possível criar o repositório.",
+      "gitignore": "Criar antes um .gitignore para um projeto {{kind}}",
+      "gitignoreHint": "Deixa fora do repositório o que a ferramenta gera de novo sozinha (caches, compilações, ajustes locais). Nada é apagado da pasta.",
+      "firstCommit": "A primeira opção colocaria {{n}} arquivos no primeiro commit.",
+      "firstCommitLarge": "São muitos. A maioria está em: {{top}}. Se forem arquivos gerados por uma ferramenta, adicione um .gitignore antes de escolhê-la.",
+      "firstCommitLargeNoTop": "São muitos. Se alguns forem arquivos gerados por uma ferramenta, adicione um .gitignore antes de escolhê-la."
     },
     "changes": {
       "title": "Alterações",

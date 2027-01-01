@@ -753,6 +753,11 @@ export interface Project {
   commitAuthor?: ProjectCommitAuthor;
 }
 
+/** How many files a first commit would take (`null`: not counted in time; `more`: the count stopped early) and the folders that hold most of them. */
+export interface FirstCommitCount { files: number | null; more: boolean; top: { name: string; files: number }[] }
+/** For the card that offers to make a folder a repository. `kinds`: what the folder was told to be, when it has no .gitignore; `withGitignore`: the count with the offered one. */
+export interface ProjectInitPreview { hasGitignore: boolean; kinds: { id: string; title: string }[]; plain: FirstCommitCount; withGitignore?: FirstCommitCount; large: number }
+
 /** A project's commit author: the account of a GitHub key (`key`: 01, 02…) or a name and an address typed in. */
 export interface ProjectCommitAuthor {
   source: 'key' | 'custom';
@@ -1967,8 +1972,13 @@ export class ApiService {
     return this.http.get<{ file: string; text: string }>(`${this.base}/projects/${id}/memory`);
   }
 
-  initProjectRepository(id: string, commitAll: boolean): Observable<{ success: boolean }> {
-    return this.http.post<{ success: boolean }>(`${this.base}/projects/${id}/init`, { commitAll });
+  initProjectRepository(id: string, commitAll: boolean, gitignore: boolean): Observable<{ success: boolean; gitignore?: string[] }> {
+    return this.http.post<{ success: boolean; gitignore?: string[] }>(`${this.base}/projects/${id}/init`, { commitAll, gitignore });
+  }
+
+  /** What making the project's folder a repository would do: the first commit's size and the .gitignore offered. */
+  getProjectInitPreview(id: string): Observable<ProjectInitPreview> {
+    return this.http.get<ProjectInitPreview>(`${this.base}/projects/${id}/init-preview`);
   }
 
   getGitIntegration(): Observable<GitIntegration> {
