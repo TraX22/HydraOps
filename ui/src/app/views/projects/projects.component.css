@@ -175,7 +175,8 @@ button:disabled { opacity: 0.55; cursor: default; }
 .file-text { resize: none; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.5; }
 .file-view { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; background: var(--bg-input); color: var(--text-primary); padding: 10px; border-radius: var(--radius-sm); overflow-y: auto; margin: 0; }
 .empty { font-size: 13px; color: var(--text-muted); padding: 18px 14px; line-height: 1.5; }
-.danger-zone { margin-top: 8px; padding-top: 14px; border-top: 1px solid var(--border-color); display: flex; flex-direction: column; gap: 10px; font-size: 13px; color: var(--text-primary); }
+/* scroll-margin: brought into view with some air under its buttons, not flush with the edge. */
+.danger-zone { scroll-margin-bottom: 16px; margin-top: 8px; padding-top: 14px; border-top: 1px solid var(--border-color); display: flex; flex-direction: column; gap: 10px; font-size: 13px; color: var(--text-primary); }
 
 .change-list { list-style: none; margin: 0; padding: 6px; flex: none; }
 .change {

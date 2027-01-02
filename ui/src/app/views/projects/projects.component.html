@@ -249,14 +249,14 @@
             <div class="form-actions">
               <button class="btn-primary" (click)="saveSettings()">{{ 'common.save' | translate }}</button>
             </div>
-            <div class="danger-zone">
+            <div class="danger-zone" id="project-delete-zone">
               @if (!confirmDelete()) {
-                <button class="btn-danger" (click)="confirmDelete.set(true)"><app-icon name="trash" /> {{ 'projects.settings.delete' | translate }}</button>
+                <button class="btn-danger" id="project-delete-ask" (click)="askDelete()"><app-icon name="trash" /> {{ 'projects.settings.delete' | translate }}</button>
               } @else {
                 <p>{{ ((detail()?.changes?.length ?? 0) ? 'projects.settings.deleteConfirmPending' : 'projects.settings.deleteConfirm') | translate:{ n: detail()?.changes?.length ?? 0 } }}</p>
                 <div class="form-actions">
                   <button class="btn-danger solid" (click)="remove()">{{ 'projects.settings.deleteYes' | translate }}</button>
-                  <button class="btn-secondary" (click)="confirmDelete.set(false)">{{ 'common.cancel' | translate }}</button>
+                  <button class="btn-secondary" id="project-delete-cancel" (click)="cancelDelete()">{{ 'common.cancel' | translate }}</button>
                 </div>
               }
             </div>
