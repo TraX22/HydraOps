@@ -96,6 +96,15 @@ export class ProjectsComponent implements OnInit, OnDestroy {
   deleteLeftover = signal<string | null>(null);
   fileOpen = signal<'' | 'instructions' | 'memory'>('');
   fileText = signal('');
+  /** HydraOps.md as it is on disk: what was read when it was opened, then what the last save wrote. Null until it is read. */
+  fileLoaded = signal<string | null>(null);
+  /** There is something to save: the text differs from the file. Not before the file is read, so an unread file is never overwritten. */
+  fileEdited = computed(() => {
+    const loaded = this.fileLoaded();
+    // A text box gives every line end as one character, whatever the file has.
+    const lines = (t: string) => t.replace(/\r\n/g, '\n');
+    return loaded !== null && lines(this.fileText()) !== lines(loaded);
+  });
   /** What the last save of HydraOps.md left: in force, an empty file, or why it was not written. */
   fileSaved = signal<'' | 'saved' | 'empty'>('');
   fileError = signal<{ key: string; detail?: string } | null>(null);
@@ -573,10 +582,11 @@ export class ProjectsComponent implements OnInit, OnDestroy {
     this.fileSaved.set('');
     this.fileError.set(null);
     this.fileText.set('');
+    this.fileLoaded.set(null);
     this.fileOpen.set(which);
     if (which === 'instructions') {
       this.api.getProjectInstructions(p.id).subscribe({
-        next: r => { if (this.fileOpen() === which) { this.fileText.set(r.text); if (r.maxBytes) this.fileMax.set(r.maxBytes); } },
+        next: r => { if (this.fileOpen() === which) { this.fileText.set(r.text); this.fileLoaded.set(r.text); if (r.maxBytes) this.fileMax.set(r.maxBytes); } },
         error: () => {},
       });
     } else {
@@ -590,8 +600,12 @@ export class ProjectsComponent implements OnInit, OnDestroy {
     this.fileSaved.set('');
     this.fileError.set(null);
     if (this.fileOver()) { this.fileError.set({ key: 'projects.instructions.tooLong' }); return; }
-    this.api.saveProjectInstructions(p.id, this.fileText()).subscribe({
+    if (!this.fileEdited()) return;
+    const text = this.fileText();
+    this.api.saveProjectInstructions(p.id, text).subscribe({
       next: r => {
+        // What is on disk now: Save waits for the next edit.
+        if (this.active()?.id === p.id && this.fileOpen() === 'instructions') this.fileLoaded.set(text);
         const left = r.state === 'none' ? 'empty' : 'saved';
         this.fileSaved.set(left);
         this.refresh();
