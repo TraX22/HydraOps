@@ -517,6 +517,28 @@ export class ProjectsComponent implements OnInit, OnDestroy {
     this.settingsOpen.set(true);
   }
 
+  /**
+   * The question and its two buttons take the place of the Delete button, at the very end of
+   * the settings: they are longer than it, so they are brought into view, or pressing Delete
+   * looks as if it did nothing. The focus goes to Cancel, the answer that changes nothing.
+   */
+  askDelete(): void {
+    this.confirmDelete.set(true);
+    this.showDeleteZone('project-delete-cancel');
+  }
+  cancelDelete(): void {
+    this.confirmDelete.set(false);
+    this.showDeleteZone('project-delete-ask');
+  }
+  private showDeleteZone(focusId: string): void {
+    // After the view has drawn what the signal changed.
+    setTimeout(() => {
+      const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      document.getElementById('project-delete-zone')?.scrollIntoView({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' });
+      document.getElementById(focusId)?.focus({ preventScroll: true });
+    });
+  }
+
   saveSettings(): void {
     const p = this.active();
     if (!p) return;
