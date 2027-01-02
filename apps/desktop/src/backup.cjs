@@ -50,6 +50,9 @@ async function restrictToOwner(target, kind) {
 
 const BACKUPS_DIR = "backups";
 const DB_FILE = "db.sqlite3";
+// SQLite's write-ahead log, beside the database file while it is open (and after a crash).
+const WAL_SUFFIX = "-wal";
+const nonEmpty = async (file) => { try { return (await fsp.stat(file)).size > 0; } catch { return false; } };
 // What every copy holds, relative to dataRoot. The database is handled apart (see copyDb).
 const BASE_ITEMS = ["agents", "skills", "my_addons", "addon_data", "users", ".env"];
 const STORAGE_ITEM = "storage";
@@ -186,7 +189,13 @@ async function createBackup({ dataRoot, keyStoreDir, version, kind = "manual", l
     const dbSrc = path.join(dataRoot, DB_FILE);
     if (fs.existsSync(dbSrc)) {
       const dest = path.join(dir, DB_FILE);
-      if (copyDb) await copyDb(dest); else await fsp.copyFile(dbSrc, dest);
+      if (copyDb) await copyDb(dest);
+      else {
+        await fsp.copyFile(dbSrc, dest);
+        // With write-ahead logging, what a stack that was killed had not yet folded into
+        // the file is in its log: the two are the database, so the log is kept with it.
+        if (await nonEmpty(dbSrc + WAL_SUFFIX)) await fsp.copyFile(dbSrc + WAL_SUFFIX, dest + WAL_SUFFIX);
+      }
       items.push(DB_FILE);
     }
     for (const item of BASE_ITEMS) {
@@ -285,6 +294,8 @@ async function restoreBackup({ dataRoot, keyStoreDir, name, version, log = () =>
       // A journal left by a crash would be replayed against the restored file: drop it.
       for (const suffix of ["-journal", "-wal", "-shm"]) await fsp.rm(dest + suffix, { force: true }).catch(() => {});
       await fsp.copyFile(src, dest);
+      // A copy made from a stopped stack may hold the database's log beside it (see createBackup).
+      if (await nonEmpty(src + WAL_SUFFIX)) await fsp.copyFile(src + WAL_SUFFIX, dest + WAL_SUFFIX);
     } else if (item === STORAGE_ITEM) {
       // Replace what the copy holds (uploads, results, scenes); the logs are not in it and stay.
       for (const e of await fsp.readdir(src, { withFileTypes: true })) {
